@@ -273,6 +273,52 @@ run("novo contrato libera no primeiro dia da vigência, sem ajuste manual", () =
   assert.equal(r.motivo, null);
 });
 
+run("renovação à vista assinada e paga libera mesmo sem status ativo", () => {
+  const anterior = {
+    ...vigente,
+    id: "antigo",
+    data_inicio: "2025-11-14",
+    data_fim: "2026-11-14",
+    tipo_contrato: "anual" as const,
+    condicao_pagamento: "À vista",
+  };
+  const renovacao = {
+    ...anterior,
+    id: "novo",
+    status: "aguardando_envio" as const,
+    orcamento_id: "orc-2026-0089",
+    data_inicio: "2026-11-06",
+    data_fim: "2027-11-06",
+    boleto_pago: true,
+    contrato_assinado_em: "2026-11-06",
+  };
+  const liberado = resolveDisponibilidadeAgendamentoCliente({
+    cliente: { disponivel_agendamento: false },
+    contratos: [anterior, renovacao],
+    dataReferenciaIso: "2026-11-30",
+  });
+  assert.equal(liberado.disponivel, true);
+  assert.equal(liberado.label, "Agendamento liberado");
+
+  const semPagamento = resolveDisponibilidadeAgendamentoCliente({
+    cliente: {},
+    contratos: [anterior, { ...renovacao, boleto_pago: false }],
+    dataReferenciaIso: "2026-11-30",
+  });
+  assert.equal(semPagamento.disponivel, false);
+
+  const bloqueio = resolveDisponibilidadeAgendamentoCliente({
+    cliente: {
+      agendamento_bloqueio_manual: true,
+      agendamento_bloqueio_motivo: "Inadimplente",
+    },
+    contratos: [anterior, renovacao],
+    dataReferenciaIso: "2026-11-30",
+  });
+  assert.equal(bloqueio.disponivel, false);
+  assert.equal(bloqueio.motivo, "Inadimplente");
+});
+
 run("gestão mensal depois do fim reconhecido bloqueia, mesmo paga", () => {
   const r = resolveDisponibilidadeAgendamentoCliente({
     cliente: { disponivel_agendamento: true },

@@ -164,9 +164,48 @@ export function contratoInicioFuturo(
   return vigencia.inicio > isoData(hojeIso);
 }
 
+const STATUS_RENOVACAO_SEM_SLOT_ATIVO: ClienteContratoStatus[] = [
+  "aguardando_envio",
+  "enviado",
+  "assinado",
+  "aguardando_pagamento",
+];
+
 /**
- * Pode ser o contrato atual: assinado, vigência confiável e período contendo a data.
- * Mensalidade não exige a primeira parcela. As demais modalidades exigem status operacional.
+ * Contratação à vista assinada e paga que não pôde receber status ativo.
+ * O índice permite um único ativo por cliente, e a sincronização da
+ * renovação não mensal não encerra o contrato anterior.
+ */
+export function contratacaoAvistaAssinadaEPaga(
+  contrato: Pick<
+    ClienteContratoRecord,
+    | "status"
+    | "contrato_assinado_em"
+    | "orcamento_id"
+    | "boleto_pago"
+    | "liberado_para_agendamento"
+    | "encerrado_em"
+  > & {
+    contrato_assinado?: boolean | null;
+    aprovacao_revertida_em?: string | null;
+  }
+): boolean {
+  if (contratoEncerrado(contrato)) return false;
+  if (!STATUS_RENOVACAO_SEM_SLOT_ATIVO.includes(contrato.status)) return false;
+  const assinada =
+    Boolean(isoData(contrato.contrato_assinado_em)) ||
+    contrato.contrato_assinado === true;
+  if (!assinada) return false;
+  if (contrato.orcamento_id?.trim()) return contrato.boleto_pago === true;
+  return contrato.liberado_para_agendamento === true;
+}
+
+/**
+ * Pode ser o contrato atual: vigência confiável contendo a data.
+ * Mensalidade não exige a primeira parcela.
+ * À vista operacional entra pelo status. A renovação assinada e paga
+ * também entra quando o contrato anterior ainda ocupa o único status ativo,
+ * inclusive se o novo início é anterior ao fim previsto do contrato antigo.
  */
 export function contratoElegivelComoAtual(
   contrato: ClienteContratoConsulta,
@@ -175,7 +214,8 @@ export function contratoElegivelComoAtual(
   if (contratoEncerrado(contrato)) return false;
   if (!contratoVigenciaCobreData(contrato, hojeIso)) return false;
   if (contratoCobrancaMensal(contrato)) return contratoAssinado(contrato);
-  return STATUS_OPERACIONAL.includes(contrato.status);
+  if (STATUS_OPERACIONAL.includes(contrato.status)) return true;
+  return contratacaoAvistaAssinadaEPaga(contrato);
 }
 
 function recencia(contrato: ClienteContratoRecord): string {
