@@ -13,6 +13,8 @@ export type ClinicaCicloConfig = {
   diaFechamento: number | null;
   diaVencimento: number | null;
   vencimentoMes: ClinicaVencimentoMes | null;
+  /** Valor persistido em clinicas.condicao_pagamento. Ausente = fechamento mensal. */
+  condicaoPagamento?: string | null;
 };
 
 export type PeriodoFechamento = {

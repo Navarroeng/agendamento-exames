@@ -274,6 +274,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         diaFechamento: c.dia_fechamento ?? null,
         diaVencimento: c.dia_vencimento_fatura ?? null,
         vencimentoMes: c.vencimento_mes ?? null,
+        condicaoPagamento: c.condicao_pagamento ?? null,
       })),
     [clinicas]
   );

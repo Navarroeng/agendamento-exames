@@ -238,4 +238,95 @@ assert.equal(clientes.rows.length, 1);
 assert.equal(clientes.rows[0]?.valorTotal, 165);
 assert.equal(clientes.resumo.totalAgendamentos, 2);
 
+const CORP = "CORPMED SAÚDE E SEGURANÇA DO TRABALHO";
+const corpmed: ClinicaCicloConfig = {
+  id: "id-corpmed",
+  nomes: ["CORPMED", CORP],
+  fechamentoApuracao: null,
+  diaFechamento: null,
+  vencimentoMes: null,
+  diaVencimento: null,
+  condicaoPagamento: "a_vista",
+};
+const agCorpmedMensal = ag("corp-m", CORP, "2026-04-08", 50, "fechamento_mensal");
+const agCorpmedVazio = ag("corp-v", CORP, "2026-05-12", 50, null);
+const faturaCorpmed = fatura({
+  id: "fat-corpmed",
+  numero: "CC-CORP",
+  referencia_id: "id-corpmed",
+  referencia_nome: CORP,
+  periodo_inicio: "2026-04-01",
+  periodo_fim: "2026-04-30",
+  mes_referencia: "2026-04",
+  data_emissao: "2026-04-30",
+  data_vencimento: "",
+  data_fechamento: "2026-04-30",
+  valor_total: 50,
+  total_exames: 1,
+  total_agendamentos: 1,
+  status: "emitida",
+  pago: false,
+});
+const entradasCorpmed = [agCorpmedMensal, agCorpmedVazio, agSemDiaMensal];
+const faturasCorpmed = [faturaCorpmed];
+const semVencimentoCorpmed = resumo(
+  entradasCorpmed,
+  faturasCorpmed,
+  "11/2026",
+  [corpmed, semDia],
+  true
+);
+assert.ok(semVencimentoCorpmed);
+assert.equal(
+  semVencimentoCorpmed.rows.some((row) => row.referenciaNome.includes("CORPMED")),
+  false
+);
+assert.equal(semVencimentoCorpmed.rows.length, 1);
+assert.equal(semVencimentoCorpmed.rows[0]?.referenciaNome, "Sem Dia");
+assert.equal(semVencimentoCorpmed.rows[0]?.qtdAgendamentos, 1);
+assert.equal(semVencimentoCorpmed.rows[0]?.qtdExames, 1);
+assert.equal(semVencimentoCorpmed.rows[0]?.valorTotal, 12);
+assert.equal(semVencimentoCorpmed.resumo.totalReferencias, 1);
+assert.equal(semVencimentoCorpmed.resumo.totalAgendamentos, 1);
+assert.equal(semVencimentoCorpmed.resumo.totalExames, 1);
+assert.equal(semVencimentoCorpmed.resumo.valorPrevisto, 12);
+assert.equal(semVencimentoCorpmed.resumo.valorEmAberto, 12);
+assert.equal(semVencimentoCorpmed.resumo.valorPago, 0);
+assert.equal(entradasCorpmed.length, 3);
+assert.equal(faturasCorpmed.length, 1);
+assert.equal(faturasCorpmed[0]?.valor_total, 50);
+assert.equal(faturasCorpmed[0]?.id, "fat-corpmed");
+
+const corpmedComDia: ClinicaCicloConfig = {
+  ...corpmed,
+  diaVencimento: 10,
+};
+const faturaCorpmedOutubro = fatura({
+  ...faturaCorpmed,
+  id: "fat-corpmed-out",
+  data_vencimento: "2026-10-10",
+  mes_referencia: "2026-10",
+  periodo_inicio: "2026-10-01",
+  periodo_fim: "2026-10-31",
+  data_fechamento: "2026-10-31",
+});
+const outubroComCorpmed = resumo(
+  [agMensal, ag("corp-out", CORP, "2026-10-18", 50, "fechamento_mensal")],
+  [faturaCorpmedOutubro],
+  "10/2026",
+  [mensal, corpmedComDia]
+);
+assert.ok(outubroComCorpmed);
+assert.deepEqual(
+  outubroComCorpmed.rows.map((row) => row.referenciaNome),
+  ["Mensal"]
+);
+assert.equal(outubroComCorpmed.rows[0]?.qtdAgendamentos, 1);
+assert.equal(outubroComCorpmed.rows[0]?.valorTotal, 40);
+assert.equal(outubroComCorpmed.resumo.totalReferencias, 1);
+assert.equal(outubroComCorpmed.resumo.valorPrevisto, 40);
+assert.equal(outubroComCorpmed.resumo.valorEmAberto, 40);
+assert.equal(outubroComCorpmed.resumo.valorPago, 0);
+assert.equal(faturaCorpmedOutubro.valor_total, 50);
+
 console.log("test-clinica-condicao-pagamento: ok");
