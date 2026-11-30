@@ -233,4 +233,41 @@ assert.equal(
   "aguardando_pagamento"
 );
 
+assert.equal(
+  contratoEstaVigenteNaData(
+    {
+      id: "ctr-2026-0056",
+      status: "aguardando_envio",
+      data_inicio: "2026-11-06",
+      data_fim: "2027-11-06",
+      orcamento_id: "orc-2026-0089",
+      boleto_pago: true,
+      liberado_para_agendamento: true,
+      contrato_assinado_em: "2026-11-06",
+      tipo_contrato: "anual",
+      condicao_pagamento: "À vista",
+    },
+    "2026-11-30"
+  ),
+  true
+);
+assert.equal(
+  contratoEstaVigenteNaData(
+    {
+      id: "ctr-2026-0056",
+      status: "aguardando_envio",
+      data_inicio: "2026-11-06",
+      data_fim: "2027-11-06",
+      orcamento_id: "orc-2026-0089",
+      boleto_pago: false,
+      liberado_para_agendamento: false,
+      contrato_assinado_em: "2026-11-06",
+      tipo_contrato: "anual",
+      condicao_pagamento: "À vista",
+    },
+    "2026-11-30"
+  ),
+  false
+);
+
 console.log("ok: contrato-orcamento-vigencia");

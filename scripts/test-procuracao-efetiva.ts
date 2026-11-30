@@ -5,6 +5,7 @@ import {
   formatProcuracaoEfetivaLabel,
   resolverProcuracaoEfetiva,
 } from "../lib/cliente-procuracao-efetiva";
+import { selecionarContratoAtual } from "../lib/cliente-contrato-atual";
 import { montarPortalContratoResumo } from "../lib/portal-contrato";
 import type { ClienteContratoConsulta } from "../lib/cliente-contrato-atual";
 
@@ -213,6 +214,61 @@ const portal = montarPortalContratoResumo({
 });
 assert.equal(portal.procuracaoLabel, "Expirada");
 assert.notEqual(portal.procuracaoLabel, "Ativa");
+
+const autobimAnterior = contrato({
+  id: "autobim-anterior",
+  numero: "CTR-ANTIGO",
+  orcamento_id: "orc-antigo",
+  status: "ativo",
+  tipo_contrato: "anual",
+  condicao_pagamento: "À vista",
+  modalidadeOrcamento: "pontual",
+  mensalidadePagamento: null,
+  data_inicio: "2025-11-14",
+  data_fim: "2026-11-14",
+  boleto_pago: true,
+  procuracaoStatus: "ativa",
+});
+const autobimNovo = contrato({
+  id: "autobim-novo",
+  numero: "CTR-2026-0056",
+  orcamento_id: "orc-2026-0089",
+  status: "aguardando_envio",
+  tipo_contrato: "anual",
+  condicao_pagamento: "À vista",
+  modalidadeOrcamento: "pontual",
+  mensalidadePagamento: null,
+  data_inicio: "2026-11-06",
+  data_fim: "2027-11-06",
+  contrato_assinado_em: "2026-11-06",
+  boleto_pago: true,
+  procuracaoStatus: "ativa",
+  valor_contrato: 1400,
+  quantidade_colaboradores: 2,
+});
+assert.equal(
+  selecionarContratoAtual([autobimAnterior, autobimNovo], "2026-11-30")?.numero,
+  "CTR-2026-0056"
+);
+assert.equal(
+  selecionarContratoAtual([autobimAnterior, autobimNovo], "2026-11-10")?.numero,
+  "CTR-2026-0056"
+);
+assert.equal(
+  selecionarContratoAtual([autobimAnterior, autobimNovo], "2026-11-01")?.id,
+  "autobim-anterior"
+);
+assert.equal(
+  selecionarContratoAtual(
+    [autobimAnterior, { ...autobimNovo, boleto_pago: false }],
+    "2026-11-30"
+  )?.id,
+  "autobim-anterior"
+);
+assert.equal(
+  resolverProcuracaoEfetiva([autobimAnterior, autobimNovo], "2026-11-30"),
+  "ativa"
+);
 
 const onboarding = readFileSync(
   join(process.cwd(), "services/orcamento-onboarding.service.ts"),

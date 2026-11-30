@@ -67,8 +67,11 @@ function hojeIso(data?: string): string {
  * Gestão SST mensal e contrato em renovação continuam liberados enquanto
  * essa janela cobre a data — a falta de um novo registro de renovação não
  * encerra a vigência. Um contrato seguinte só libera quando a data de
- * início dele já chegou. O flag disponivel_agendamento não entra na conta:
- * ele é cache e fica desatualizado depois que a data de fim passa.
+ * início dele já chegou. Renovação à vista assinada e paga libera nessa
+ * mesma janela mesmo que o status tenha ficado anterior a ativo, porque o
+ * contrato antigo ainda ocupa o único status ativo. O flag
+ * disponivel_agendamento não entra na conta: ele é cache e fica
+ * desatualizado depois que a data de fim passa.
  */
 export function resolveDisponibilidadeAgendamentoCliente(input: {
   cliente: ClienteParaDisponibilidadeAgendamento;

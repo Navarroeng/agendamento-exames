@@ -15,6 +15,7 @@ import {
   selecionarContratoVigenteParaAgendamento,
 } from "@/lib/agendamento-cliente-lookup";
 import {
+  contratacaoAvistaAssinadaEPaga,
   contratoCobrancaMensal,
   type ClienteContratoConsulta,
 } from "@/lib/cliente-contrato-atual";
@@ -120,10 +121,11 @@ export function contratoMensalOperacionalNaData(
 
 /**
  * Regra única: contrato vigente para agendar na data.
- * - status ativo (ou em renovação);
  * - não cancelado/encerrado;
  * - data_inicio/data_fim preenchidas e contendo a data;
- * - liberado para agendamento (boleto pago nos de orçamento).
+ * - status ativo ou em renovação, ou mensalidade assinada na vigência,
+ *   ou renovação à vista assinada e paga que não pôde virar ativa;
+ * - boleto pago nos contratos de orçamento.
  */
 export function contratoEstaVigenteNaData(
   contrato: Pick<
@@ -158,6 +160,7 @@ export function contratoEstaVigenteNaData(
   if (!inicio || !fim) return false;
   if (!isDateWithinVigencia(dataAgendamento, inicio, fim)) return false;
   if (contratoMensalOperacionalNaData(contrato, dataAgendamento)) return true;
+  if (contratacaoAvistaAssinadaEPaga(contrato)) return true;
   if (contrato.status !== "ativo" && contrato.status !== "em_renovacao") {
     return false;
   }
