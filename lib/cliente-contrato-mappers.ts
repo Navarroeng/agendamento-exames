@@ -14,6 +14,7 @@ import {
   contratacaoAvistaAssinadaEPaga,
   contratoAssinado,
   contratoCobrancaMensal,
+  contratoInicioFuturo,
   contratoVigenciaCobreData,
   labelFinanceiroMensalidade,
   ordenarContratosRecentes,
@@ -54,6 +55,17 @@ export function labelClienteContratoStatusExibicao(
     Partial<ClienteContratoConsulta>,
   hojeIso: string = todayIsoSaoPaulo()
 ): string {
+  if (
+    contratoInicioFuturo(contrato, hojeIso) &&
+    contrato.status !== "encerrado" &&
+    contrato.status !== "cancelado" &&
+    !contrato.encerrado_em
+  ) {
+    const inicio = (contrato.data_inicio ?? "").trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(inicio)) {
+      return `Início em ${formatDateBR(inicio)}`;
+    }
+  }
   if (
     mensalidadeAssinadaEmAndamento(contrato) ||
     contratacaoAvistaAssinadaEPaga(contrato)

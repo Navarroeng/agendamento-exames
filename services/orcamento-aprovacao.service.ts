@@ -33,7 +33,12 @@ import { efeitoValorMensalidadeDaAprovacao } from "@/lib/alterar-contratacao";
 import {
   inserirParcelasMensalidadeAusentes,
   listarParcelasMensalidade,
+  realinharParcelasDaVigencia,
 } from "@/services/mensalidade-parcelas.service";
+import {
+  diaAnteriorIso,
+  realinhamentoVigenciaUmMesAposAssinatura,
+} from "@/lib/vigencia-mensalidade-assinatura";
 import { mapaValorRenovacaoPlataformas } from "@/services/mensalidade-renovacao-plataformas.service";
 import {
   CONTRATO_ADICIONAL_MENSALIDADE,
@@ -435,6 +440,141 @@ async function temOutroContratoAtivo(
   return Boolean(data?.length);
 }
 
+/**
+ * Desfaz o mês extra gravado no início quando a assinatura é a origem da
+ * vigência e não há contrato anterior terminando na véspera.
+ * Atualiza as parcelas no lugar, sem apagar pagamento nem comprovante.
+ */
+export async function corrigirVigenciaDeslocadaDaAprovacao(
+  aprovacao: Pick<
+    OrcamentoAprovacaoRecord,
+    | "id"
+    | "orcamento_id"
+    | "contrato_assinado"
+    | "contrato_assinado_em"
+    | "contrato_enviado"
+    | "contrato_enviado_em"
+    | "mensalidade_pagamento"
+    | "mensalidade_dia_vencimento"
+    | "mensalidade_vencimento_regra"
+    | "boleto_pago"
+    | "boleto_vencimento"
+    | "boleto_pago_em"
+  >
+): Promise<boolean> {
+  if (!aprovacao.contrato_assinado || !aprovacao.contrato_assinado_em) {
+    return false;
+  }
+  const supabase = createClient();
+  const { data: orcamentoModalidade, error: modalidadeError } = await supabase
+    .from("orcamentos")
+    .select("modalidade")
+    .eq("id", aprovacao.orcamento_id)
+    .maybeSingle();
+  if (modalidadeError) throw modalidadeError;
+  if (
+    !usaControleParcelasMensalidade(
+      orcamentoModalidade?.modalidade,
+      aprovacao.mensalidade_pagamento
+    )
+  ) {
+    return false;
+  }
+
+  const { data: targets, error: findError } = await supabase
+    .from("cliente_contratos")
+    .select("id, cliente_id, status, data_inicio, data_fim")
+    .eq("orcamento_id", aprovacao.orcamento_id)
+    .not("status", "in", "(encerrado,cancelado)");
+  if (findError) throw findError;
+
+  let corrigiu = false;
+  for (const row of targets ?? []) {
+    const candidato = realinhamentoVigenciaUmMesAposAssinatura({
+      assinaturaIso: aprovacao.contrato_assinado_em,
+      dataInicio: row.data_inicio as string | null,
+      dataFim: row.data_fim as string | null,
+      temAntecessorImediato: false,
+    });
+    if (!candidato) continue;
+
+    const { data: outros, error: outrosError } = await supabase
+      .from("cliente_contratos")
+      .select("id, data_fim, status")
+      .eq("cliente_id", row.cliente_id as string)
+      .neq("id", row.id as string);
+    if (outrosError) throw outrosError;
+    const vespera = diaAnteriorIso(candidato.inicioDeslocado);
+    const temAntecessor = (outros ?? []).some((outro) => {
+      const status = String(outro.status ?? "").trim().toLowerCase();
+      if (status === "cancelado") return false;
+      return String(outro.data_fim ?? "").slice(0, 10) === vespera;
+    });
+    if (temAntecessor) continue;
+
+    await realinharParcelasDaVigencia({
+      aprovacaoId: aprovacao.id,
+      vigenciaAtual: candidato.inicioDeslocado,
+      vigenciaNova: candidato.inicio,
+      vigenciaFimNova: candidato.fim,
+      dia: aprovacao.mensalidade_dia_vencimento ?? null,
+      vencimentoRegra: aprovacao.mensalidade_vencimento_regra ?? null,
+    });
+
+    const syncPayload = buildClienteContratoSyncFromAprovacao({
+      aprovacao: {
+        contrato_enviado: aprovacao.contrato_enviado,
+        contrato_assinado: aprovacao.contrato_assinado,
+        contrato_assinado_em: aprovacao.contrato_assinado_em,
+        contrato_enviado_em: aprovacao.contrato_enviado_em,
+        boleto_pago: aprovacao.boleto_pago,
+        boleto_vencimento: aprovacao.boleto_vencimento,
+        boleto_pago_em: aprovacao.boleto_pago_em,
+      },
+      cobrancaMensal: true,
+      hojeIso: todayIsoSaoPaulo(),
+    });
+    const outroAtivo =
+      syncPayload.status === "ativo"
+        ? await temOutroContratoAtivo(
+            row.cliente_id as string,
+            row.id as string
+          )
+        : false;
+    const statusFinal = statusContratoAposSyncComAtivoExistente({
+      statusDestino: syncPayload.status,
+      statusAtual: String(row.status ?? ""),
+      outroAtivoExiste: outroAtivo,
+      encerrarOutroAtivo: false,
+    });
+    const { error: updateError } = await supabase
+      .from("cliente_contratos")
+      .update({
+        data_inicio: candidato.inicio,
+        data_fim: candidato.fim,
+        status: statusFinal,
+        liberado_para_agendamento: syncPayload.liberado_para_agendamento,
+        tipo_contrato: "mensal",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", row.id as string);
+    if (updateError) throw updateError;
+    corrigiu = true;
+  }
+
+  if (corrigiu) {
+    const clienteId = String(targets?.[0]?.cliente_id ?? "");
+    if (clienteId) {
+      const { error: recomputeError } = await supabase.rpc(
+        "recompute_cliente_disponivel_agendamento",
+        { p_cliente_id: clienteId }
+      );
+      if (recomputeError) throw recomputeError;
+    }
+  }
+  return corrigiu;
+}
+
 async function syncClienteContratoFromAprovacao(
   aprovacao: OrcamentoAprovacaoRecord,
   opts?: { permitirEncerrarAtivoAnterior?: boolean }
@@ -485,6 +625,9 @@ async function syncClienteContratoFromAprovacao(
   }
 
   const preservarDocumental = revisaoDocumentalSemAssinaturaAtual(aprovacao);
+  if (cobrancaMensal && !preservarDocumental) {
+    await corrigirVigenciaDeslocadaDaAprovacao(aprovacao);
+  }
   const outroAtivoPorContrato = new Map<string, boolean>();
   for (const row of targets) {
     const encerrarOutro = deveEncerrarAtivoAnteriorNaSincronizacao({

@@ -123,8 +123,9 @@ const futuro = contrato({
 assert.equal(getContratoAtual([antigo, futuro], hoje)?.id, "antigo");
 assert.equal(
   labelClienteContratoStatusExibicao(futuro, hoje),
-  "Assinado"
+  "Início em 01/11/2026"
 );
+assert.equal(getContratoAtual([futuro], hoje)?.id, "futuro");
 
 assert.equal(getContratoAtual([antigo], hoje)?.id, "antigo");
 assert.equal(

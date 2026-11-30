@@ -8,13 +8,17 @@ import {
   labelClienteContratoTipo,
   labelFinanceiroContrato,
 } from "@/lib/cliente-contrato-mappers";
+import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { labelInicioContratoSst } from "@/lib/cliente-contrato-inicio";
 import {
   resolveDisponibilidadeAgendamentoCliente,
   type DisponibilidadeAgendamentoResult,
 } from "@/lib/cliente-disponibilidade-agendamento";
 import { formatDateBR } from "@/lib/format";
-import type { ClienteContratoConsulta } from "@/lib/cliente-contrato-atual";
+import {
+  contratoInicioFuturo,
+  type ClienteContratoConsulta,
+} from "@/lib/cliente-contrato-atual";
 import { RenovacaoContratoBadge } from "./RenovacaoContratoBadge";
 
 interface ClienteContratoAtualCardProps {
@@ -70,7 +74,11 @@ export function ClienteContratoAtualCard({
       cliente: {},
       contratos: [contrato],
     }).label;
-  const statusLabel = labelClienteContratoStatusExibicao(contrato);
+  const hoje = todayIsoSaoPaulo();
+  const statusLabel = labelClienteContratoStatusExibicao(contrato, hoje);
+  const inicioFuturo =
+    contratoInicioFuturo(contrato, hoje) &&
+    Boolean(contrato.data_inicio?.trim());
   const condicao = condicaoPagamentoExibicao(contrato);
   const situacao = labelFinanceiroContrato(contrato);
   const detalheFinanceiro =
@@ -99,6 +107,13 @@ export function ClienteContratoAtualCard({
           {statusLabel}
         </span>
       </div>
+
+      {inicioFuturo ? (
+        <p className="mb-4 text-xs font-semibold text-[#52617a]">
+          A vigência começa em {formatDateBR(contrato.data_inicio)}. Até essa
+          data o contrato não está ativo e o agendamento permanece bloqueado.
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-4">
         <Metric label="Status" value={statusLabel} />
