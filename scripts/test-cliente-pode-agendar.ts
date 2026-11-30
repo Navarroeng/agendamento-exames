@@ -5,7 +5,10 @@ import {
   clientePodeAgendar,
   contratoLiberaAgendamento,
 } from "../lib/cliente-pode-agendar";
-import { labelAgendamentoContrato } from "../lib/cliente-contrato-mappers";
+import {
+  labelAgendamentoContrato,
+  labelLiberacaoNaVigenciaContrato,
+} from "../lib/cliente-contrato-mappers";
 
 const orcamentoNaoPago = {
   id: "c0",
@@ -94,5 +97,26 @@ assert.equal(
 assert.equal(labelAgendamentoContrato(orcamentoNaoPago), "Bloqueado");
 assert.equal(labelAgendamentoContrato(orcamentoPago), "Liberado");
 assert.equal(labelAgendamentoContrato(orcamentoPagoEncerrado), "Bloqueado");
+
+const renovacaoSemSlot = {
+  id: "ctr-2026-0056",
+  orcamento_id: "orc-2026-0089",
+  boleto_pago: true,
+  liberado_para_agendamento: true,
+  status: "aguardando_envio" as const,
+  data_inicio: "2026-11-06",
+  data_fim: "2027-11-06",
+  contrato_assinado_em: "2026-11-06",
+  tipo_contrato: "anual" as const,
+  condicao_pagamento: "À vista",
+  encerrado_em: null,
+};
+assert.equal(contratoLiberaAgendamento(renovacaoSemSlot, "2027-11-06"), true);
+assert.equal(labelLiberacaoNaVigenciaContrato(renovacaoSemSlot), "Liberado");
+assert.equal(
+  contratoLiberaAgendamento({ ...renovacaoSemSlot, boleto_pago: false }, "2027-11-06"),
+  false
+);
+assert.equal(labelAgendamentoContrato(renovacaoSemSlot, "2026-11-30"), "Liberado");
 
 console.log("test-cliente-pode-agendar: OK");

@@ -214,4 +214,64 @@ assert.equal(formatValorContratoExibicao(avista), "R$ 1.800,00");
 assert.equal(condicaoPagamentoExibicao(avista), "À vista");
 assert.equal(labelFinanceiroContrato(avista, hoje), "Aguardando vencimento");
 
+const renovacaoAvista = contrato({
+  id: "ctr-2026-0056",
+  status: "aguardando_envio",
+  numero: "CTR-2026-0056",
+  orcamento_id: "orc-2026-0089",
+  tipo_contrato: "anual",
+  condicao_pagamento: "À vista",
+  modalidadeOrcamento: "pontual",
+  data_inicio: "2026-11-06",
+  data_fim: "2027-11-06",
+  contrato_assinado_em: "2026-11-06",
+  boleto_pago: true,
+  valor_contrato: 1400,
+  quantidade_colaboradores: 2,
+});
+assert.equal(
+  labelClienteContratoStatusExibicao(renovacaoAvista, "2026-11-30"),
+  "Ativo"
+);
+assert.equal(
+  labelClienteContratoStatusExibicao(
+    { ...renovacaoAvista, boleto_pago: false },
+    "2026-11-30"
+  ),
+  "Aguardando envio"
+);
+assert.equal(
+  getContratoAtual(
+    [
+      contrato({
+        id: "antigo",
+        status: "ativo",
+        orcamento_id: "orc-antigo",
+        tipo_contrato: "anual",
+        condicao_pagamento: "À vista",
+        modalidadeOrcamento: "pontual",
+        data_inicio: "2025-11-14",
+        data_fim: "2026-11-14",
+        boleto_pago: true,
+      }),
+      renovacaoAvista,
+    ],
+    "2026-11-30"
+  )?.numero,
+  "CTR-2026-0056"
+);
+assert.equal(
+  getHistoricoContratos([
+    contrato({
+      id: "antigo",
+      status: "ativo",
+      numero: "CTR-ANTIGO",
+      data_inicio: "2025-11-14",
+      data_fim: "2026-11-14",
+    }),
+    renovacaoAvista,
+  ]).some((item) => item.numero === "CTR-ANTIGO"),
+  true
+);
+
 console.log("test-cliente-contrato-acompanhamento: OK");

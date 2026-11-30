@@ -3,6 +3,7 @@ import {
   clienteDisponivelParaAgendamento,
   resolveDisponibilidadeAgendamentoCliente,
 } from "@/lib/cliente-disponibilidade-agendamento";
+import { contratacaoAvistaAssinadaEPaga } from "@/lib/cliente-contrato-atual";
 import {
   contratoMensalOperacionalNaData,
   type ContratoMensalAgendamento,
@@ -50,6 +51,7 @@ export function contratoLiberaAgendamento(
   if (contratoMensalOperacionalNaData(contrato, dataReferenciaIso)) {
     return true;
   }
+  if (contratacaoAvistaAssinadaEPaga(contrato)) return true;
   if (contrato.status !== "ativo" && contrato.status !== "em_renovacao") {
     return false;
   }
