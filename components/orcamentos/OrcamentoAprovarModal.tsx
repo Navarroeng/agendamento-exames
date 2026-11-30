@@ -67,6 +67,7 @@ import {
 import { OrcamentoEtapasNav } from "./OrcamentoEtapasNav";
 import { OrcamentoMensalidadePagamentoEditor } from "./OrcamentoMensalidadePagamentoEditor";
 import {
+  corrigirVigenciaDeslocadaDaAprovacao,
   obterMesesVigenciaMensalidade,
   obterVigenciaContratualOrcamento,
 } from "@/services/orcamento-aprovacao.service";
@@ -720,6 +721,7 @@ export function OrcamentoAprovarModal({
     setParcelasLoading(true);
     void (async () => {
       try {
+        await corrigirVigenciaDeslocadaDaAprovacao(aprovacao);
         const [vigencia, registradas] = await Promise.all([
           obterVigenciaContratualOrcamento(orcamento.id),
           listarParcelasMensalidade(aprovacao.id),

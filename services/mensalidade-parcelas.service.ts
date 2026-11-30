@@ -21,6 +21,10 @@ import {
   type ParcelaMensalidadeRegistrada,
 } from "@/lib/mensalidade-parcelas";
 import {
+  parcelaMantemVencimento,
+  vencimentosRealinhados,
+} from "@/lib/vigencia-mensalidade-assinatura";
+import {
   deleteOrcamentoComprovantePagamento,
   uploadOrcamentoComprovantePagamento,
 } from "@/services/orcamento-comprovante.service";
@@ -296,6 +300,82 @@ export async function inserirParcelasMensalidadeAusentes(params: {
     gravadas += 1;
   }
   return gravadas;
+}
+
+/**
+ * Move a vigência das parcelas já gravadas e, nas que não têm pagamento
+ * nem comprovante, troca o vencimento pela grade da assinatura.
+ * A linha, o valor, o pagamento e o comprovante permanecem.
+ */
+export async function realinharParcelasDaVigencia(params: {
+  aprovacaoId: string;
+  vigenciaAtual: string;
+  vigenciaNova: string;
+  vigenciaFimNova: string;
+  dia: number | null;
+  vencimentoRegra: string | null;
+}): Promise<number> {
+  const atual = iso(params.vigenciaAtual);
+  const nova = iso(params.vigenciaNova);
+  const fim = iso(params.vigenciaFimNova);
+  if (!atual || !nova || !fim || atual === nova) return 0;
+
+  const registradas = await listarParcelasMensalidade(params.aprovacaoId);
+  const daVigencia = registradas.filter(
+    (parcela) => iso(parcela.vigenciaInicio) === atual
+  );
+  if (daVigencia.length === 0) return 0;
+  const quantidade = daVigencia.reduce(
+    (maior, parcela) => Math.max(maior, parcela.numero),
+    0
+  );
+  const datas = vencimentosRealinhados({
+    inicioCorreto: nova,
+    dia: params.dia,
+    vencimentoRegra: params.vencimentoRegra,
+    quantidade,
+  });
+
+  const supabase = createClient();
+  const agora = new Date().toISOString();
+  let atualizadas = 0;
+  for (const parcela of daVigencia) {
+    const manter = parcelaMantemVencimento(parcela);
+    const vencimento =
+      !manter && datas?.[parcela.numero - 1]
+        ? datas[parcela.numero - 1]
+        : parcela.vencimentoIso;
+    const { error } = await supabase
+      .from("orcamento_mensalidade_parcelas")
+      .update({
+        vigencia_inicio: nova,
+        vigencia_fim: fim,
+        vencimento,
+        updated_at: agora,
+      })
+      .eq("aprovacao_id", params.aprovacaoId)
+      .eq("vigencia_inicio", atual)
+      .eq("numero", parcela.numero)
+      .is("sem_vigencia_em", null);
+    if (error && /sem_vigencia_em/i.test(error.message ?? "")) {
+      const retry = await supabase
+        .from("orcamento_mensalidade_parcelas")
+        .update({
+          vigencia_inicio: nova,
+          vigencia_fim: fim,
+          vencimento,
+          updated_at: agora,
+        })
+        .eq("aprovacao_id", params.aprovacaoId)
+        .eq("vigencia_inicio", atual)
+        .eq("numero", parcela.numero);
+      if (retry.error) throw erroParcelas(retry.error);
+    } else if (error) {
+      throw erroParcelas(error);
+    }
+    atualizadas += 1;
+  }
+  return atualizadas;
 }
 
 export async function salvarObservacaoMensalidades(params: {

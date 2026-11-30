@@ -313,7 +313,19 @@ export function selecionarContratoAtual<T extends ClienteContratoConsulta>(
   const semInicioFuturo = abertos.filter(
     (contrato) => !contratoInicioFuturo(contrato, hoje)
   );
-  if (semInicioFuturo.length === 0) return null;
+  if (semInicioFuturo.length === 0) {
+    const futuros = abertos
+      .filter(
+        (contrato) =>
+          contratoInicioFuturo(contrato, hoje) && contratoAssinado(contrato)
+      )
+      .sort((a, b) => {
+        const inicioA = vigenciaDoContrato(a)?.inicio ?? "";
+        const inicioB = vigenciaDoContrato(b)?.inicio ?? "";
+        return inicioA.localeCompare(inicioB);
+      });
+    return futuros[0] ?? null;
+  }
 
   const expirado = maisRecente(
     semInicioFuturo.filter((contrato) => {
