@@ -11,6 +11,7 @@ import {
 } from "@/lib/contrato-status-visual";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
+  contratacaoAvistaAssinadaEPaga,
   contratoAssinado,
   contratoCobrancaMensal,
   contratoVigenciaCobreData,
@@ -53,7 +54,10 @@ export function labelClienteContratoStatusExibicao(
     Partial<ClienteContratoConsulta>,
   hojeIso: string = todayIsoSaoPaulo()
 ): string {
-  if (mensalidadeAssinadaEmAndamento(contrato)) {
+  if (
+    mensalidadeAssinadaEmAndamento(contrato) ||
+    contratacaoAvistaAssinadaEPaga(contrato)
+  ) {
     if (contratoVigenciaCobreData(contrato, hojeIso)) {
       return labelContratoStatusVisual(
         resolveContratoStatusVisual({ ...contrato, status: "ativo" }, hojeIso),
@@ -123,14 +127,18 @@ export function clienteContratoBadgeClassExibicao(
   hojeIso: string = todayIsoSaoPaulo()
 ): string {
   if (
-    mensalidadeAssinadaEmAndamento(contrato) &&
+    (mensalidadeAssinadaEmAndamento(contrato) ||
+      contratacaoAvistaAssinadaEPaga(contrato)) &&
     contratoVigenciaCobreData(contrato, hojeIso)
   ) {
     return contratoStatusVisualBadgeClass(
       resolveContratoStatusVisual({ ...contrato, status: "ativo" }, hojeIso)
     );
   }
-  if (mensalidadeAssinadaEmAndamento(contrato)) {
+  if (
+    mensalidadeAssinadaEmAndamento(contrato) ||
+    contratacaoAvistaAssinadaEPaga(contrato)
+  ) {
     const visual = resolveContratoStatusVisual(
       { ...contrato, status: "ativo" },
       hojeIso
