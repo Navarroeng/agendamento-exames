@@ -1,5 +1,10 @@
 import type { AuditoriaUsuarioContext } from "@/lib/auditoria";
 import {
+  corpoDestinatariosFaturaEnvio,
+  FaturaEnvioDestinatariosError,
+  type CampoDestinatarioErro,
+} from "@/lib/fatura-envio-destinatarios";
+import {
   obterEmailEnvioSugeridoCliente,
   type FaturaEnvioEmailFonte,
 } from "@/lib/fatura-envio-sugestao";
@@ -55,9 +60,51 @@ export async function buscarUltimoEmailEnvioCliente(
 
 type FaturaEnvioAuditOptions = { auditContext?: AuditoriaUsuarioContext };
 
+function lerCamposErroResposta(value: unknown): CampoDestinatarioErro[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const campos: CampoDestinatarioErro[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const row = item as { index?: unknown; campo?: unknown; message?: unknown };
+    if (typeof row.index !== "number" || typeof row.message !== "string") {
+      return null;
+    }
+    campos.push({
+      index: row.index,
+      campo: typeof row.campo === "number" ? row.campo : row.index + 1,
+      message: row.message,
+    });
+  }
+  return campos;
+}
+
+async function lerFaturaEnvioResponse(res: Response): Promise<FaturaComItens> {
+  const json = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string;
+    fatura?: FaturaComItens;
+    campos?: unknown;
+  };
+
+  if (!res.ok || !json.ok || !json.fatura) {
+    const campos = lerCamposErroResposta(json.campos);
+    if (campos) {
+      throw new FaturaEnvioDestinatariosError(
+        json.error || "Informe um e-mail válido para o envio da fatura.",
+        campos
+      );
+    }
+    throw new Error(
+      json.error || "Não foi possível enviar a fatura. Tente novamente."
+    );
+  }
+
+  return json.fatura;
+}
+
 export async function enviarFaturaClientePorEmail(
   faturaId: string,
-  email: string,
+  email: string | readonly string[],
   auditOptions?: FaturaEnvioAuditOptions
 ): Promise<FaturaComItens> {
   const id = faturaId.trim();
@@ -69,26 +116,14 @@ export async function enviarFaturaClientePorEmail(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email,
+        ...corpoDestinatariosFaturaEnvio(email),
         usuarioNome: auditOptions?.auditContext?.usuarioNome,
         usuarioEmail: auditOptions?.auditContext?.usuarioEmail,
       }),
     }
   );
 
-  const json = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    error?: string;
-    fatura?: FaturaComItens;
-  };
-
-  if (!res.ok || !json.ok || !json.fatura) {
-    throw new Error(
-      json.error || "Não foi possível enviar a fatura. Tente novamente."
-    );
-  }
-
-  return json.fatura;
+  return lerFaturaEnvioResponse(res);
 }
 
 export async function prepararReenvioFaturaCliente(
@@ -117,7 +152,7 @@ export async function prepararReenvioFaturaCliente(
 
 export async function reenviarFaturaClientePorEmail(
   faturaId: string,
-  email: string,
+  email: string | readonly string[],
   reenvioIntentToken: string,
   auditOptions?: FaturaEnvioAuditOptions
 ): Promise<FaturaComItens> {
@@ -130,7 +165,7 @@ export async function reenviarFaturaClientePorEmail(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email,
+        ...corpoDestinatariosFaturaEnvio(email),
         reenvioIntentToken,
         usuarioNome: auditOptions?.auditContext?.usuarioNome,
         usuarioEmail: auditOptions?.auditContext?.usuarioEmail,
@@ -138,17 +173,5 @@ export async function reenviarFaturaClientePorEmail(
     }
   );
 
-  const json = (await res.json().catch(() => ({}))) as {
-    ok?: boolean;
-    error?: string;
-    fatura?: FaturaComItens;
-  };
-
-  if (!res.ok || !json.ok || !json.fatura) {
-    throw new Error(
-      json.error || "Não foi possível enviar a fatura. Tente novamente."
-    );
-  }
-
-  return json.fatura;
+  return lerFaturaEnvioResponse(res);
 }

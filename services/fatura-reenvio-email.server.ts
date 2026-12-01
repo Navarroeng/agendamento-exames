@@ -13,7 +13,11 @@ import {
   getResendReplyToAddressFaturas,
 } from "@/lib/email/resend-config";
 import { getResendClient } from "@/lib/email/resend-client";
-import { isEmailValido } from "@/lib/email-validacao";
+import {
+  destinoEmailResend,
+  FaturaEnvioDestinatariosError,
+  resolverDestinatariosFaturaEnvio,
+} from "@/lib/fatura-envio-destinatarios";
 import {
   buildFaturaEnvioVersaoIdentidade,
   faturaStatusPermiteEnvioEmail,
@@ -46,6 +50,7 @@ export type ReenviarFaturaClienteEmailDeps = {
   registrarAuditoriaReenvio?: (params: {
     fatura: FaturaComItens;
     email: string;
+    emails?: readonly string[];
     resendMessageId: string;
     reenvioIntentId: string;
     auditContext?: AuditoriaUsuarioContext;
@@ -87,6 +92,7 @@ const defaultDeps: ReenviarFaturaClienteEmailDeps = {
   registrarAuditoriaReenvio: async ({
     fatura,
     email,
+    emails,
     resendMessageId,
     reenvioIntentId,
     auditContext,
@@ -98,6 +104,7 @@ const defaultDeps: ReenviarFaturaClienteEmailDeps = {
       "Sistema";
     const now = new Date().toISOString();
     const reenvioCount = Number(fatura.fatura_envio_reenvio_count ?? 0) + 1;
+    const destinatarios = emails && emails.length > 0 ? [...emails] : [email];
 
     const { data, error } = await admin
       .from("faturas")
@@ -131,9 +138,10 @@ const defaultDeps: ReenviarFaturaClienteEmailDeps = {
       acao: AUDITORIA_ACOES.fatura_envio_email_reenviado,
       registroId: atualizada.id,
       registroNome: atualizada.numero,
-      descricao: `${usuarioNome} reenviou a fatura ${atualizada.numero} por e-mail para ${email}.`,
+      descricao: `${usuarioNome} reenviou a fatura ${atualizada.numero} por e-mail para ${destinatarios.join(", ")}.`,
       dadosDepois: {
         email_destinatario: email,
+        emails_destinatarios: destinatarios,
         resend_message_id: resendMessageId,
         reenvio_intent_id: reenvioIntentId,
         data_emissao: fatura.data_emissao,
@@ -145,7 +153,7 @@ const defaultDeps: ReenviarFaturaClienteEmailDeps = {
 
     return atualizada;
   },
-  registrarAuditoriaFalha: async ({ fatura, email, erro, auditContext }) => {
+  registrarAuditoriaFalha: async ({ fatura, email, emails, erro, auditContext }) => {
     const usuarioNome =
       auditContext?.usuarioNome?.trim() ||
       auditContext?.usuarioEmail?.trim() ||
@@ -160,8 +168,12 @@ const defaultDeps: ReenviarFaturaClienteEmailDeps = {
       acao: AUDITORIA_ACOES.fatura_envio_email_falhou,
       registroId: fatura.id,
       registroNome: fatura.numero,
-      descricao: `${usuarioNome} — falha ao reenviar a fatura ${fatura.numero} para ${email}.`,
-      dadosDepois: { email_destinatario: email, erro },
+      descricao: `${usuarioNome} — falha ao reenviar a fatura ${fatura.numero} para ${(emails && emails.length > 0 ? emails : [email]).join(", ")}.`,
+      dadosDepois: {
+        email_destinatario: email,
+        emails_destinatarios: emails && emails.length > 0 ? [...emails] : [email],
+        erro,
+      },
     });
   },
 };
@@ -209,7 +221,10 @@ export async function prepararReenvioFaturaCliente(
 export async function reenviarFaturaClientePorEmailResend(
   params: {
     faturaId: string;
-    email: string;
+    /** Endereço único. Mantido para o reenvio de um e-mail. */
+    email?: string;
+    /** Campos da tela, inclusive vazios. Quando presente, substitui `email`. */
+    emails?: readonly string[];
     reenvioIntentToken: string;
     request?: Request;
     auditContext?: AuditoriaUsuarioContext;
@@ -218,7 +233,6 @@ export async function reenviarFaturaClientePorEmailResend(
 ): Promise<ReenviarFaturaClienteEmailResult> {
   const merged = { ...defaultDeps, ...deps };
   const faturaId = params.faturaId.trim();
-  const email = params.email.trim();
   const intent = verificarFaturaReenvioIntentToken(params.reenvioIntentToken);
 
   if (intent.faturaId !== faturaId) {
@@ -226,9 +240,16 @@ export async function reenviarFaturaClientePorEmailResend(
   }
 
   if (!faturaId) throw new Error("Fatura inválida.");
-  if (!isEmailValido(email)) {
-    throw new Error("Informe um e-mail válido para o reenvio da fatura.");
+
+  const resolvido = resolverDestinatariosFaturaEnvio(
+    { email: params.email, emails: params.emails },
+    { acao: "reenvio" }
+  );
+  if (!resolvido.ok) {
+    throw new FaturaEnvioDestinatariosError(resolvido.error, resolvido.erros);
   }
+  const destinatarios = resolvido.destinatarios;
+  const email = destinatarios[0];
 
   const fatura = await merged.buscarFatura(faturaId);
   if (!fatura) throw new Error("Fatura não encontrada.");
@@ -264,6 +285,7 @@ export async function reenviarFaturaClientePorEmailResend(
     await merged.registrarAuditoriaFalha!({
       fatura,
       email,
+      emails: destinatarios,
       erro: err instanceof Error ? err.message : "Falha ao gerar PDF.",
       auditContext: params.auditContext,
     });
@@ -287,7 +309,7 @@ export async function reenviarFaturaClientePorEmailResend(
   try {
     const sent = await merged.enviarEmailResend({
       from: getResendFromAddressFaturas(),
-      to: email,
+      to: destinoEmailResend(destinatarios),
       replyTo: getResendReplyToAddressFaturas(),
       subject,
       html,
@@ -301,6 +323,7 @@ export async function reenviarFaturaClientePorEmailResend(
     await merged.registrarAuditoriaFalha!({
       fatura,
       email,
+      emails: destinatarios,
       erro: err instanceof Error ? err.message : "Falha Resend.",
       auditContext: params.auditContext,
     });
@@ -310,6 +333,7 @@ export async function reenviarFaturaClientePorEmailResend(
   const record = await merged.registrarAuditoriaReenvio!({
     fatura,
     email,
+    emails: destinatarios,
     resendMessageId,
     reenvioIntentId: intent.intentId,
     auditContext: params.auditContext,
