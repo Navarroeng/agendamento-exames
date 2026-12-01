@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auditoriaActorFromAuth } from "@/lib/auditoria";
+import { FaturaEnvioDestinatariosError } from "@/lib/fatura-envio-destinatarios";
 import { requireFaturasStaffApi } from "@/lib/faturas-api-auth.server";
 import { enviarFaturaClientePorEmailResend } from "@/services/fatura-envio-email.server";
 
@@ -19,21 +20,18 @@ export async function POST(
 
     const { faturaId } = await context.params;
     const body = (await request.json().catch(() => ({}))) as {
-      email?: string;
-      usuarioNome?: string;
-      usuarioEmail?: string;
+      email?: unknown;
+      emails?: unknown;
     };
-    const email = String(body.email ?? "").trim();
-    if (!email) {
-      return NextResponse.json(
-        { error: "Informe o e-mail do destinatário." },
-        { status: 400 }
-      );
-    }
+    const email = typeof body.email === "string" ? body.email : undefined;
+    const emails = Array.isArray(body.emails)
+      ? body.emails.map((item) => (typeof item === "string" ? item : "invalido"))
+      : undefined;
 
     const result = await enviarFaturaClientePorEmailResend({
       faturaId,
       email,
+      emails,
       request,
       auditContext: auditoriaActorFromAuth(auth),
     });
@@ -44,6 +42,12 @@ export async function POST(
       resendMessageId: result.resendMessageId,
     });
   } catch (err) {
+    if (err instanceof FaturaEnvioDestinatariosError) {
+      return NextResponse.json(
+        { error: err.message, campos: err.campos },
+        { status: 400 }
+      );
+    }
     console.error("[faturas/envio/enviar POST]", err);
     const message =
       err instanceof Error

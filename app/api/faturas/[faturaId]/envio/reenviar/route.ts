@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { auditoriaActorFromAuth } from "@/lib/auditoria";
+import { FaturaEnvioDestinatariosError } from "@/lib/fatura-envio-destinatarios";
 import { requireFaturasStaffApi } from "@/lib/faturas-api-auth.server";
 import { reenviarFaturaClientePorEmailResend } from "@/services/fatura-reenvio-email.server";
 
@@ -19,20 +20,16 @@ export async function POST(
 
     const { faturaId } = await context.params;
     const body = (await request.json().catch(() => ({}))) as {
-      email?: string;
+      email?: unknown;
+      emails?: unknown;
       reenvioIntentToken?: string;
-      usuarioNome?: string;
-      usuarioEmail?: string;
     };
-    const email = String(body.email ?? "").trim();
+    const email = typeof body.email === "string" ? body.email : undefined;
+    const emails = Array.isArray(body.emails)
+      ? body.emails.map((item) => (typeof item === "string" ? item : "invalido"))
+      : undefined;
     const reenvioIntentToken = String(body.reenvioIntentToken ?? "").trim();
 
-    if (!email) {
-      return NextResponse.json(
-        { error: "Informe o e-mail do destinatário." },
-        { status: 400 }
-      );
-    }
     if (!reenvioIntentToken) {
       return NextResponse.json(
         { error: "Intent de reenvio inválido." },
@@ -43,6 +40,7 @@ export async function POST(
     const result = await reenviarFaturaClientePorEmailResend({
       faturaId,
       email,
+      emails,
       reenvioIntentToken,
       request,
       auditContext: auditoriaActorFromAuth(auth),
@@ -54,6 +52,12 @@ export async function POST(
       resendMessageId: result.resendMessageId,
     });
   } catch (err) {
+    if (err instanceof FaturaEnvioDestinatariosError) {
+      return NextResponse.json(
+        { error: err.message, campos: err.campos },
+        { status: 400 }
+      );
+    }
     console.error("[faturas/envio/reenviar POST]", err);
     const message =
       err instanceof Error
