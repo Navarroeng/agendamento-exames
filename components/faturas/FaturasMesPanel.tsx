@@ -11,7 +11,10 @@ import {
 import type { ClienteFilterOption } from "@/lib/cliente-display";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { rotuloMesFechamento } from "@/lib/clinica-fechamento";
-import { custosClinicaEmAberto } from "@/lib/custos-clinicas-conferencia";
+import {
+  CUSTOS_CLINICA_STATUS_A_VISTA_PAGO,
+  custosClinicaEmAberto,
+} from "@/lib/custos-clinicas-conferencia";
 import { formatDateBR } from "@/lib/format";
 import type { FaturaFilters } from "@/lib/fatura-filters";
 import {
@@ -101,10 +104,11 @@ const PANEL_CONFIG: Record<
         o fechamento seguem a configuração de cada clínica. Apenas agendamentos
         com status{" "}
         <strong className="font-semibold text-navy">agendado</strong> e
-        condição de fechamento mensal entram no cálculo. Pagamento à vista fica
-        de fora. Enquanto o fechamento está aberto, os valores acompanham os
-        agendamentos elegíveis; depois da conferência ou do pagamento, ficam os
-        dados salvos.
+        condição de fechamento mensal entram nesse cálculo. Clínicas com
+        pagamento à vista no cadastro entram pelo mês da data do exame, com
+        status À vista - Pago e sem vencimento. Enquanto o fechamento mensal
+        está aberto, os valores acompanham os agendamentos elegíveis; depois
+        da conferência ou do pagamento, ficam os dados salvos.
       </>
     ),
     resumoEntidadeLabel: "Clínicas com custo",
@@ -218,6 +222,17 @@ export function FaturasMesPanel({
   const hoje = hojeIso ?? todayIsoSaoPaulo();
 
   function vencimentoDaLinha(row: FaturaMesRow): CustosClinicaVencimentoView {
+    if (row.pagamentoAvista) {
+      return {
+        situacao: "sem_config",
+        diaLabel: "—",
+        dataIso: null,
+        dataLabel: null,
+        titulo: "—",
+        detalhe: null,
+        tone: "muted",
+      };
+    }
     const emAberto =
       row.status !== "cancelada" && custosClinicaEmAberto(row.fatura);
     return buildCustosClinicaVencimentoPorData({
@@ -536,7 +551,13 @@ export function FaturasMesPanel({
                     <td className="px-2.5 py-2">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {statusBadge(row.status, config.statusLabels)}
+                          {row.pagamentoAvista ? (
+                            <span className="inline-block rounded-md bg-brand-green-soft px-2 py-0.5 text-[10px] font-bold text-brand-green">
+                              {CUSTOS_CLINICA_STATUS_A_VISTA_PAGO}
+                            </span>
+                          ) : (
+                            statusBadge(row.status, config.statusLabels)
+                          )}
                           {variant === "cliente" && row.fatura ? (
                             <FaturaEnvioEmailIndicator fatura={row.fatura} />
                           ) : null}

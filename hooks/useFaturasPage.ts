@@ -857,6 +857,22 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         resumoMesBase?.rows.find(
           (item) => item.referenciaNome.trim().toLowerCase() === key
         );
+      if (row?.pagamentoAvista && row.periodoInicio && row.periodoFim) {
+        const clinica = ciclosClinica.find((item) => item.id === row.clinicaId);
+        const nomes = new Set(
+          [...(clinica?.nomes ?? []), referenciaNome]
+            .map((nome) => nome.trim().toLowerCase())
+            .filter(Boolean)
+        );
+        return agendamentos.flatMap((ag) => {
+          const nome = (ag.clinica_nome ?? "").trim().toLowerCase();
+          if (!nomes.has(nome)) return [];
+          if (!dataNoPeriodo(ag.data_agendamento, row.periodoInicio!, row.periodoFim!)) {
+            return [];
+          }
+          return [ag];
+        });
+      }
       const base = filtrarAgendamentosFechamentoMensalClinica(agendamentos);
       if (!row?.periodoInicio || !row.periodoFim) {
         return filterAgendamentosDaReferenciaFatura(base, {

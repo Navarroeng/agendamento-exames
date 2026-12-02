@@ -80,6 +80,30 @@ export function FaturasMesRowActions({
         ]
       : [];
 
+  if (variant === "clinica" && row.pagamentoAvista) {
+    const consultaFatura =
+      fatura?.fatura_clinica_path?.trim() && onVerFaturaClinica
+        ? [
+            {
+              key: "ver-fatura",
+              label: CUSTOS_CLINICA_ACAO_VER_FATURA,
+              onClick: () => onVerFaturaClinica(fatura.id),
+            },
+          ]
+        : [];
+    return (
+      <AbertaEmissaoActionsMenu
+        referenciaNome={row.referenciaNome}
+        emitLabel={CUSTOS_CLINICA_ACAO_MARCAR_CONFERIDO}
+        saving={saving}
+        onVisualizar={() => onVisualizarAgendamentos(row)}
+        onEmitir={() => onEmitir(row)}
+        ocultarConferencia
+        extraItems={consultaFatura}
+      />
+    );
+  }
+
   if (
     variant === "clinica" &&
     fatura &&
@@ -355,6 +379,7 @@ function AbertaEmissaoActionsMenu({
   saving,
   onVisualizar,
   onEmitir,
+  ocultarConferencia = false,
   extraItems = [],
 }: {
   referenciaNome: string;
@@ -362,6 +387,7 @@ function AbertaEmissaoActionsMenu({
   saving: boolean;
   onVisualizar: () => void;
   onEmitir: () => void;
+  ocultarConferencia?: boolean;
   extraItems?: MenuItem[];
 }) {
   const [open, setOpen] = useState(false);
@@ -383,7 +409,9 @@ function AbertaEmissaoActionsMenu({
   const items: MenuItem[] = [
     { key: "visualizar", label: "Visualizar", onClick: onVisualizar },
     ...extraItems,
-    { key: "emitir", label: emitLabel, onClick: onEmitir },
+    ...(ocultarConferencia
+      ? []
+      : [{ key: "emitir", label: emitLabel, onClick: onEmitir }]),
   ];
 
   function handleAction(item: MenuItem) {

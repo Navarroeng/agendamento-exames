@@ -38,6 +38,8 @@ import {
   periodoFechamentoClinica,
   dataAgendamentoIso,
   dataNoPeriodo,
+  diasNoMes,
+  isoDataCivil,
   type ClinicaCicloConfig,
   type PeriodoRegistradoClinica,
 } from "@/lib/clinica-fechamento";
@@ -82,6 +84,12 @@ export interface FaturaMesRow {
   fatura: FaturaRecord | null;
   status: FaturaMesStatus;
   alteracaoPosEmissao?: boolean;
+  /**
+   * Clínica cujo cadastro atual é à vista. A linha usa o mês do exame,
+   * o status exibido é “À vista - Pago” e o valor entra em Pago.
+   * Não grava baixa nem altera o fechamento salvo.
+   */
+  pagamentoAvista?: boolean;
 }
 
 export type ItemResumoCustoClinica = {
@@ -427,6 +435,10 @@ function computeResumo(
     const valor = Number(row.valorTotal);
 
     if (tipo === "clinica") {
+      if (row.pagamentoAvista) {
+        valorPago += valor;
+        return;
+      }
       if (row.fatura?.pago || custosClinicaConferido(row.fatura)) {
         valorPago += valor;
       } else if (custosClinicaEmAberto(row.fatura)) {
@@ -1095,28 +1107,31 @@ function buildResumoPorVencimento(
   return { rows: rowsFaturaveis, resumo: computeResumo(rowsFaturaveis, "clinica") };
 }
 
-function clinicasForaDoCustosPorCadastro(
+function separarClinicasPorCondicao(
   clinicas: ClinicaCicloConfig[] | undefined
 ): {
   ids: Set<string>;
   nomes: Set<string>;
+  avista: ClinicaCicloConfig[];
   restantes: ClinicaCicloConfig[];
 } {
   const ids = new Set<string>();
   const nomes = new Set<string>();
+  const avista: ClinicaCicloConfig[] = [];
   const restantes: ClinicaCicloConfig[] = [];
   for (const clinica of clinicas ?? []) {
     if (!pagamentoClinicaAvista(clinica.condicaoPagamento)) {
       restantes.push(clinica);
       continue;
     }
+    avista.push(clinica);
     if (clinica.id) ids.add(clinica.id);
     for (const nome of clinica.nomes) {
       const key = normalizarNomeClinica(nome);
       if (key) nomes.add(key);
     }
   }
-  return { ids, nomes, restantes };
+  return { ids, nomes, avista, restantes };
 }
 
 function referenciaDeClinicaAvista(
@@ -1130,6 +1145,127 @@ function referenciaDeClinicaAvista(
   return Boolean(key && nomes.has(key));
 }
 
+function nomeExibidoCustosAvista(
+  clinica: ClinicaCicloConfig,
+  agendamentos: AgendamentoWithExames[]
+): string {
+  const contagem: { nome: string; qtd: number }[] = [];
+  for (const ag of agendamentos) {
+    const nome = ag.clinica_nome?.trim();
+    if (!nome) continue;
+    const key = normalizarNomeClinica(nome);
+    const atual = contagem.find((item) => normalizarNomeClinica(item.nome) === key);
+    if (atual) atual.qtd += 1;
+    else contagem.push({ nome, qtd: 1 });
+  }
+  let escolhido = "";
+  let maior = 0;
+  for (const item of contagem) {
+    if (item.qtd > maior) {
+      escolhido = item.nome;
+      maior = item.qtd;
+    }
+  }
+  return escolhido || clinica.nomes.find((nome) => nome.trim())?.trim() || "—";
+}
+
+function faturaAvistaConsultavel(
+  faturas: FaturaRecord[],
+  clinica: ClinicaCicloConfig,
+  inicio: string,
+  fim: string,
+  mesIso: string
+): FaturaRecord | null {
+  const ids = new Set(clinica.id ? [clinica.id] : []);
+  const nomes = new Set(
+    clinica.nomes
+      .map((nome) => normalizarNomeClinica(nome))
+      .filter(Boolean)
+  );
+  for (const fatura of faturas) {
+    if (fatura.tipo !== "clinica") continue;
+    if (faturaStatusHistoricoInativo(fatura.status)) continue;
+    if (
+      !referenciaDeClinicaAvista(
+        ids,
+        nomes,
+        fatura.referencia_id,
+        fatura.referencia_nome
+      )
+    ) {
+      continue;
+    }
+    const mes = (fatura.mes_referencia ?? "").slice(0, 7);
+    const cruzaPeriodo = Boolean(
+      fatura.periodo_inicio &&
+        fatura.periodo_fim &&
+        fatura.periodo_inicio <= fim &&
+        fatura.periodo_fim >= inicio
+    );
+    if (mes === mesIso || cruzaPeriodo) return fatura;
+  }
+  return null;
+}
+
+/**
+ * Clínicas com cadastro atual à vista entram pelo mês da data do exame.
+ * Agendamento antigo com outra condição, ou sem condição, continua contando.
+ * Um fechamento salvo no mesmo período não gera segunda linha nem soma de novo.
+ */
+function buildLinhasCustosPagamentoAvista(
+  agendamentos: AgendamentoWithExames[],
+  faturas: FaturaRecord[],
+  mesReferencia: string,
+  clinicaFilter: string,
+  clinicas: ClinicaCicloConfig[]
+): FaturaMesRow[] {
+  const parsed = parseMesReferenciaBR(mesReferencia);
+  if (!parsed || clinicas.length === 0) return [];
+  const inicio = isoDataCivil(parsed.ano, parsed.mes, 1);
+  const fim = isoDataCivil(parsed.ano, parsed.mes, diasNoMes(parsed.ano, parsed.mes));
+  const porClinica = new Map<string, AgendamentoWithExames[]>();
+
+  for (const ag of agendamentos) {
+    const clinica = clinicas.find((item) =>
+      item.nomes.some(
+        (nome) =>
+          normalizarNomeClinica(nome) === normalizarNomeClinica(ag.clinica_nome)
+      )
+    );
+    if (!clinica) continue;
+    const data = dataAgendamentoIso(ag.data_agendamento);
+    if (!dataNoPeriodo(data, inicio, fim)) continue;
+    const lista = porClinica.get(clinica.id) ?? [];
+    lista.push(ag);
+    porClinica.set(clinica.id, lista);
+  }
+
+  const rows: FaturaMesRow[] = [];
+  for (const clinica of clinicas) {
+    const doMes = porClinica.get(clinica.id) ?? [];
+    if (doMes.length === 0) continue;
+    const referenciaNome = nomeExibidoCustosAvista(clinica, doMes);
+    if (!matchesReferenciaFilter(referenciaNome, clinicaFilter)) continue;
+    const metrics = buildMetricsFromAgendamentos(doMes, "clinica");
+    if (!isReferenciaFaturavelNoMes(metrics.valorTotal)) continue;
+    rows.push({
+      referenciaNome,
+      periodoLabel: rotuloPeriodoIso(inicio, fim),
+      periodoInicio: inicio,
+      periodoFim: fim,
+      dataFechamento: null,
+      dataVencimento: null,
+      clinicaId: clinica.id,
+      mesFechamento: null,
+      ...metrics,
+      fatura: faturaAvistaConsultavel(faturas, clinica, inicio, fim, parsed.iso),
+      status: "paga",
+      pagamentoAvista: true,
+    });
+  }
+  return rows;
+}
+
 export function buildResumoClinicasMes(
   agendamentos: AgendamentoWithExames[],
   faturas: FaturaRecord[],
@@ -1137,29 +1273,53 @@ export function buildResumoClinicasMes(
   clinicaFilter = "",
   opcoes?: OpcoesResumoClinicas
 ): { rows: FaturaMesRow[]; resumo: FaturaMesResumoGeral } | null {
-  // Cadastro atual à vista sai antes da listagem e dos totalizadores,
-  // mesmo com agendamento mensal, sem condição ou fechamento já salvo.
-  // O banco não é alterado. Fechamento mensal segue a condição do agendamento.
-  const avista = clinicasForaDoCustosPorCadastro(opcoes?.clinicas);
+  // O cadastro atual define quem é à vista, mesmo com agendamento mensal,
+  // vazio ou fechamento já salvo. Essas clínicas saem do vencimento mensal
+  // e voltam na aba do mês do exame. O banco não é alterado.
+  const separadas = separarClinicasPorCondicao(opcoes?.clinicas);
   const agendamentosDaPagina = agendamentos.filter(
     (ag) =>
-      !referenciaDeClinicaAvista(avista.ids, avista.nomes, null, ag.clinica_nome)
+      !referenciaDeClinicaAvista(
+        separadas.ids,
+        separadas.nomes,
+        null,
+        ag.clinica_nome
+      )
   );
   const faturasDaPagina = faturas.filter(
     (fatura) =>
       fatura.tipo !== "clinica" ||
       !referenciaDeClinicaAvista(
-        avista.ids,
-        avista.nomes,
+        separadas.ids,
+        separadas.nomes,
         fatura.referencia_id,
         fatura.referencia_nome
       )
   );
   const opcoesDaPagina = opcoes
-    ? { ...opcoes, clinicas: avista.restantes }
+    ? { ...opcoes, clinicas: separadas.restantes }
     : opcoes;
   const agendamentosFechamento =
     filtrarAgendamentosFechamentoMensalClinica(agendamentosDaPagina);
+
+  const incluirAvistaNoMes =
+    Boolean(opcoes?.porVencimento) && !opcoes?.semVencimento;
+
+  function comPagamentoAvista(
+    base: { rows: FaturaMesRow[]; resumo: FaturaMesResumoGeral } | null
+  ) {
+    if (!base || !incluirAvistaNoMes) return base;
+    const extras = buildLinhasCustosPagamentoAvista(
+      agendamentos,
+      faturas,
+      mesReferencia,
+      clinicaFilter,
+      separadas.avista
+    );
+    if (extras.length === 0) return base;
+    const rows = [...base.rows, ...extras].sort(compareFaturaMesRows);
+    return { rows, resumo: computeResumo(rows, "clinica") };
+  }
 
   if (!mesReferencia.trim()) {
     return buildResumoPeriodoCompleto(
@@ -1172,12 +1332,14 @@ export function buildResumoClinicasMes(
   }
 
   if (opcoesDaPagina?.porVencimento) {
-    return buildResumoPorVencimento(
-      agendamentosFechamento,
-      faturasDaPagina,
-      mesReferencia,
-      clinicaFilter,
-      opcoesDaPagina
+    return comPagamentoAvista(
+      buildResumoPorVencimento(
+        agendamentosFechamento,
+        faturasDaPagina,
+        mesReferencia,
+        clinicaFilter,
+        opcoesDaPagina
+      )
     );
   }
 
