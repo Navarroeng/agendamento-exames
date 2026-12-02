@@ -6,6 +6,7 @@ export const CUSTOS_CLINICA_ACAO_MARCAR_CONFERIDO = "Marcar como conferido";
 export const CUSTOS_CLINICA_ACAO_REABRIR = "Reabrir conferência";
 export const CUSTOS_CLINICA_ACAO_REGISTRAR_PAGAMENTO = "Registrar pagamento";
 export const CUSTOS_CLINICA_ACAO_VER_FATURA = "Ver fatura da clínica";
+export const CUSTOS_CLINICA_STATUS_A_VISTA_PAGO = "À vista - Pago";
 
 export const FATURA_MES_STATUS_LABELS_CLINICA: Record<FaturaMesStatus, string> =
   {

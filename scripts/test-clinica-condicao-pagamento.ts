@@ -318,15 +318,117 @@ const outubroComCorpmed = resumo(
 );
 assert.ok(outubroComCorpmed);
 assert.deepEqual(
-  outubroComCorpmed.rows.map((row) => row.referenciaNome),
-  ["Mensal"]
+  outubroComCorpmed.rows.map((row) => row.referenciaNome).sort(),
+  [CORP, "Mensal"]
 );
-assert.equal(outubroComCorpmed.rows[0]?.qtdAgendamentos, 1);
-assert.equal(outubroComCorpmed.rows[0]?.valorTotal, 40);
-assert.equal(outubroComCorpmed.resumo.totalReferencias, 1);
-assert.equal(outubroComCorpmed.resumo.valorPrevisto, 40);
+const outubroMensal = outubroComCorpmed.rows.find(
+  (row) => row.referenciaNome === "Mensal"
+);
+const outubroCorp = outubroComCorpmed.rows.find(
+  (row) => row.referenciaNome === CORP
+);
+assert.equal(outubroMensal?.qtdAgendamentos, 1);
+assert.equal(outubroMensal?.valorTotal, 40);
+assert.equal(outubroMensal?.pagamentoAvista, undefined);
+assert.equal(outubroCorp?.pagamentoAvista, true);
+assert.equal(outubroCorp?.status, "paga");
+assert.equal(outubroCorp?.dataVencimento ?? null, null);
+assert.equal(outubroCorp?.qtdAgendamentos, 1);
+assert.equal(outubroCorp?.qtdExames, 1);
+assert.equal(outubroCorp?.valorTotal, 50);
+assert.equal(outubroCorp?.fatura?.id, "fat-corpmed-out");
+assert.equal(outubroComCorpmed.resumo.totalReferencias, 2);
+assert.equal(outubroComCorpmed.resumo.totalAgendamentos, 2);
+assert.equal(outubroComCorpmed.resumo.totalExames, 2);
+assert.equal(outubroComCorpmed.resumo.valorPrevisto, 90);
 assert.equal(outubroComCorpmed.resumo.valorEmAberto, 40);
-assert.equal(outubroComCorpmed.resumo.valorPago, 0);
+assert.equal(outubroComCorpmed.resumo.valorPago, 50);
 assert.equal(faturaCorpmedOutubro.valor_total, 50);
+assert.equal(faturaCorpmedOutubro.status, "emitida");
+
+const agCorpmedNovembro = ag("corp-nov", CORP, "2026-11-12", 50, null);
+const faturaCorpmedAberta = fatura({
+  id: "fat-corpmed-nov",
+  numero: "CC-CORP-NOV",
+  referencia_id: "id-corpmed",
+  referencia_nome: CORP,
+  periodo_inicio: "2026-11-01",
+  periodo_fim: "2026-11-30",
+  mes_referencia: "2026-11",
+  data_emissao: "2026-11-30",
+  data_vencimento: "",
+  data_fechamento: "2026-11-30",
+  valor_total: 50,
+  status: "rascunho",
+  pago: false,
+  conferido_em: null,
+  conferido_por: null,
+});
+const bcWork: ClinicaCicloConfig = {
+  id: "id-bc-work",
+  nomes: ["BC WORK"],
+  fechamentoApuracao: null,
+  diaFechamento: null,
+  vencimentoMes: "mes_seguinte",
+  diaVencimento: 30,
+};
+const agBcNovembro = ag("bc-nov", "BC WORK", "2026-11-18", 80, "fechamento_mensal");
+const novembro = resumo(
+  [agCorpmedNovembro, agBcNovembro],
+  [faturaCorpmedAberta],
+  "11/2026",
+  [corpmed, bcWork]
+);
+assert.ok(novembro);
+assert.equal(novembro.rows.length, 1);
+assert.equal(novembro.rows[0]?.referenciaNome, CORP);
+assert.equal(novembro.rows[0]?.pagamentoAvista, true);
+assert.equal(novembro.rows[0]?.status, "paga");
+assert.equal(novembro.rows[0]?.dataVencimento ?? null, null);
+assert.equal(novembro.rows[0]?.qtdAgendamentos, 1);
+assert.equal(novembro.rows[0]?.qtdExames, 1);
+assert.equal(novembro.rows[0]?.valorTotal, 50);
+assert.equal(novembro.rows[0]?.fatura?.id, "fat-corpmed-nov");
+assert.equal(novembro.resumo.totalReferencias, 1);
+assert.equal(novembro.resumo.totalAgendamentos, 1);
+assert.equal(novembro.resumo.totalExames, 1);
+assert.equal(novembro.resumo.valorPrevisto, 50);
+assert.equal(novembro.resumo.valorPago, 50);
+assert.equal(novembro.resumo.valorEmAberto, 0);
+
+const dezembro = resumo(
+  [agCorpmedNovembro, agBcNovembro],
+  [faturaCorpmedAberta],
+  "12/2026",
+  [corpmed, bcWork]
+);
+assert.ok(dezembro);
+assert.equal(dezembro.rows.length, 1);
+assert.equal(dezembro.rows[0]?.referenciaNome, "BC WORK");
+assert.equal(dezembro.rows[0]?.pagamentoAvista, undefined);
+assert.equal(dezembro.rows[0]?.dataVencimento, "2026-12-30");
+assert.equal(dezembro.rows[0]?.valorTotal, 80);
+assert.equal(dezembro.resumo.valorPago, 0);
+assert.equal(dezembro.resumo.valorEmAberto, 80);
+
+const semVencimentoNovembro = resumo(
+  [agCorpmedNovembro, agBcNovembro],
+  [faturaCorpmedAberta],
+  "11/2026",
+  [corpmed, bcWork],
+  true
+);
+assert.ok(semVencimentoNovembro);
+assert.equal(
+  semVencimentoNovembro.rows.some((row) => row.referenciaNome.includes("CORPMED")),
+  false
+);
+assert.equal(
+  semVencimentoNovembro.rows.some((row) => row.referenciaNome === "BC WORK"),
+  false
+);
+assert.equal(faturaCorpmedAberta.status, "rascunho");
+assert.equal(faturaCorpmedAberta.pago, false);
+assert.equal(agCorpmedNovembro.condicao_pagamento_clinica, null);
 
 console.log("test-clinica-condicao-pagamento: ok");
