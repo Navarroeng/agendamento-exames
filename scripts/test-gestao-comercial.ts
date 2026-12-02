@@ -4,15 +4,19 @@ import {
   buildGestaoComercialDashboard,
   buildEvolucaoAnualGestaoComercial,
   calcComparacaoMes,
+  formatCelulaQuantidadeEvolucaoMensal,
+  formatCelulaValorEvolucaoMensal,
   indexHistoricoMensal,
   isContratoContabilizavel,
   labelPeriodoAteMes,
   montarFechamentoGestaoComercial,
+  montarTabelaEvolucaoMensal,
   resolveValorFechado,
   resolveValorMesGestaoComercial,
   type FechamentoGestaoComercialFonte,
   type GestaoComercialFechamentoRow,
   type GestaoComercialHistoricoMensal,
+  type GestaoComercialSerieMes,
 } from "../lib/gestao-comercial";
 
 const base = (
@@ -565,5 +569,88 @@ assert.equal(
   (bruna?.valorFechado ?? 0) + (ana?.valorFechado ?? 0),
   dashOutubro.valorFechado
 );
+
+// Tabela da evolução mensal = mesma série do gráfico e do tooltip.
+const tabelaJul = montarTabelaEvolucaoMensal(dashJul.serieMensalAno);
+assert.equal(tabelaJul.linhas.length, 12);
+assert.equal(tabelaJul.totalValor, dashJul.totalAnualValor);
+assert.equal(tabelaJul.quantidadeParcial, true);
+assert.equal(tabelaJul.linhas[0]?.label, "Janeiro");
+assert.equal(tabelaJul.linhas[11]?.label, "Dezembro");
+for (const point of dashJul.serieMensalAno) {
+  const linha = tabelaJul.linhas[point.mes - 1];
+  assert.equal(linha?.valorFechado, point.valorFechado);
+  assert.equal(linha?.quantidade, point.quantidade);
+  assert.equal(linha?.label, point.label);
+  if (point.origem === "historico_manual") {
+    assert.equal(linha?.historicoAnterior, true);
+    assert.equal(linha?.quantidade, null);
+    assert.equal(formatCelulaQuantidadeEvolucaoMensal(linha?.quantidade ?? null), "—");
+    assert.equal(
+      formatCelulaValorEvolucaoMensal(linha?.valorFechado ?? null),
+      `R$ ${point.valorFechado!.toLocaleString("pt-BR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+    );
+  }
+  if (point.origem === "sistema") {
+    assert.equal(
+      formatCelulaQuantidadeEvolucaoMensal(linha?.quantidade ?? null),
+      String(point.quantidade ?? 0)
+    );
+  }
+}
+const junTabela = tabelaJul.linhas[5];
+assert.equal(junTabela?.historicoAnterior, true);
+assert.equal(junTabela?.valorFechado, 19700);
+assert.equal(junTabela?.quantidade, null);
+const julTabela = tabelaJul.linhas[6];
+assert.equal(julTabela?.historicoAnterior, false);
+assert.equal(julTabela?.quantidade, 1);
+assert.equal(julTabela?.valorFechado, 8000);
+assert.equal(tabelaJul.totalQuantidade, 1);
+
+const tabela2024 = montarTabelaEvolucaoMensal(dash2024.serieMensalAno);
+assert.equal(tabela2024.linhas.length, 12);
+assert.equal(tabela2024.totalValor, dash2024.totalAnualValor);
+assert.equal(tabela2024.totalQuantidade, null);
+assert.equal(tabela2024.quantidadeParcial, true);
+assert.equal(tabela2024.linhas[0]?.valorFechado, 18455);
+assert.equal(tabela2024.linhas[0]?.quantidade, null);
+assert.equal(formatCelulaQuantidadeEvolucaoMensal(tabela2024.linhas[0]?.quantidade ?? null), "—");
+
+const serieZero: GestaoComercialSerieMes[] = [
+  {
+    mes: 1,
+    label: "Janeiro",
+    valorFechado: 0,
+    quantidade: 0,
+    ticketMedio: 0,
+    origem: "sistema",
+  },
+  {
+    mes: 2,
+    label: "Fevereiro",
+    valorFechado: null,
+    quantidade: null,
+    ticketMedio: null,
+    origem: null,
+  },
+];
+const tabelaZero = montarTabelaEvolucaoMensal(serieZero);
+assert.equal(tabelaZero.linhas.length, 12);
+assert.equal(tabelaZero.linhas[0]?.valorFechado, 0);
+assert.equal(tabelaZero.linhas[0]?.quantidade, 0);
+assert.equal(formatCelulaValorEvolucaoMensal(0), "R$ 0,00");
+assert.equal(formatCelulaQuantidadeEvolucaoMensal(0), "0");
+assert.equal(formatCelulaValorEvolucaoMensal(null), "—");
+assert.equal(formatCelulaQuantidadeEvolucaoMensal(null), "—");
+assert.equal(tabelaZero.linhas[1]?.valorFechado, null);
+assert.equal(tabelaZero.linhas[1]?.quantidade, null);
+assert.equal(tabelaZero.totalValor, 0);
+assert.equal(tabelaZero.totalQuantidade, 0);
+assert.equal(tabelaZero.quantidadeParcial, false);
+assert.equal(tabelaZero.linhas[10]?.valorFechado, null);
 
 console.log("test-gestao-comercial: OK");
