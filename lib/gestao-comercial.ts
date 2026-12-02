@@ -1275,3 +1275,79 @@ export function formatComparacaoDiferenca(comp: GestaoComercialComparacao): stri
   return `${sinal}${formatCurrency(comp.diferenca)}`;
 }
 
+export interface GestaoComercialTabelaMesLinha {
+  mes: number;
+  label: string;
+  valorFechado: number | null;
+  quantidade: number | null;
+  origem: GestaoComercialOrigemDado | null;
+  historicoAnterior: boolean;
+}
+
+export interface GestaoComercialTabelaMensal {
+  linhas: GestaoComercialTabelaMesLinha[];
+  /** Soma dos valores do ano; null conta como zero, igual ao total do cabeçalho. */
+  totalValor: number;
+  /**
+   * Soma das quantidades disponíveis.
+   * null quando nenhum mês tem contagem (não é zero confirmado).
+   */
+  totalQuantidade: number | null;
+  /** Há mês de histórico com valor e sem quantidade de contratos. */
+  quantidadeParcial: boolean;
+}
+
+/**
+ * Tabela de janeiro a dezembro a partir da mesma série do gráfico.
+ * null permanece indisponível; 0 permanece zero confirmado.
+ * Meses ausentes na série (futuros) entram como indisponíveis e não alteram o total.
+ */
+export function montarTabelaEvolucaoMensal(
+  data: GestaoComercialSerieMes[]
+): GestaoComercialTabelaMensal {
+  const byMes = new Map<number, GestaoComercialSerieMes>();
+  for (const item of data) {
+    if (item.mes >= 1 && item.mes <= 12) byMes.set(item.mes, item);
+  }
+
+  const linhas: GestaoComercialTabelaMesLinha[] = MESES_PT.map((label, idx) => {
+    const mes = idx + 1;
+    const found = byMes.get(mes);
+    const origem = found?.origem ?? null;
+    return {
+      mes,
+      label: found?.label || label,
+      valorFechado: found ? found.valorFechado : null,
+      quantidade: found ? found.quantidade : null,
+      origem,
+      historicoAnterior: origem === "historico_manual",
+    };
+  });
+
+  const totalValor = linhas.reduce((s, m) => s + (m.valorFechado ?? 0), 0);
+  const comQuantidade = linhas.filter((m) => m.quantidade != null);
+  const totalQuantidade =
+    comQuantidade.length > 0
+      ? comQuantidade.reduce((s, m) => s + (m.quantidade as number), 0)
+      : null;
+  const quantidadeParcial = linhas.some(
+    (m) => m.historicoAnterior && m.quantidade == null && m.valorFechado != null
+  );
+
+  return { linhas, totalValor, totalQuantidade, quantidadeParcial };
+}
+
+/** null → indisponível; 0 → zero confirmado. */
+export function formatCelulaQuantidadeEvolucaoMensal(
+  quantidade: number | null
+): string {
+  if (quantidade == null) return "—";
+  return String(quantidade);
+}
+
+/** null → indisponível; 0 → R$ 0,00. */
+export function formatCelulaValorEvolucaoMensal(valor: number | null): string {
+  if (valor == null) return "—";
+  return formatCurrency(valor);
+}
+
