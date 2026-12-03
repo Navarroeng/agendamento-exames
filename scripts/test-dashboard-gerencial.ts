@@ -230,18 +230,75 @@ run("orçamento revisado entra uma vez e os status finais ficam de fora", () => 
   assert.equal(orcamentoStatusEmAberto("reprovado"), false);
   assert.equal(orcamentoStatusEmAberto("cancelado"), false);
   assert.equal(orcamentoStatusEmAberto("contrato_encerrado"), false);
-  const carteira = resumirCarteiraOrcamentos([
-    { id: "vigente", status: "em_negociacao", valor_total: 500 },
-    { id: "vigente", status: "em_negociacao", valor_total: 500 },
-    { id: "elaboracao", status: "em_elaboracao", valor_total: "1000" },
-    { id: "velha", status: "cancelado", valor_total: 900 },
-    { id: "aprovada", status: "aprovado", valor_total: 700 },
-    { id: "recusada", status: "reprovado", valor_total: 300 },
-    { id: "encerrada", status: "contrato_encerrado", valor_total: 200 },
-  ]);
-  assert.equal(carteira.quantidade, 2);
-  assert.equal(carteira.valor, 1500);
-  assert.equal(carteira.rotulo, "Carteira atual");
+  const propostas = [
+    {
+      id: "vigente",
+      status: "em_negociacao",
+      valor_total: 500,
+      created_at: "2026-12-04T15:00:00.000Z",
+    },
+    {
+      id: "vigente",
+      status: "enviado",
+      valor_total: 50,
+      created_at: "2026-11-01T15:00:00.000Z",
+    },
+    {
+      id: "elaboracao",
+      status: "em_elaboracao",
+      valor_total: "1000",
+      created_at: "2026-12-10T12:00:00.000Z",
+    },
+    {
+      id: "anterior",
+      status: "enviado",
+      valor_total: 800,
+      created_at: "2026-11-20T18:00:00.000Z",
+      data_proposta: "2026-12-18",
+      updated_at: "2026-12-18T21:00:00.000Z",
+    },
+    {
+      id: "virada",
+      status: "em_negociacao",
+      valor_total: 70,
+      created_at: "2026-12-01T02:30:00.000Z",
+    },
+    {
+      id: "velha",
+      status: "cancelado",
+      valor_total: 900,
+      created_at: "2026-12-02T12:00:00.000Z",
+    },
+    {
+      id: "aprovada",
+      status: "aprovado",
+      valor_total: 700,
+      created_at: "2026-12-03T12:00:00.000Z",
+    },
+    {
+      id: "recusada",
+      status: "reprovado",
+      valor_total: 300,
+      created_at: "2026-12-05T12:00:00.000Z",
+    },
+    {
+      id: "encerrada",
+      status: "contrato_encerrado",
+      valor_total: 200,
+      created_at: "2026-12-06T12:00:00.000Z",
+    },
+  ];
+  const dezembro = resumirCarteiraOrcamentos(propostas, 2026, 12);
+  const novembro = resumirCarteiraOrcamentos(propostas, 2026, 11);
+  const janeiro = resumirCarteiraOrcamentos(propostas, 2026, 1);
+  assert.equal(dezembro.quantidade, 2);
+  assert.equal(dezembro.valor, 1500);
+  assert.equal(dezembro.rotulo, "Propostas criadas no mês");
+  assert.equal(novembro.quantidade, 2);
+  assert.equal(novembro.valor, 870);
+  assert.equal(janeiro.quantidade, 0);
+  assert.equal(janeiro.valor, 0);
+  assert.equal(janeiro.rotulo, "Propostas criadas no mês");
 });
 
 run("fatura revisada, paga, cancelada e vencida seguem o saldo de exames", () => {
@@ -414,6 +471,8 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /usuarioPodeVerDashboardGerencial/);
   assert.match(api, /listarFechamentosGestaoComercial/);
   assert.match(api, /buildResumoClinicasMes|resumirPagarClinicas/);
+  assert.match(api, /created_at/);
+  assert.match(api, /resumirCarteiraOrcamentos\(orcamentos, ano, mes\)/);
 });
 
 console.log("dashboard gerencial ok");
