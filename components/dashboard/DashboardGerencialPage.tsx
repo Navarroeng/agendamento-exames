@@ -139,21 +139,23 @@ export function DashboardGerencialPage() {
               </CardLink>
             </div>
 
-            <ResultadoPrevistoCard
-              resultado={data.resultado}
-              ano={ano}
-              mes={mes}
-              onSaved={() => refresh(true)}
-            />
+            <div className="grid min-w-0 grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]">
+              <ResultadoPrevistoCard
+                resultado={data.resultado}
+                ano={ano}
+                mes={mes}
+                onSaved={() => refresh(true)}
+              />
 
-            <RenovadosBand
-              href={data.hrefs.renovados}
-              quantidade={data.renovados.quantidade}
-              valor={data.renovados.valor}
-              parteDoFechado={data.renovados.parteDoFechado}
-              relacionados={data.renovados.relacionados}
-              mensagem={data.fechado.mensagemIndisponivel}
-            />
+              <RenovadosBand
+                href={data.hrefs.renovados}
+                quantidade={data.renovados.quantidade}
+                valor={data.renovados.valor}
+                parteDoFechado={data.renovados.parteDoFechado}
+                relacionados={data.renovados.relacionados}
+                mensagem={data.fechado.mensagemIndisponivel}
+              />
+            </div>
 
             <div className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-5">
               <section className="min-w-0 lg:col-span-3">
@@ -272,14 +274,14 @@ function ResultadoPrevistoCard({
   onSaved: () => Promise<void>;
 }) {
   return (
-    <section className="w-full min-w-0 max-w-[1100px] overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
-      <header className="flex items-center justify-between gap-3 bg-navy px-3 py-2 text-white">
+    <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+      <header className="flex items-center justify-between gap-3 bg-navy px-3 py-1.5 text-white">
         <h3 className="min-w-0 text-sm font-extrabold leading-snug">
           Resultado previsto do mês
         </h3>
         <p className="shrink-0 text-xs font-semibold">{resultado.periodo}</p>
       </header>
-      <div className="grid grid-cols-1 gap-2 px-3 py-2 md:grid-cols-2 md:gap-4">
+      <div className="grid grid-cols-1 gap-2 px-3 py-1.5 md:grid-cols-2 md:gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#047857]">
             Entradas
@@ -319,7 +321,7 @@ function ResultadoPrevistoCard({
           </div>
           <div className="mt-1.5 rounded-lg bg-[#f5f3ff] px-2 py-1.5">
             <LinhaResultado
-              label="Resultado de exames"
+              label="Lucro de exames"
               valor={resultado.resultadoExames}
               lilas
             />
@@ -548,41 +550,42 @@ function RenovadosBand({
         ? "1 renovação"
         : `${quantidade} renovações`;
   return (
-    <section className="rounded-2xl border border-[#e8edf5] bg-white px-3 py-2.5 shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-xs font-semibold text-[#64748b]">
-            Contratos renovados
-          </h3>
-          <p className="mt-1 text-xl font-extrabold leading-tight text-navy">
-            {textoQuantidade}
-          </p>
-          <p className="mt-1 text-xs font-semibold text-[#5b6577]">
-            {valor == null ? (
-              mensagem ?? "Valor indisponível"
-            ) : (
-              <>
-                {formatCurrency(valor)}
-                {parteDoFechado ? " · parte do total fechado" : ""}
-              </>
-            )}
-          </p>
-        </div>
+    <section className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white px-3 py-2 shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="min-w-0 text-xs font-semibold leading-snug text-[#64748b]">
+          Contratos renovados
+        </h3>
         <Link
           href={href}
-          className="inline-flex items-center gap-1 text-xs font-bold text-brand-blue"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-brand-blue"
         >
           <IconChart size={14} />
           Ver na Gestão Comercial
         </Link>
       </div>
+      <p className="mt-1 text-xl font-extrabold leading-tight text-navy [overflow-wrap:anywhere]">
+        {textoQuantidade}
+      </p>
+      <p className="mt-0.5 text-xs font-semibold leading-snug text-[#5b6577] [overflow-wrap:anywhere]">
+        {valor == null ? (
+          mensagem ?? "Valor indisponível"
+        ) : (
+          <>
+            {formatCurrency(valor)}
+            {parteDoFechado ? " · parte do total fechado" : ""}
+          </>
+        )}
+      </p>
       {relacionados.length > 0 ? (
-        <ul className="mt-2 flex flex-col gap-1">
+        <ul className="mt-1.5 flex min-w-0 flex-col gap-1">
           {relacionados.map((item) => (
-            <li key={item.orcamentoId} className="min-w-0 text-[11px] text-[#5b6577]">
+            <li
+              key={item.orcamentoId}
+              className="min-w-0 text-[11px] leading-snug text-[#5b6577] [overflow-wrap:anywhere]"
+            >
               <Link
                 href={item.hrefCliente ?? item.hrefOrcamento}
-                className="font-semibold text-navy hover:underline"
+                className="font-semibold text-navy [overflow-wrap:anywhere] hover:underline"
               >
                 {formatClienteNomeDisplay(item.clienteNome)}
               </Link>
