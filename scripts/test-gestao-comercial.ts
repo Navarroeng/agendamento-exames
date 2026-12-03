@@ -1,11 +1,13 @@
 /** Smoke: Gestão Comercial com histórico mensal anterior ao sistema. */
 import assert from "node:assert/strict";
+import { montarMensalidadesPrevistas } from "../lib/gestao-comercial-mensalidades";
 import {
   buildGestaoComercialDashboard,
   buildEvolucaoAnualGestaoComercial,
   calcComparacaoMes,
   formatCelulaQuantidadeEvolucaoMensal,
   formatCelulaValorEvolucaoMensal,
+  formatMensalidadesContratosFechados,
   indexHistoricoMensal,
   isContratoContabilizavel,
   labelPeriodoAteMes,
@@ -37,6 +39,7 @@ const base = (
   valorOriginalOrcamento: partial.valorOriginalOrcamento ?? 1500,
   valorFinalAprovado: partial.valorFinalAprovado ?? 1400,
   valorFechado: partial.valorFechado ?? 1400,
+  valorMensalContratado: partial.valorMensalContratado ?? null,
   usouValorOriginalFallback: partial.usouValorOriginalFallback ?? false,
   formaPagamento: partial.formaPagamento ?? "avista",
   pagamentoLabel: partial.pagamentoLabel ?? "À vista",
@@ -376,6 +379,218 @@ assert.equal(jet.statusContrato, "aguardando_pagamento");
 assert.equal(jet.statusExibicao, "Ativo");
 assert.equal(jet.statusFinanceiro, "Pendente");
 assert.notEqual(jet.statusExibicao, "Aguardando pagamento");
+assert.equal(jet.valorMensalContratado, 170);
+
+function contratoOutubro(
+  partial: Partial<FechamentoGestaoComercialFonte> &
+    Pick<FechamentoGestaoComercialFonte, "aprovacaoId">
+) {
+  return montarFechamentoGestaoComercial(
+    fonte({
+      aprovadoEm: "2026-10-05T12:00:00.000Z",
+      modalidade: "mensalidade",
+      mensalidadePagamento: "mensal",
+      valorMensal: 130,
+      valorMensalOriginal: 130,
+      meses: 12,
+      condicaoPagamento: "12 mensalidades",
+      valorFinal: 130,
+      valorTotalOrcamento: 130,
+      contrato: {
+        id: partial.aprovacaoId,
+        numero: partial.aprovacaoId,
+        status: "ativo",
+        dataInicio: "2026-10-05",
+        dataFim: "2027-10-05",
+        tipoContrato: "anual",
+        condicaoPagamento: "12 mensalidades",
+        contratoAssinadoEm: "2026-10-05",
+        boletoPago: false,
+      },
+      ...partial,
+    }),
+    "2026-10-15"
+  );
+}
+
+const mensalA = contratoOutubro({ aprovacaoId: "mensal-a" });
+const mensalB = contratoOutubro({
+  aprovacaoId: "mensal-b",
+  valorPontual: 200,
+  valorBruto: 1760,
+});
+const pontualFechado = contratoOutubro({
+  aprovacaoId: "pontual-outubro",
+  modalidade: "pontual",
+  mensalidadePagamento: null,
+  valorMensal: null,
+  valorMensalOriginal: null,
+  meses: null,
+  condicaoPagamento: "À vista",
+  valorPontual: null,
+  valorFinal: 900,
+  valorTotalOrcamento: 900,
+  quantidadeParcelas: 1,
+  valorParcela: 900,
+});
+assert.equal(mensalA.valorMensalContratado, 130);
+assert.equal(mensalA.valorFechado, 1560);
+assert.equal(mensalB.valorMensalContratado, 130);
+assert.equal(mensalB.valorFechado, 1760);
+assert.equal(pontualFechado.valorMensalContratado, null);
+assert.equal(pontualFechado.valorFechado, 900);
+const pontualParcelado = contratoOutubro({
+  aprovacaoId: "pontual-parcelado",
+  modalidade: "pontual",
+  mensalidadePagamento: null,
+  valorMensal: null,
+  meses: 6,
+  condicaoPagamento: "6x de R$ 150,00",
+  valorFinal: 900,
+  valorTotalOrcamento: 900,
+  quantidadeParcelas: 6,
+  valorParcela: 150,
+});
+assert.equal(pontualParcelado.valorMensalContratado, null);
+const mensalAvista = contratoOutubro({
+  aprovacaoId: "mensal-avista",
+  mensalidadePagamento: "avista",
+  condicaoPagamento: "À vista",
+  valorMensal: 130,
+  valorAvista: 1400,
+  valorFinal: 1400,
+  descontoValor: 160,
+});
+assert.equal(mensalAvista.valorMensalContratado, 130);
+assert.notEqual(mensalAvista.valorMensalContratado, mensalAvista.valorFechado);
+
+const filtrosOutubro = {
+  ...filtersBase,
+  mes: 10,
+};
+const fechadosOutubro = buildGestaoComercialDashboard(
+  [mensalA, mensalB, pontualFechado],
+  filtrosOutubro,
+  []
+);
+assert.equal(fechadosOutubro.mensalidadesContratosFechados, 260);
+assert.equal(
+  formatMensalidadesContratosFechados(
+    fechadosOutubro.mensalidadesContratosFechados ?? 0
+  ),
+  "R$ 260,00/mês"
+);
+assert.equal(fechadosOutubro.valorFechado, 1560 + 1760 + 900);
+assert.notEqual(
+  fechadosOutubro.mensalidadesContratosFechados,
+  fechadosOutubro.valorFechado / 12
+);
+
+const duplicado = contratoOutubro({
+  aprovacaoId: "mensal-a-2",
+  aprovadoEm: "2026-10-20T12:00:00.000Z",
+  contrato: {
+    id: "mensal-a",
+    numero: "mensal-a",
+    status: "ativo",
+    dataInicio: "2026-10-05",
+    dataFim: "2027-10-05",
+    tipoContrato: "anual",
+    condicaoPagamento: "12 mensalidades",
+    contratoAssinadoEm: "2026-10-05",
+    boletoPago: false,
+  },
+});
+const comDuplicata = buildGestaoComercialDashboard(
+  [mensalA, duplicado],
+  filtrosOutubro,
+  []
+);
+assert.equal(comDuplicata.mensalidadesContratosFechados, 130);
+
+const mensalTarde = contratoOutubro({
+  aprovacaoId: "mensal-tarde",
+  aprovadoEm: "2026-10-20T12:00:00.000Z",
+  responsavelNoFechamento: "Ana",
+});
+const periodoCurto = buildGestaoComercialDashboard(
+  [mensalA, mensalTarde],
+  {
+    ...filtrosOutubro,
+    usarPeriodoPersonalizado: true,
+    periodoInicio: "2026-10-01",
+    periodoFim: "2026-10-10",
+  },
+  []
+);
+assert.equal(periodoCurto.mensalidadesContratosFechados, 130);
+const soAna = buildGestaoComercialDashboard(
+  [mensalA, mensalTarde],
+  { ...filtrosOutubro, responsavel: "Ana" },
+  []
+);
+assert.equal(soAna.mensalidadesContratosFechados, 130);
+assert.equal(soAna.valorFechado, mensalTarde.valorFechado);
+
+const primeiraNoMesSeguinte = montarFechamentoGestaoComercial(
+  fonte({
+    aprovacaoId: "vence-novembro",
+    aprovadoEm: "2026-10-14T15:00:00.000Z",
+    modalidade: "mensalidade",
+    mensalidadePagamento: "mensal",
+    valorMensal: 170,
+    valorMensalOriginal: 170,
+    meses: 12,
+    condicaoPagamento: "12 mensalidades",
+    valorFinal: 170,
+    valorTotalOrcamento: 170,
+    contrato: {
+      id: "ctr-vence-novembro",
+      numero: "CTR-VENCE",
+      status: "ativo",
+      dataInicio: "2026-10-14",
+      dataFim: "2027-10-14",
+      tipoContrato: "anual",
+      condicaoPagamento: "12 mensalidades",
+      contratoAssinadoEm: "2026-10-14",
+      boletoPago: false,
+    },
+  }),
+  "2026-10-15"
+);
+const cardOutubro = buildGestaoComercialDashboard(
+  [primeiraNoMesSeguinte],
+  filtrosOutubro,
+  []
+);
+assert.equal(cardOutubro.valorFechado, 2040);
+assert.equal(cardOutubro.mensalidadesContratosFechados, 170);
+const previstasOutubro = montarMensalidadesPrevistas(
+  [
+    {
+      aprovacaoId: "vence-novembro",
+      clienteNome: "Cliente",
+      numeroOrcamento: "ORC-2026-0075",
+      modalidade: "mensalidade",
+      mensalidadePagamento: "mensal",
+      diaVencimento: 10,
+      valorMensal: 170,
+      valorFinal: 2040,
+      vigencias: [
+        {
+          inicio: "2026-10-14",
+          fim: "2027-10-14",
+          numeroContrato: "CTR-VENCE",
+        },
+      ],
+      parcelasRegistradas: [],
+    },
+  ],
+  { tipo: "mes", ano: 2026, mes: 10 },
+  "2026-11-01"
+);
+assert.equal(previstasOutubro.valor, 0);
+assert.equal(previstasOutubro.contratosComParcela, 0);
 
 const jetSemCamposNovos = montarFechamentoGestaoComercial(
   fonte({
