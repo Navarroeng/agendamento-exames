@@ -1,0 +1,524 @@
+import "server-only";
+
+import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { usuarioPodeVerDashboardGerencial } from "@/lib/dashboard-gerencial-acesso";
+import {
+  hrefsDashboardGerencial,
+  mesesAtrasadosClinica,
+  periodoValidoGerencial,
+  renovacaoRegistradaNoCliente,
+  renovacoesDoMes,
+  resumirCarteiraOrcamentos,
+  resumirFechadoMes,
+  resumirJanelasVencimento,
+  resumirPagarClinicas,
+  resumirReceberExames,
+  type DashboardGerencialPayload,
+  type RelacionadoRenovacao,
+} from "@/lib/dashboard-gerencial";
+import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
+import {
+  addDiasIso,
+  janelaBuscaVencimento,
+  mesReferenciaBR,
+  type ClinicaCicloConfig,
+  type PeriodoRegistradoClinica,
+} from "@/lib/clinica-fechamento";
+import { lerTodosOsLotes } from "@/lib/consulta-lotes";
+import { competenciaIsoFromTexto } from "@/lib/fatura-competencia";
+import {
+  FATURA_STATUS_ELEGIVEIS,
+  filterAgendamentosElegiveisFatura,
+} from "@/lib/fatura-elegibilidade";
+import type { ItemResumoCustoClinica } from "@/lib/fatura-mes-resumo";
+import { createClient } from "@/lib/supabase/server";
+import type { ClienteContratoConsulta } from "@/lib/cliente-contrato-atual";
+import type { AgendamentoWithExames, FaturaRecord } from "@/lib/types";
+import { complementarContratosComCobranca } from "@/services/cliente-contrato.service";
+import {
+  GestaoComercialForbiddenError,
+  listarFechamentosGestaoComercial,
+  listarHistoricoMensalGestaoComercial,
+} from "@/services/gestao-comercial.service";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const STATUS_PERIODO_ATIVO = ["rascunho", "emitida", "vencida"] as const;
+
+const AGENDAMENTOS_SELECT = `
+  *,
+  agendamento_exames (
+    id,
+    agendamento_id,
+    tipo_exame,
+    valor_cliente,
+    custo_clinica,
+    incluso_credito_contrato
+  )
+`;
+
+export class DashboardGerencialAuthError extends Error {
+  status: 401 | 403;
+
+  constructor(status: 401 | 403, message: string) {
+    super(message);
+    this.name = "DashboardGerencialAuthError";
+    this.status = status;
+  }
+}
+
+async function exigirAdmin(
+  supabase: SupabaseClient
+): Promise<void> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    throw new DashboardGerencialAuthError(401, "Não autenticado.");
+  }
+
+  const { data: perfil, error } = await supabase
+    .from("perfis_usuarios")
+    .select("perfil, ativo")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (error) throw error;
+  if (
+    !perfil ||
+    !usuarioPodeVerDashboardGerencial(perfil.perfil, perfil.ativo)
+  ) {
+    throw new DashboardGerencialAuthError(
+      403,
+      "Acesso restrito a administradores."
+    );
+  }
+}
+
+function janelaCustos(params: {
+  ano: number;
+  mes: number;
+  faturas: FaturaRecord[];
+  periodos: { inicio: string | null; fim: string | null }[];
+}): { inicio: string; fim: string } {
+  const meses = [
+    { ano: params.ano, mes: params.mes },
+    ...mesesAtrasadosClinica({
+      ano: params.ano,
+      mes: params.mes,
+      faturas: params.faturas,
+    }),
+  ];
+  let inicio = "";
+  let fim = "";
+  for (const mes of meses) {
+    const janela = janelaBuscaVencimento(
+      mesReferenciaBR(mes.ano, mes.mes),
+      params.periodos
+    );
+    if (!janela) continue;
+    if (!inicio || janela.inicio < inicio) inicio = janela.inicio;
+    if (!fim || janela.fim > fim) fim = janela.fim;
+  }
+  if (!inicio || !fim) {
+    const atual = janelaBuscaVencimento(
+      mesReferenciaBR(params.ano, params.mes),
+      params.periodos
+    );
+    if (!atual) throw new Error("Mês de vencimento inválido.");
+    return atual;
+  }
+  return { inicio, fim };
+}
+
+export async function carregarDashboardGerencial(
+  ano: number,
+  mes: number
+): Promise<DashboardGerencialPayload> {
+  if (!periodoValidoGerencial(ano, mes)) {
+    throw new Error("Mês inválido.");
+  }
+
+  const supabase = createClient();
+  try {
+    await exigirAdmin(supabase);
+  } catch (error) {
+    if (error instanceof GestaoComercialForbiddenError) {
+      throw new DashboardGerencialAuthError(
+        403,
+        "Acesso restrito a administradores."
+      );
+    }
+    throw error;
+  }
+
+  const hoje = todayIsoSaoPaulo();
+  const fimJanela = addCalendarDaysIso(hoje, 90);
+
+  const [fechamentos, historico, orcamentos, faturas, clinicas, periodos] =
+    await Promise.all([
+      listarFechamentosGestaoComercial(supabase),
+      listarHistoricoMensalGestaoComercial(supabase),
+      lerTodosOsLotes(async (from, to) => {
+        const { data, error } = await supabase
+          .from("orcamentos")
+          .select("id, status, valor_total")
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        return (data ?? []) as {
+          id: string;
+          status: string;
+          valor_total: number | string | null;
+        }[];
+      }),
+      lerTodosOsLotes(async (from, to) => {
+        const { data, error } = await supabase
+          .from("faturas")
+          .select("*")
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        return (data ?? []) as FaturaRecord[];
+      }),
+      lerTodosOsLotes(async (from, to) => {
+        const { data, error } = await supabase
+          .from("clinicas")
+          .select(
+            "id, nome_fantasia, razao_social, fechamento_apuracao, dia_fechamento, dia_vencimento_fatura, vencimento_mes, condicao_pagamento"
+          )
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        return data ?? [];
+      }),
+      listarPeriodos(supabase),
+    ]);
+
+  const faturasUnicas = dedupe(faturas);
+  const faturasClinica = faturasUnicas.filter((fatura) => fatura.tipo === "clinica");
+  const janela = janelaCustos({
+    ano,
+    mes,
+    faturas: faturasClinica,
+    periodos,
+  });
+  const fimExclusivo = addDiasIso(janela.fim, 1);
+
+  const [agendamentos, itens] = await Promise.all([
+    lerTodosOsLotes(async (from, to) => {
+      const { data, error } = await supabase
+        .from("agendamentos")
+        .select(AGENDAMENTOS_SELECT)
+        .in("status", [...FATURA_STATUS_ELEGIVEIS])
+        .gte("data_agendamento", janela.inicio)
+        .lt("data_agendamento", fimExclusivo)
+        .order("data_agendamento", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (error) throw error;
+      return (data ?? []) as AgendamentoWithExames[];
+    }),
+    listarItensCusto(supabase, janela.inicio, janela.fim),
+  ]);
+
+  const ciclos: ClinicaCicloConfig[] = clinicas.map((clinica) => ({
+    id: String(clinica.id),
+    nomes: [clinica.nome_fantasia, clinica.razao_social].filter(
+      (nome): nome is string => Boolean(nome && String(nome).trim())
+    ),
+    fechamentoApuracao: clinica.fechamento_apuracao ?? null,
+    diaFechamento: clinica.dia_fechamento ?? null,
+    diaVencimento: clinica.dia_vencimento_fatura ?? null,
+    vencimentoMes: clinica.vencimento_mes ?? null,
+    condicaoPagamento: clinica.condicao_pagamento ?? null,
+  }));
+
+  const comercial = resumirFechadoMes(fechamentos, historico, ano, mes);
+  const contratos = await contratosDaVisao(supabase, hoje, fimJanela, fechamentos, historico, ano, mes);
+  const origem = await origensPorOrcamento(
+    supabase,
+    contratos.map((contrato) => contrato.orcamento_id)
+  );
+  const enriquecidos = await complementarContratosComCobranca(contratos, supabase);
+  const nomes = await nomesPorCliente(
+    supabase,
+    enriquecidos.map((contrato) => contrato.cliente_id)
+  );
+
+  const renovacoes = renovacoesDoMes(fechamentos, historico, ano, mes);
+  const relacionados = relacionadosRenovacao(renovacoes, enriquecidos, origem);
+
+  return {
+    ano,
+    mes,
+    hoje,
+    fechado: comercial.fechado,
+    orcamentos: resumirCarteiraOrcamentos(orcamentos),
+    pagar: resumirPagarClinicas({
+      ano,
+      mes,
+      agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
+      faturas: faturasClinica,
+      clinicas: ciclos,
+      periodosRegistrados: periodos,
+      itensPorFatura: itens,
+    }),
+    receber: resumirReceberExames(faturasUnicas, ano, mes),
+    renovados: {
+      ...comercial.renovados,
+      relacionados,
+    },
+    evolucao: comercial.evolucao,
+    vencimentos: resumirJanelasVencimento({
+      contratos: enriquecidos,
+      origemPorOrcamentoId: origem,
+      hojeIso: hoje,
+      nomesPorClienteId: nomes,
+    }),
+    hrefs: hrefsDashboardGerencial(ano, mes),
+  };
+}
+
+function dedupe(faturas: FaturaRecord[]): FaturaRecord[] {
+  const vistas = new Set<string>();
+  const unicas: FaturaRecord[] = [];
+  for (const fatura of faturas) {
+    if (vistas.has(fatura.id)) continue;
+    vistas.add(fatura.id);
+    unicas.push(fatura);
+  }
+  return unicas;
+}
+
+async function listarPeriodos(
+  supabase: SupabaseClient
+): Promise<PeriodoRegistradoClinica[]> {
+  const rows = await lerTodosOsLotes(async (from, to) => {
+    const { data, error } = await supabase
+      .from("faturas")
+      .select(
+        "id, numero, referencia_id, referencia_nome, mes_referencia, periodo_inicio, periodo_fim, status"
+      )
+      .eq("tipo", "clinica")
+      .in("status", [...STATUS_PERIODO_ATIVO])
+      .not("periodo_inicio", "is", null)
+      .not("periodo_fim", "is", null)
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+    return data ?? [];
+  });
+
+  return rows.map((row) => ({
+    faturaId: String(row.id),
+    numero: (row.numero as string | null) ?? null,
+    referenciaId: (row.referencia_id as string | null) ?? null,
+    referenciaNome: String(row.referencia_nome ?? ""),
+    mesReferencia: competenciaIsoFromTexto(row.mes_referencia as string | null),
+    inicio: String(row.periodo_inicio).split("T")[0],
+    fim: String(row.periodo_fim).split("T")[0],
+    status: String(row.status),
+  }));
+}
+
+async function listarItensCusto(
+  supabase: SupabaseClient,
+  inicio: string,
+  fim: string
+): Promise<Map<string, ItemResumoCustoClinica[]>> {
+  const rows = await lerTodosOsLotes(async (from, to) => {
+    const { data, error } = await supabase
+      .from("fatura_itens")
+      .select(
+        "id, fatura_id, agendamento_id, exame_nome, data_agendamento, faturas!inner(tipo, status)"
+      )
+      .eq("faturas.tipo", "clinica")
+      .in("faturas.status", [...STATUS_PERIODO_ATIVO])
+      .gte("data_agendamento", inicio)
+      .lte("data_agendamento", fim)
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+    return data ?? [];
+  });
+
+  const mapa = new Map<string, ItemResumoCustoClinica[]>();
+  const vistos = new Set<string>();
+  for (const row of rows) {
+    const id = String(row.id);
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    const faturaId = String(row.fatura_id);
+    const lista = mapa.get(faturaId) ?? [];
+    lista.push({
+      faturaId,
+      agendamentoId: (row.agendamento_id as string | null) ?? null,
+      exameNome: String(row.exame_nome ?? ""),
+      valorTotal: 0,
+      data: String(row.data_agendamento ?? "").split("T")[0],
+    });
+    mapa.set(faturaId, lista);
+  }
+  return mapa;
+}
+
+async function contratosDaVisao(
+  supabase: SupabaseClient,
+  hoje: string,
+  fimJanela: string,
+  fechamentos: Awaited<ReturnType<typeof listarFechamentosGestaoComercial>>,
+  historico: Awaited<ReturnType<typeof listarHistoricoMensalGestaoComercial>>,
+  ano: number,
+  mes: number
+): Promise<ClienteContratoConsulta[]> {
+  const daJanela = await lerTodosOsLotes(async (from, to) => {
+    const { data, error } = await supabase
+      .from("cliente_contratos")
+      .select("*")
+      .gte("data_fim", hoje)
+      .lte("data_fim", fimJanela)
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+    return (data ?? []) as ClienteContratoConsulta[];
+  });
+
+  const renovacoes = renovacoesDoMes(fechamentos, historico, ano, mes);
+  const idsRenovacao = renovacoes
+    .map((row) => row.contratoId?.trim() ?? "")
+    .filter(Boolean);
+  const daRenovacao = await contratosPorIds(supabase, idsRenovacao);
+  const clienteIds = Array.from(
+    new Set(
+      [...daJanela, ...daRenovacao]
+        .map((contrato) => contrato.cliente_id)
+        .filter(Boolean)
+    )
+  );
+  const dosClientes = await contratosPorCliente(supabase, clienteIds);
+  const porId = new Map<string, ClienteContratoConsulta>();
+  for (const contrato of [...daJanela, ...daRenovacao, ...dosClientes]) {
+    porId.set(contrato.id, contrato);
+  }
+  return Array.from(porId.values());
+}
+
+async function contratosPorIds(
+  supabase: SupabaseClient,
+  ids: string[]
+): Promise<ClienteContratoConsulta[]> {
+  if (ids.length === 0) return [];
+  const rows: ClienteContratoConsulta[] = [];
+  for (let index = 0; index < ids.length; index += 80) {
+    const grupo = ids.slice(index, index + 80);
+    const lote = await lerTodosOsLotes(async (from, to) => {
+      const { data, error } = await supabase
+        .from("cliente_contratos")
+        .select("*")
+        .in("id", grupo)
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (error) throw error;
+      return (data ?? []) as ClienteContratoConsulta[];
+    });
+    rows.push(...lote);
+  }
+  return rows;
+}
+
+async function contratosPorCliente(
+  supabase: SupabaseClient,
+  ids: string[]
+): Promise<ClienteContratoConsulta[]> {
+  if (ids.length === 0) return [];
+  const rows: ClienteContratoConsulta[] = [];
+  for (let index = 0; index < ids.length; index += 80) {
+    const grupo = ids.slice(index, index + 80);
+    const lote = await lerTodosOsLotes(async (from, to) => {
+      const { data, error } = await supabase
+        .from("cliente_contratos")
+        .select("*")
+        .in("cliente_id", grupo)
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (error) throw error;
+      return (data ?? []) as ClienteContratoConsulta[];
+    });
+    rows.push(...lote);
+  }
+  return rows;
+}
+
+async function origensPorOrcamento(
+  supabase: SupabaseClient,
+  orcamentoIds: (string | null | undefined)[]
+): Promise<Map<string, string | null>> {
+  const ids = Array.from(
+    new Set(
+      orcamentoIds
+        .map((id) => id?.trim() ?? "")
+        .filter(Boolean)
+    )
+  );
+  const origem = new Map<string, string | null>();
+  for (let index = 0; index < ids.length; index += 80) {
+    const grupo = ids.slice(index, index + 80);
+    const { data, error } = await supabase
+      .from("orcamentos")
+      .select("id, origem_cliente")
+      .in("id", grupo);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      origem.set(String(row.id), (row.origem_cliente as string | null) ?? null);
+    }
+  }
+  return origem;
+}
+
+async function nomesPorCliente(
+  supabase: SupabaseClient,
+  clienteIds: string[]
+): Promise<Map<string, string>> {
+  const ids = Array.from(new Set(clienteIds.filter(Boolean)));
+  const nomes = new Map<string, string>();
+  for (let index = 0; index < ids.length; index += 80) {
+    const grupo = ids.slice(index, index + 80);
+    const { data, error } = await supabase
+      .from("clientes")
+      .select("id, nome")
+      .in("id", grupo);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      nomes.set(String(row.id), String(row.nome ?? ""));
+    }
+  }
+  return nomes;
+}
+
+function relacionadosRenovacao(
+  renovacoes: Awaited<ReturnType<typeof listarFechamentosGestaoComercial>>,
+  contratos: ClienteContratoConsulta[],
+  origem: Map<string, string | null>
+): RelacionadoRenovacao[] {
+  const porContrato = new Map(contratos.map((contrato) => [contrato.id, contrato]));
+  return renovacoes.slice(0, 3).map((row) => {
+    const contrato = row.contratoId ? porContrato.get(row.contratoId) : undefined;
+    const clienteId = contrato?.cliente_id ?? null;
+    const registrada = renovacaoRegistradaNoCliente({
+      contratoId: row.contratoId,
+      contratos,
+      origemPorOrcamentoId: origem,
+    });
+    return {
+      orcamentoId: row.orcamentoId,
+      contratoId: row.contratoId,
+      clienteId,
+      clienteNome: row.clienteNome,
+      numeroOrcamento: row.numeroOrcamento,
+      renovacaoRegistrada: registrada,
+      hrefOrcamento: `/orcamentos?numero=${encodeURIComponent(row.numeroOrcamento)}`,
+      hrefCliente: clienteId
+        ? `/clientes?aba=vencimentos&cliente=${encodeURIComponent(clienteId)}`
+        : null,
+    };
+  });
+}

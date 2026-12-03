@@ -1,0 +1,419 @@
+/**
+ * Visão gerencial do Dashboard: mesmas regras das telas de origem.
+ * Executar: npx tsx scripts/test-dashboard-gerencial.ts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { usuarioPodeVerDashboardGerencial } from "../lib/dashboard-gerencial-acesso";
+import {
+  DASHBOARD_GERENCIAL_FONTES,
+  hrefsDashboardGerencial,
+  orcamentoStatusEmAberto,
+  renovacaoRegistradaNoCliente,
+  resumirCarteiraOrcamentos,
+  resumirFechadoMes,
+  resumirPagarClinicas,
+  resumirReceberExames,
+  saldoFaturaExameEmitida,
+  vencimentosNaJanela,
+} from "../lib/dashboard-gerencial";
+import { buildResumoClinicasMes } from "../lib/fatura-mes-resumo";
+import {
+  formatCelulaQuantidadeEvolucaoMensal,
+  formatCelulaValorEvolucaoMensal,
+  type GestaoComercialFechamentoRow,
+} from "../lib/gestao-comercial";
+import type { ClienteContratoConsulta } from "../lib/cliente-contrato-atual";
+import type { AgendamentoWithExames, FaturaRecord } from "../lib/types";
+
+function run(name: string, fn: () => void) {
+  fn();
+  console.log("OK ", name);
+}
+
+function fechamento(
+  partial: Partial<GestaoComercialFechamentoRow> &
+    Pick<GestaoComercialFechamentoRow, "aprovacaoId" | "aprovadoEm" | "origem" | "valorFechado">
+): GestaoComercialFechamentoRow {
+  return {
+    orcamentoId: partial.orcamentoId ?? partial.aprovacaoId,
+    contratoId: partial.contratoId ?? "c1",
+    numeroOrcamento: partial.numeroOrcamento ?? "ORC-1",
+    numeroContrato: "CTR-1",
+    clienteNome: partial.clienteNome ?? "Cliente",
+    clienteCnpj: "00000000000191",
+    responsavelNoFechamento: "Bruna",
+    responsavelAproximado: false,
+    quantidadeColaboradores: 10,
+    valorOriginalOrcamento: partial.valorFechado,
+    valorFinalAprovado: partial.valorFechado,
+    valorMensalContratado: null,
+    usouValorOriginalFallback: false,
+    formaPagamento: "avista",
+    pagamentoLabel: "À vista",
+    condicaoPagamento: "À vista",
+    statusContrato: "ativo",
+    statusExibicao: "Ativo",
+    statusFinanceiro: null,
+    orcamentoStatus: "aprovado",
+    ...partial,
+  } as GestaoComercialFechamentoRow;
+}
+
+function contrato(
+  partial: Partial<ClienteContratoConsulta> &
+    Pick<ClienteContratoConsulta, "id" | "status" | "data_fim">
+): ClienteContratoConsulta {
+  return {
+    cliente_id: "c1",
+    data_inicio: "2025-12-03",
+    quantidade_colaboradores: 8,
+    valor_contrato: 1200,
+    condicao_pagamento: "12 mensalidades",
+    tipo_contrato: "anual",
+    reajuste_percentual: null,
+    observacoes: null,
+    numero: "CTR-1",
+    boleto_pago: false,
+    aprovado_em: "2025-01-01",
+    ...partial,
+  };
+}
+
+function fatura(
+  partial: Partial<FaturaRecord> & Pick<FaturaRecord, "id" | "status" | "data_vencimento">
+): FaturaRecord {
+  return {
+    numero: partial.id,
+    tipo: "cliente",
+    referencia_id: null,
+    referencia_nome: "Empresa",
+    periodo_inicio: null,
+    periodo_fim: null,
+    mes_referencia: null,
+    data_emissao: partial.data_vencimento,
+    valor_total: 100,
+    total_exames: 1,
+    gerado_por: "Teste",
+    pago: false,
+    data_pagamento: null,
+    observacao_pagamento: null,
+    comprovante_pagamento_path: null,
+    comprovante_pagamento_nome: null,
+    conferido_em: null,
+    conferido_por: null,
+    fatura_clinica_path: null,
+    fatura_clinica_nome: null,
+    fatura_clinica_tipo: null,
+    fatura_clinica_tamanho: null,
+    observacao_conferencia: null,
+    conferencia_registrada_em: null,
+    fatura_origem_id: null,
+    fatura_substituta_id: null,
+    ...partial,
+  } as FaturaRecord;
+}
+
+function agendamento(params: {
+  id: string;
+  data: string;
+  clinica: string;
+  custo: number;
+}): AgendamentoWithExames {
+  return {
+    id: params.id,
+    cliente_nome: "Empresa A",
+    data_agendamento: params.data,
+    status: "agendado",
+    colaborador: "Colab",
+    clinica_nome: params.clinica,
+    responsavel: "Resp",
+    aso: "Admissional",
+    agendamento_exames: [
+      {
+        id: `${params.id}-e1`,
+        agendamento_id: params.id,
+        tipo_exame: "Clínico",
+        valor_cliente: 0,
+        custo_clinica: params.custo,
+        incluso_credito_contrato: false,
+      },
+    ],
+  } as AgendamentoWithExames;
+}
+
+run("administrador segue isPerfilAdmin e perfil ativo", () => {
+  assert.equal(usuarioPodeVerDashboardGerencial("admin", true), true);
+  assert.equal(usuarioPodeVerDashboardGerencial("Administrador", true), true);
+  assert.equal(usuarioPodeVerDashboardGerencial("ADM", true), true);
+  assert.equal(usuarioPodeVerDashboardGerencial("operacional", true), false);
+  assert.equal(usuarioPodeVerDashboardGerencial("admin", false), false);
+  assert.equal(usuarioPodeVerDashboardGerencial(null, true), false);
+});
+
+run("fechado e renovação usam a Gestão Comercial e o valor é parte do total", () => {
+  const rows = [
+    fechamento({
+      aprovacaoId: "novo",
+      aprovadoEm: "2026-08-10",
+      origem: "google",
+      valorFechado: 1400,
+      clienteNome: "Novo",
+    }),
+    fechamento({
+      aprovacaoId: "ren",
+      orcamentoId: "o-ren",
+      contratoId: "c-ren",
+      aprovadoEm: "2026-08-18",
+      origem: "renovacao",
+      valorFechado: 600,
+      clienteNome: "Renovado",
+      numeroOrcamento: "ORC-REN",
+    }),
+    fechamento({
+      aprovacaoId: "outro-mes",
+      aprovadoEm: "2026-07-02",
+      origem: "indicacao",
+      valorFechado: 900,
+    }),
+  ];
+  const resumo = resumirFechadoMes(rows, [], 2026, 8);
+  assert.equal(resumo.fechado.valor, 2000);
+  assert.equal(resumo.fechado.quantidade, 2);
+  assert.equal(resumo.fechado.novos, 1);
+  assert.equal(resumo.fechado.renovacoes, 1);
+  assert.equal(resumo.renovados.quantidade, 1);
+  assert.equal(resumo.renovados.valor, 600);
+  assert.equal(resumo.renovados.parteDoFechado, true);
+  assert.ok((resumo.renovados.valor ?? 0) < resumo.fechado.valor);
+  assert.equal(
+    resumo.fechado.porOrigem.find((item) => item.label === "Google")?.quantidade,
+    1
+  );
+  assert.equal(
+    resumo.fechado.porOrigem.find((item) => item.label === "Renovação")?.quantidade,
+    1
+  );
+  const agosto = resumo.evolucao.serie.find((item) => item.mes === 8);
+  const janeiro = resumo.evolucao.serie.find((item) => item.mes === 1);
+  assert.equal(agosto?.valorFechado, 2000);
+  assert.equal(agosto?.quantidade, 2);
+  assert.equal(janeiro?.valorFechado, null);
+  assert.equal(formatCelulaValorEvolucaoMensal(janeiro?.valorFechado ?? null), "—");
+  assert.equal(formatCelulaQuantidadeEvolucaoMensal(janeiro?.quantidade ?? null), "—");
+});
+
+run("mês histórico traz valor e deixa quantidade indisponível", () => {
+  const resumo = resumirFechadoMes(
+    [],
+    [{ ano: 2024, mes: 3, valorFechado: 800, origemDado: "historico_manual" }],
+    2024,
+    3
+  );
+  assert.equal(resumo.fechado.valor, 800);
+  assert.equal(resumo.fechado.origem, "historico_manual");
+  assert.equal(resumo.fechado.quantidade, null);
+  assert.equal(resumo.renovados.quantidade, null);
+  assert.equal(resumo.renovados.valor, null);
+  const marco = resumo.evolucao.serie.find((item) => item.mes === 3);
+  assert.equal(marco?.valorFechado, 800);
+  assert.equal(marco?.quantidade, null);
+  assert.equal(formatCelulaValorEvolucaoMensal(0), "R$ 0,00");
+});
+
+run("orçamento revisado entra uma vez e os status finais ficam de fora", () => {
+  assert.equal(orcamentoStatusEmAberto("em_elaboracao"), true);
+  assert.equal(orcamentoStatusEmAberto("enviado"), true);
+  assert.equal(orcamentoStatusEmAberto("em_negociacao"), true);
+  assert.equal(orcamentoStatusEmAberto("aprovado"), false);
+  assert.equal(orcamentoStatusEmAberto("reprovado"), false);
+  assert.equal(orcamentoStatusEmAberto("cancelado"), false);
+  assert.equal(orcamentoStatusEmAberto("contrato_encerrado"), false);
+  const carteira = resumirCarteiraOrcamentos([
+    { id: "vigente", status: "em_negociacao", valor_total: 500 },
+    { id: "vigente", status: "em_negociacao", valor_total: 500 },
+    { id: "elaboracao", status: "em_elaboracao", valor_total: "1000" },
+    { id: "velha", status: "cancelado", valor_total: 900 },
+    { id: "aprovada", status: "aprovado", valor_total: 700 },
+    { id: "recusada", status: "reprovado", valor_total: 300 },
+    { id: "encerrada", status: "contrato_encerrado", valor_total: 200 },
+  ]);
+  assert.equal(carteira.quantidade, 2);
+  assert.equal(carteira.valor, 1500);
+  assert.equal(carteira.rotulo, "Carteira atual");
+});
+
+run("fatura revisada, paga, cancelada e vencida seguem o saldo de exames", () => {
+  assert.equal(
+    saldoFaturaExameEmitida(
+      fatura({ id: "sst", tipo: "clinica", status: "emitida", data_vencimento: "2026-12-10", valor_total: 999 })
+    ),
+    0
+  );
+  const saldo = resumirReceberExames(
+    [
+      fatura({ id: "mes", status: "emitida", data_vencimento: "2026-12-10", valor_total: 100 }),
+      fatura({ id: "atraso", status: "vencida", data_vencimento: "2026-11-10", valor_total: 40 }),
+      fatura({ id: "paga", status: "emitida", data_vencimento: "2026-12-05", valor_total: 80, pago: true }),
+      fatura({ id: "cancelada", status: "cancelada", data_vencimento: "2026-12-08", valor_total: 70 }),
+      fatura({ id: "substituida", status: "substituida", data_vencimento: "2026-12-09", valor_total: 90 }),
+      fatura({
+        id: "vigente",
+        status: "emitida",
+        data_vencimento: "2026-12-12",
+        valor_total: 110,
+        fatura_origem_id: "substituida",
+      }),
+      fatura({ id: "reemitida", status: "reemitida", data_vencimento: "2026-12-01", valor_total: 50 }),
+      fatura({ id: "rascunho", status: "rascunho", data_vencimento: "2026-12-02", valor_total: 30 }),
+      fatura({ id: "futura", status: "emitida", data_vencimento: "2027-01-05", valor_total: 25 }),
+      fatura({ id: "mes", status: "emitida", data_vencimento: "2026-12-10", valor_total: 100 }),
+    ],
+    2026,
+    12
+  );
+  assert.equal(saldo.valor, 210);
+  assert.equal(saldo.quantidade, 2);
+  assert.equal(saldo.atrasados, 40);
+  assert.equal(saldo.atrasadosQuantidade, 1);
+  assert.equal(saldo.valor + saldo.atrasados, 250);
+});
+
+run("custos em aberto seguem o mês de vencimento e não somam o atraso", () => {
+  const clinicas = [
+    {
+      id: "mensal",
+      nomes: ["Clínica Alpha"],
+      fechamentoApuracao: "mes_completo" as const,
+      diaFechamento: null,
+      diaVencimento: 10,
+      vencimentoMes: "mesmo_mes" as const,
+      condicaoPagamento: "fechamento_mensal",
+    },
+    {
+      id: "avista",
+      nomes: ["Clínica Vista"],
+      fechamentoApuracao: "mes_completo" as const,
+      diaFechamento: null,
+      diaVencimento: 10,
+      vencimentoMes: "mesmo_mes" as const,
+      condicaoPagamento: "a_vista",
+    },
+  ];
+  const agendamentos = [
+    agendamento({ id: "dez", data: "2026-12-05", clinica: "Clínica Alpha", custo: 400 }),
+    agendamento({ id: "nov", data: "2026-11-05", clinica: "Clínica Alpha", custo: 250 }),
+    agendamento({ id: "vista", data: "2026-12-06", clinica: "Clínica Vista", custo: 999 }),
+  ];
+  const direto = buildResumoClinicasMes(agendamentos, [], "12/2026", "", {
+    porVencimento: true,
+    clinicas,
+  });
+  const painel = resumirPagarClinicas({
+    ano: 2026,
+    mes: 12,
+    agendamentos,
+    faturas: [],
+    clinicas,
+    periodosRegistrados: [],
+  });
+  assert.equal(painel.valor, direto?.resumo.valorEmAberto);
+  assert.equal(painel.valor, 400);
+  assert.ok(painel.atrasados >= 250);
+  assert.notEqual(painel.valor, painel.valor + painel.atrasados);
+});
+
+run("vencimentos começam hoje e mantêm renovação já registrada", () => {
+  const hoje = "2026-12-03";
+  const anterior = contrato({
+    id: "anterior",
+    cliente_id: "c-jet",
+    status: "ativo",
+    orcamento_id: "orc-antigo",
+    numero: "CTR-ANTIGO",
+    data_inicio: "2025-12-20",
+    data_fim: "2026-12-20",
+  });
+  const renovado = contrato({
+    id: "novo",
+    cliente_id: "c-jet",
+    status: "assinado",
+    orcamento_id: "orc-novo",
+    numero: "CTR-NOVO",
+    data_inicio: "2026-12-20",
+    data_fim: "2027-12-20",
+  });
+  const origem = new Map<string, string | null>([
+    ["orc-antigo", "indicacao"],
+    ["orc-novo", "renovacao"],
+  ]);
+  const contratos = [
+    anterior,
+    renovado,
+    contrato({ id: "hoje", status: "ativo", data_fim: hoje, cliente_id: "c-hoje" }),
+    contrato({ id: "ontem", status: "ativo", data_fim: "2026-12-02" }),
+    contrato({ id: "limite30", status: "ativo", data_fim: "2027-01-02", cliente_id: "c-30" }),
+    contrato({ id: "dia31", status: "ativo", data_fim: "2027-01-03", cliente_id: "c-31" }),
+    contrato({ id: "cancelado", status: "cancelado", data_fim: "2026-12-10" }),
+  ];
+  const trinta = vencimentosNaJanela({
+    contratos,
+    origemPorOrcamentoId: origem,
+    hojeIso: hoje,
+    dias: 30,
+    limiteLista: 20,
+  });
+  const ids30 = trinta.linhas.map((linha) => linha.contratoId);
+  assert.ok(ids30.includes("hoje"));
+  assert.ok(ids30.includes("anterior"));
+  assert.ok(ids30.includes("limite30"));
+  assert.equal(ids30.includes("ontem"), false);
+  assert.equal(ids30.includes("dia31"), false);
+  assert.equal(ids30.includes("cancelado"), false);
+  assert.equal(
+    trinta.linhas.find((linha) => linha.contratoId === "anterior")?.renovado,
+    true
+  );
+  assert.equal(renovacaoRegistradaNoCliente({
+    contratoId: "novo",
+    contratos,
+    origemPorOrcamentoId: origem,
+  }), true);
+  const sessenta = vencimentosNaJanela({
+    contratos,
+    origemPorOrcamentoId: origem,
+    hojeIso: hoje,
+    dias: 60,
+    limiteLista: 20,
+  });
+  assert.ok(sessenta.linhas.some((linha) => linha.contratoId === "dia31"));
+  assert.ok(sessenta.total > trinta.total);
+});
+
+run("links usam os filtros que as rotas leem", () => {
+  const hrefs = hrefsDashboardGerencial(2026, 12);
+  assert.equal(hrefs.fechado, "/gestao-comercial?ano=2026&mes=12");
+  assert.equal(hrefs.renovados, "/gestao-comercial?ano=2026&mes=12&tipo=renovacao");
+  assert.equal(hrefs.pagar, "/custos-clinicas?mes=12%2F2026");
+  assert.equal(hrefs.receber, "/faturas-clientes");
+  assert.equal(hrefs.orcamentos, "/orcamentos");
+  assert.equal(hrefs.vencimentos, "/clientes?aba=vencimentos");
+  assert.match(DASHBOARD_GERENCIAL_FONTES.pagar, /vencimento/);
+  assert.match(DASHBOARD_GERENCIAL_FONTES.receber, /mensalidade SST/);
+});
+
+run("a rota e a página protegem o administrador e preservam o operacional", () => {
+  const raiz = join(process.cwd());
+  const page = readFileSync(join(raiz, "components/dashboard/DashboardPage.tsx"), "utf8");
+  const api = readFileSync(join(raiz, "services/dashboard-gerencial.server.ts"), "utf8");
+  assert.match(page, /usuarioPodeVerDashboardGerencial/);
+  assert.match(page, /DashboardGerencialPage/);
+  assert.match(page, /DashboardSummaryCards/);
+  assert.match(page, /DashboardOperacionalPage/);
+  assert.match(api, /usuarioPodeVerDashboardGerencial/);
+  assert.match(api, /listarFechamentosGestaoComercial/);
+  assert.match(api, /buildResumoClinicasMes|resumirPagarClinicas/);
+});
+
+console.log("dashboard gerencial ok");

@@ -18,6 +18,7 @@ import { isOrcamentoOrigemCliente } from "@/lib/orcamento-origem";
 import { isPerfilAdmin } from "@/lib/permissions";
 import { normalizePerfilUsuario } from "@/lib/contrato-permissoes";
 import type { ClienteContratoStatus, ClienteContratoTipo } from "@/lib/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export class GestaoComercialForbiddenError extends Error {
   constructor(message = "Acesso restrito a administradores.") {
@@ -26,8 +27,9 @@ export class GestaoComercialForbiddenError extends Error {
   }
 }
 
-async function assertAdminGestaoComercial(): Promise<void> {
-  const supabase = createClient();
+async function assertAdminGestaoComercial(
+  supabase: SupabaseClient
+): Promise<void> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -104,11 +106,10 @@ function colunaReversaoAindaNaoExiste(error: { message?: string } | null): boole
   );
 }
 
-export async function listarFechamentosGestaoComercial(): Promise<
-  GestaoComercialFechamentoRow[]
-> {
-  await assertAdminGestaoComercial();
-  const supabase = createClient();
+export async function listarFechamentosGestaoComercial(
+  supabase: SupabaseClient = createClient()
+): Promise<GestaoComercialFechamentoRow[]> {
+  await assertAdminGestaoComercial(supabase);
 
   const selectFechamentos = `
       id,
@@ -321,9 +322,10 @@ export type CargaFontesMensalidadesPrevistas = {
  * Lê todas as vigências vinculadas, inclusive de contrato depois encerrado.
  * Não filtra por status ativo e não grava parcela.
  */
-export async function listarFontesMensalidadesPrevistas(): Promise<CargaFontesMensalidadesPrevistas> {
-  await assertAdminGestaoComercial();
-  const supabase = createClient();
+export async function listarFontesMensalidadesPrevistas(
+  supabase: SupabaseClient = createClient()
+): Promise<CargaFontesMensalidadesPrevistas> {
+  await assertAdminGestaoComercial(supabase);
 
   const selectMensalidades = `
         id,
@@ -526,11 +528,10 @@ export async function listarFontesMensalidadesPrevistas(): Promise<CargaFontesMe
   };
 }
 
-export async function listarHistoricoMensalGestaoComercial(): Promise<
-  GestaoComercialHistoricoMensal[]
-> {
-  await assertAdminGestaoComercial();
-  const supabase = createClient();
+export async function listarHistoricoMensalGestaoComercial(
+  supabase: SupabaseClient = createClient()
+): Promise<GestaoComercialHistoricoMensal[]> {
+  await assertAdminGestaoComercial(supabase);
 
   const { data, error } = await supabase
     .from("gestao_comercial_historico_mensal")

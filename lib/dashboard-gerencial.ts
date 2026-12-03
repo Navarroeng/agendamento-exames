@@ -1,0 +1,579 @@
+/**
+ * Visão gerencial do Dashboard (somente administrador).
+ *
+ * Fontes, quando as telas divergem:
+ * - Fechado, renovações e evolução: Gestão Comercial
+ *   (`buildGestaoComercialDashboard`, data `aprovado_em`, filtro ativos).
+ *   O card de valor segue o card da origem (`null` do mês vira 0).
+ *   A série mantém `null` como indisponível e 0 como zero confirmado.
+ * - Orçamentos em aberto: status em elaboração, enviado e em negociação.
+ *   Não existe status expirado nem substituído. Cada id é a versão vigente.
+ *   Aprovado, reprovado (recusado), cancelado e contrato encerrado ficam de fora.
+ *   A carteira não usa o mês selecionado. A listagem de Orçamentos filtra por mês
+ *   e não tem filtro de carteira; o card abre a tela sem inventar esse filtro.
+ * - A pagar a clínicas: `buildResumoClinicasMes` com `porVencimento`, campo
+ *   `valorEmAberto` (Custos Clínicas). Relatórios usa `valorPrevisto` e não entra.
+ *   À vista já pago conta como pago. Não há coluna de pagamento parcial na fatura:
+ *   `pago` ou conferência quita o valor inteiro.
+ * - A receber de exames: saldo das faturas `cliente` emitidas ou vencidas e não
+ *   pagas, pelo mês de `data_vencimento`. Cancelada, substituída e reemitida
+ *   saem (não há status “estorno”). A página agrupa por competência; o card
+ *   segue o vencimento pedido aqui e abre a tela sem trocar o eixo.
+ *   Mensalidades SST ficam em parcelas de mensalidade, fora das faturas.
+ * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
+ *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
+ */
+import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
+import {
+  buildResumoClinicasMes,
+  type FaturaMesRow,
+  type ItemResumoCustoClinica,
+} from "@/lib/fatura-mes-resumo";
+import {
+  faturaStatusContaNoResumoEmitido,
+  faturaStatusHistoricoInativo,
+} from "@/lib/fatura-reemissao";
+import {
+  buildGestaoComercialDashboard,
+  defaultGestaoComercialFilters,
+  isRenovacaoOrigem,
+  rangeMes,
+  type GestaoComercialFechamentoRow,
+  type GestaoComercialFilters,
+  type GestaoComercialHistoricoMensal,
+  type GestaoComercialSerieMes,
+} from "@/lib/gestao-comercial";
+import { mesReferenciaBR } from "@/lib/clinica-fechamento";
+import type {
+  ClinicaCicloConfig,
+  PeriodoRegistradoClinica,
+} from "@/lib/clinica-fechamento";
+import {
+  mapearRenovacoesVinculadas,
+  montarVencimentosDoMes,
+  type LinhaVencimentoContrato,
+} from "@/lib/cliente-contrato-vencimentos";
+import type { ClienteContratoConsulta } from "@/lib/cliente-contrato-atual";
+import {
+  custosClinicaConferido,
+  custosClinicaEmAberto,
+} from "@/lib/custos-clinicas-conferencia";
+import type { OrcamentoStatus } from "@/lib/orcamento-types";
+import type { AgendamentoWithExames, FaturaRecord } from "@/lib/types";
+
+export const DASHBOARD_GERENCIAL_FONTES = {
+  fechado:
+    "Gestão Comercial: valor contratado pela data de aprovação, contratos ativos.",
+  orcamentos:
+    "Orçamentos: em elaboração, enviado e em negociação. Uma linha por id vigente.",
+  pagar:
+    "Custos Clínicas: saldo em aberto pelo mês de vencimento (valorEmAberto).",
+  receber:
+    "Faturas de exames emitidas ou vencidas, saldo pelo vencimento, sem mensalidade SST.",
+  vencer:
+    "Clientes > Vencimentos, consulta principal, janela a partir de hoje.",
+  renovados:
+    "Gestão Comercial: origem renovação no mês. O valor é parte do total fechado.",
+  evolucao:
+    "Gestão Comercial: série de janeiro a dezembro, gráfico e tabela.",
+} as const;
+
+export const JANELAS_VENCIMENTO_DIAS = [30, 60, 90] as const;
+export type JanelaVencimentoDias = (typeof JANELAS_VENCIMENTO_DIAS)[number];
+export const LISTA_CURTA_VENCIMENTOS = 5;
+export const MESES_RECENTES_ATRASO_CLINICA = 18;
+
+const ORCAMENTO_STATUS_ABERTO: readonly OrcamentoStatus[] = [
+  "em_elaboracao",
+  "enviado",
+  "em_negociacao",
+];
+
+export type OrigemValorFechado = "sistema" | "historico_manual" | null;
+
+export interface ResumoFechadoMes {
+  valor: number;
+  origem: OrigemValorFechado;
+  detalhesDisponiveis: boolean;
+  mensagemIndisponivel: string | null;
+  quantidade: number | null;
+  novos: number | null;
+  renovacoes: number | null;
+  porOrigem: { label: string; quantidade: number; valor: number }[];
+}
+
+export interface ResumoCarteiraOrcamentos {
+  valor: number;
+  quantidade: number;
+  rotulo: "Carteira atual";
+}
+
+export interface ResumoSaldoFinanceiro {
+  valor: number;
+  quantidade: number;
+  atrasados: number;
+  atrasadosQuantidade: number;
+}
+
+export interface ResumoRenovadosMes {
+  quantidade: number | null;
+  valor: number | null;
+  parteDoFechado: boolean;
+}
+
+export interface EvolucaoGerencial {
+  serie: GestaoComercialSerieMes[];
+  totalAnual: number;
+}
+
+export interface LinhaVencimentoGerencial {
+  contratoId: string;
+  clienteId: string;
+  clienteNome: string;
+  fimPrevisto: string;
+  situacao: string;
+  renovado: boolean;
+  renovacaoNumero: string | null;
+}
+
+export interface JanelaVencimentosGerencial {
+  dias: JanelaVencimentoDias;
+  total: number;
+  linhas: LinhaVencimentoGerencial[];
+}
+
+export type OrcamentoCarteiraFonte = {
+  id: string;
+  status: string;
+  valor_total: number | string | null;
+};
+
+export type FaturaReceberFonte = Pick<
+  FaturaRecord,
+  "id" | "tipo" | "status" | "pago" | "valor_total" | "data_vencimento"
+>;
+
+export function filtrosGestaoDoMes(
+  ano: number,
+  mes: number
+): GestaoComercialFilters {
+  return {
+    ...defaultGestaoComercialFilters(new Date(ano, mes - 1, 15)),
+    ano,
+    mes,
+    periodoInicio: "",
+    periodoFim: "",
+    responsavel: "",
+    origem: "",
+    tipo: "",
+    statusContrato: "ativos",
+    usarPeriodoPersonalizado: false,
+  };
+}
+
+export function resumirFechadoMes(
+  fechamentos: GestaoComercialFechamentoRow[],
+  historico: GestaoComercialHistoricoMensal[],
+  ano: number,
+  mes: number
+): { fechado: ResumoFechadoMes; renovados: ResumoRenovadosMes; evolucao: EvolucaoGerencial } {
+  const dashboard = buildGestaoComercialDashboard(
+    fechamentos,
+    filtrosGestaoDoMes(ano, mes),
+    historico
+  );
+  const detalhes = dashboard.indicadoresDetalhadosDisponiveis;
+  return {
+    fechado: {
+      valor: dashboard.valorFechado,
+      origem: dashboard.origemValorPeriodo,
+      detalhesDisponiveis: detalhes,
+      mensagemIndisponivel: dashboard.mensagemDetalhesIndisponiveis,
+      quantidade: detalhes ? dashboard.contratosFechados : null,
+      novos: detalhes ? dashboard.novosClientes : null,
+      renovacoes: detalhes ? dashboard.renovacoes : null,
+      porOrigem: detalhes
+        ? dashboard.porOrigem.map((grupo) => ({
+            label: grupo.label,
+            quantidade: grupo.quantidade,
+            valor: grupo.valorFechado,
+          }))
+        : [],
+    },
+    renovados: {
+      quantidade: detalhes ? dashboard.renovacoes : null,
+      valor: detalhes
+        ? dashboard.novosVsRenovacao.renovacoes.valorFechado
+        : null,
+      parteDoFechado: detalhes,
+    },
+    evolucao: {
+      serie: dashboard.serieMensalAno,
+      totalAnual: dashboard.totalAnualValor,
+    },
+  };
+}
+
+export function orcamentoStatusEmAberto(
+  status: string | null | undefined
+): boolean {
+  return ORCAMENTO_STATUS_ABERTO.includes(status as OrcamentoStatus);
+}
+
+/** Uma proposta por id. A linha gravada é a versão vigente. */
+export function resumirCarteiraOrcamentos(
+  orcamentos: readonly OrcamentoCarteiraFonte[]
+): ResumoCarteiraOrcamentos {
+  const vistos = new Set<string>();
+  let valor = 0;
+  let quantidade = 0;
+  for (const orcamento of orcamentos) {
+    const id = orcamento.id.trim();
+    if (!id || vistos.has(id)) continue;
+    if (!orcamentoStatusEmAberto(orcamento.status)) continue;
+    vistos.add(id);
+    const total = Number(orcamento.valor_total);
+    valor += Number.isFinite(total) ? total : 0;
+    quantidade += 1;
+  }
+  return { valor, quantidade, rotulo: "Carteira atual" };
+}
+
+/**
+ * Saldo da fatura de exames. Mensalidade SST não é fatura de cliente.
+ * Pagamento registrado (`pago`) abate o valor inteiro — não há parcial na fatura.
+ */
+export function saldoFaturaExameEmitida(fatura: FaturaReceberFonte): number {
+  if (fatura.tipo !== "cliente") return 0;
+  if (faturaStatusHistoricoInativo(fatura.status)) return 0;
+  if (!faturaStatusContaNoResumoEmitido(fatura.status)) return 0;
+  if (fatura.pago) return 0;
+  const valor = Number(fatura.valor_total);
+  return Number.isFinite(valor) ? valor : 0;
+}
+
+export function resumirReceberExames(
+  faturas: readonly FaturaReceberFonte[],
+  ano: number,
+  mes: number
+): ResumoSaldoFinanceiro {
+  const { inicio, fim } = rangeMes(ano, mes);
+  const vistos = new Set<string>();
+  let valor = 0;
+  let quantidade = 0;
+  let atrasados = 0;
+  let atrasadosQuantidade = 0;
+
+  for (const fatura of faturas) {
+    if (vistos.has(fatura.id)) continue;
+    vistos.add(fatura.id);
+    const saldo = saldoFaturaExameEmitida(fatura);
+    if (saldo <= 0) continue;
+    const vencimento = (fatura.data_vencimento ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(vencimento)) continue;
+    if (vencimento >= inicio && vencimento <= fim) {
+      valor += saldo;
+      quantidade += 1;
+    } else if (vencimento < inicio) {
+      atrasados += saldo;
+      atrasadosQuantidade += 1;
+    }
+  }
+
+  return { valor, quantidade, atrasados, atrasadosQuantidade };
+}
+
+function chaveMes(ano: number, mes: number): number {
+  return ano * 12 + (mes - 1);
+}
+
+function mesDaChave(chave: number): { ano: number; mes: number } {
+  return { ano: Math.floor(chave / 12), mes: (chave % 12) + 1 };
+}
+
+function mesDoVencimento(
+  data: string | null | undefined
+): { ano: number; mes: number } | null {
+  const iso = (data ?? "").slice(0, 10);
+  const match = iso.match(/^(\d{4})-(\d{2})-\d{2}$/);
+  if (!match) return null;
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  if (mes < 1 || mes > 12) return null;
+  return { ano, mes };
+}
+
+export function mesesAtrasadosClinica(params: {
+  ano: number;
+  mes: number;
+  faturas: readonly Pick<
+    FaturaRecord,
+    "tipo" | "data_vencimento" | "status" | "pago" | "conferido_em"
+  >[];
+  mesesRecentes?: number;
+}): { ano: number; mes: number }[] {
+  const selecionado = chaveMes(params.ano, params.mes);
+  const recentes = params.mesesRecentes ?? MESES_RECENTES_ATRASO_CLINICA;
+  const chaves = new Set<number>();
+  for (let delta = 1; delta <= recentes; delta += 1) {
+    const chave = selecionado - delta;
+    if (chave > 0) chaves.add(chave);
+  }
+  for (const fatura of params.faturas) {
+    if (fatura.tipo !== "clinica") continue;
+    if (!custosClinicaEmAberto(fatura)) continue;
+    const vencimento = mesDoVencimento(fatura.data_vencimento);
+    if (!vencimento) continue;
+    const chave = chaveMes(vencimento.ano, vencimento.mes);
+    if (chave < selecionado) chaves.add(chave);
+  }
+  return Array.from(chaves)
+    .sort((a, b) => a - b)
+    .map(mesDaChave);
+}
+
+function valorAbertoDaLinhaClinica(row: FaturaMesRow): number {
+  if (row.pagamentoAvista) return 0;
+  const valor = Number(row.valorTotal);
+  if (!Number.isFinite(valor)) return 0;
+  if (row.fatura?.pago || custosClinicaConferido(row.fatura)) return 0;
+  if (!custosClinicaEmAberto(row.fatura)) return 0;
+  return valor;
+}
+
+export function resumirAbertoClinicasMes(params: {
+  ano: number;
+  mes: number;
+  agendamentos: AgendamentoWithExames[];
+  faturas: FaturaRecord[];
+  clinicas: ClinicaCicloConfig[];
+  periodosRegistrados: PeriodoRegistradoClinica[];
+  itensPorFatura?: ReadonlyMap<string, ItemResumoCustoClinica[]>;
+}): { valor: number; quantidade: number } {
+  const resumo = buildResumoClinicasMes(
+    params.agendamentos,
+    params.faturas,
+    mesReferenciaBR(params.ano, params.mes),
+    "",
+    {
+      porVencimento: true,
+      semVencimento: false,
+      anoFechamento: params.ano,
+      clinicas: params.clinicas,
+      periodosRegistrados: params.periodosRegistrados,
+      itensPorFatura: params.itensPorFatura,
+    }
+  );
+  if (!resumo) {
+    throw new Error("Mês de vencimento inválido para os custos de clínicas.");
+  }
+  let valor = 0;
+  let quantidade = 0;
+  for (const row of resumo.rows) {
+    const aberto = valorAbertoDaLinhaClinica(row);
+    if (aberto <= 0) continue;
+    valor += aberto;
+    quantidade += 1;
+  }
+  return { valor, quantidade };
+}
+
+export function resumirPagarClinicas(params: {
+  ano: number;
+  mes: number;
+  agendamentos: AgendamentoWithExames[];
+  faturas: FaturaRecord[];
+  clinicas: ClinicaCicloConfig[];
+  periodosRegistrados: PeriodoRegistradoClinica[];
+  itensPorFatura?: ReadonlyMap<string, ItemResumoCustoClinica[]>;
+}): ResumoSaldoFinanceiro {
+  const mesSelecionado = resumirAbertoClinicasMes(params);
+  let atrasados = 0;
+  let atrasadosQuantidade = 0;
+  for (const anterior of mesesAtrasadosClinica({
+    ano: params.ano,
+    mes: params.mes,
+    faturas: params.faturas,
+  })) {
+    const aberto = resumirAbertoClinicasMes({
+      ...params,
+      ano: anterior.ano,
+      mes: anterior.mes,
+    });
+    atrasados += aberto.valor;
+    atrasadosQuantidade += aberto.quantidade;
+  }
+  return {
+    valor: mesSelecionado.valor,
+    quantidade: mesSelecionado.quantidade,
+    atrasados,
+    atrasadosQuantidade,
+  };
+}
+
+function mesesCobertos(inicioIso: string, fimIso: string): { ano: number; mes: number }[] {
+  const inicio = mesDoVencimento(inicioIso);
+  const fim = mesDoVencimento(fimIso);
+  if (!inicio || !fim) return [];
+  const meses: { ano: number; mes: number }[] = [];
+  for (
+    let chave = chaveMes(inicio.ano, inicio.mes);
+    chave <= chaveMes(fim.ano, fim.mes);
+    chave += 1
+  ) {
+    meses.push(mesDaChave(chave));
+  }
+  return meses;
+}
+
+function linhaGerencial(
+  linha: LinhaVencimentoContrato,
+  nomes: ReadonlyMap<string, string>
+): LinhaVencimentoGerencial {
+  return {
+    contratoId: linha.contrato.id,
+    clienteId: linha.contrato.cliente_id,
+    clienteNome: nomes.get(linha.contrato.cliente_id)?.trim() || "—",
+    fimPrevisto: linha.fimPrevisto,
+    situacao: linha.situacao,
+    renovado: linha.renovacao != null,
+    renovacaoNumero: linha.renovacao?.numero ?? null,
+  };
+}
+
+/**
+ * Janela inclusive: começa hoje e termina hoje + N dias.
+ * Reusa a consulta principal (cancelado e encerrado antecipado ficam de fora).
+ */
+export function vencimentosNaJanela(params: {
+  contratos: ClienteContratoConsulta[];
+  origemPorOrcamentoId?: ReadonlyMap<string, string | null>;
+  hojeIso: string;
+  dias: number;
+  nomesPorClienteId?: ReadonlyMap<string, string>;
+  limiteLista?: number;
+}): { total: number; linhas: LinhaVencimentoGerencial[] } {
+  const fim = addCalendarDaysIso(params.hojeIso, params.dias);
+  const origem = params.origemPorOrcamentoId ?? new Map<string, string | null>();
+  const nomes = params.nomesPorClienteId ?? new Map<string, string>();
+  const linhas = mesesCobertos(params.hojeIso, fim)
+    .flatMap((mes) =>
+      montarVencimentosDoMes({
+        ano: mes.ano,
+        mes: mes.mes,
+        contratos: params.contratos,
+        origemPorOrcamentoId: origem,
+        consulta: "principal",
+        hojeIso: params.hojeIso,
+      })
+    )
+    .filter(
+      (linha) => linha.fimPrevisto >= params.hojeIso && linha.fimPrevisto <= fim
+    )
+    .sort((a, b) => {
+      const porFim = a.fimPrevisto.localeCompare(b.fimPrevisto);
+      if (porFim !== 0) return porFim;
+      return (a.contrato.numero ?? "").localeCompare(b.contrato.numero ?? "", "pt-BR");
+    });
+
+  const limite = params.limiteLista ?? LISTA_CURTA_VENCIMENTOS;
+  return {
+    total: linhas.length,
+    linhas: linhas.slice(0, limite).map((linha) => linhaGerencial(linha, nomes)),
+  };
+}
+
+export function resumirJanelasVencimento(params: {
+  contratos: ClienteContratoConsulta[];
+  origemPorOrcamentoId?: ReadonlyMap<string, string | null>;
+  hojeIso: string;
+  nomesPorClienteId?: ReadonlyMap<string, string>;
+}): JanelaVencimentosGerencial[] {
+  return JANELAS_VENCIMENTO_DIAS.map((dias) => ({
+    dias,
+    ...vencimentosNaJanela({ ...params, dias }),
+  }));
+}
+
+export function renovacaoRegistradaNoCliente(params: {
+  contratoId: string | null;
+  contratos: ClienteContratoConsulta[];
+  origemPorOrcamentoId: ReadonlyMap<string, string | null>;
+}): boolean {
+  const contratoId = params.contratoId?.trim();
+  if (!contratoId) return false;
+  const renovacoes = mapearRenovacoesVinculadas(
+    params.contratos,
+    params.origemPorOrcamentoId
+  );
+  for (const renovacao of Array.from(renovacoes.values())) {
+    if (renovacao.contratoId === contratoId) return true;
+  }
+  return false;
+}
+
+export function hrefsDashboardGerencial(ano: number, mes: number): {
+  fechado: string;
+  orcamentos: string;
+  pagar: string;
+  receber: string;
+  renovados: string;
+  vencimentos: string;
+} {
+  const mesBR = mesReferenciaBR(ano, mes);
+  return {
+    fechado: `/gestao-comercial?ano=${ano}&mes=${mes}`,
+    orcamentos: "/orcamentos",
+    pagar: `/custos-clinicas?mes=${encodeURIComponent(mesBR)}`,
+    receber: "/faturas-clientes",
+    renovados: `/gestao-comercial?ano=${ano}&mes=${mes}&tipo=renovacao`,
+    vencimentos: "/clientes?aba=vencimentos",
+  };
+}
+
+export function renovacoesDoMes(
+  fechamentos: GestaoComercialFechamentoRow[],
+  historico: GestaoComercialHistoricoMensal[],
+  ano: number,
+  mes: number
+): GestaoComercialFechamentoRow[] {
+  const dashboard = buildGestaoComercialDashboard(
+    fechamentos,
+    filtrosGestaoDoMes(ano, mes),
+    historico
+  );
+  if (!dashboard.indicadoresDetalhadosDisponiveis) return [];
+  return dashboard.rows.filter((row) => isRenovacaoOrigem(row.origem));
+}
+
+export interface RelacionadoRenovacao {
+  orcamentoId: string;
+  contratoId: string | null;
+  clienteId: string | null;
+  clienteNome: string;
+  numeroOrcamento: string;
+  renovacaoRegistrada: boolean;
+  hrefOrcamento: string;
+  hrefCliente: string | null;
+}
+
+export interface DashboardGerencialPayload {
+  ano: number;
+  mes: number;
+  hoje: string;
+  fechado: ResumoFechadoMes;
+  orcamentos: ResumoCarteiraOrcamentos;
+  pagar: ResumoSaldoFinanceiro;
+  receber: ResumoSaldoFinanceiro;
+  renovados: ResumoRenovadosMes & { relacionados: RelacionadoRenovacao[] };
+  evolucao: EvolucaoGerencial;
+  vencimentos: JanelaVencimentosGerencial[];
+  hrefs: ReturnType<typeof hrefsDashboardGerencial>;
+}
+
+export function periodoValidoGerencial(
+  ano: number,
+  mes: number
+): boolean {
+  return Number.isInteger(ano) && ano >= 2000 && ano <= 2100 && mes >= 1 && mes <= 12;
+}

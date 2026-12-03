@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
   buildGestaoComercialDashboard,
@@ -25,7 +26,21 @@ import {
   listarHistoricoMensalGestaoComercial,
 } from "@/services/gestao-comercial.service";
 
+function filtrosIniciaisDaRota(params: {
+  get: (key: string) => string | null;
+}): GestaoComercialFilters {
+  const base = defaultGestaoComercialFilters();
+  const ano = Number(params.get("ano"));
+  const mes = Number(params.get("mes"));
+  const tipo = params.get("tipo");
+  if (Number.isInteger(ano) && ano >= 2000 && ano <= 2100) base.ano = ano;
+  if (Number.isInteger(mes) && mes >= 1 && mes <= 12) base.mes = mes;
+  if (tipo === "novo" || tipo === "renovacao") base.tipo = tipo;
+  return base;
+}
+
 export function useGestaoComercialPage() {
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -38,7 +53,7 @@ export function useGestaoComercialPage() {
   >([]);
   const [erroMensalidades, setErroMensalidades] = useState<string | null>(null);
   const [filters, setFilters] = useState<GestaoComercialFilters>(() =>
-    defaultGestaoComercialFilters()
+    filtrosIniciaisDaRota(searchParams)
   );
 
   const reload = useCallback(async () => {
