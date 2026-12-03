@@ -153,8 +153,7 @@ run("índice da etapa reutiliza a sequência oficial da UI", () => {
   );
   assert.deepEqual(RISCOS_PSICOSSOCIAIS_ETAPA_ATUAL_ORDEM, [
     "laudos_sst",
-    "solicitar_lista_presenca",
-    "lista_presenca_solicitada",
+    "conferir_colaboradores",
     "abrir_pesquisa",
     "aguardando_respostas",
     "gerar_relatorio",
@@ -162,16 +161,17 @@ run("índice da etapa reutiliza a sequência oficial da UI", () => {
     "finalizado",
   ]);
   assert.equal(indiceEtapaAtualRiscos("laudos_sst"), 0);
+  assert.equal(indiceEtapaAtualRiscos("conferir_colaboradores"), 1);
   assert.equal(indiceEtapaAtualRiscos("solicitar_lista_presenca"), 1);
   assert.equal(indiceEtapaAtualRiscos("lista_presenca"), 1);
-  assert.equal(indiceEtapaAtualRiscos("lista_presenca_solicitada"), 2);
-  assert.equal(indiceEtapaAtualRiscos("abrir_pesquisa"), 3);
-  assert.equal(indiceEtapaAtualRiscos("cadastro_colaboradores"), 3);
-  assert.equal(indiceEtapaAtualRiscos("link_enviado"), 3);
-  assert.equal(indiceEtapaAtualRiscos("aguardando_respostas"), 4);
-  assert.equal(indiceEtapaAtualRiscos("gerar_relatorio"), 5);
-  assert.equal(indiceEtapaAtualRiscos("relatorio_gerado"), 6);
-  assert.equal(indiceEtapaAtualRiscos("finalizado"), 7);
+  assert.equal(indiceEtapaAtualRiscos("lista_presenca_solicitada"), 1);
+  assert.equal(indiceEtapaAtualRiscos("abrir_pesquisa"), 2);
+  assert.equal(indiceEtapaAtualRiscos("cadastro_colaboradores"), 2);
+  assert.equal(indiceEtapaAtualRiscos("link_enviado"), 2);
+  assert.equal(indiceEtapaAtualRiscos("aguardando_respostas"), 3);
+  assert.equal(indiceEtapaAtualRiscos("gerar_relatorio"), 4);
+  assert.equal(indiceEtapaAtualRiscos("relatorio_gerado"), 5);
+  assert.equal(indiceEtapaAtualRiscos("finalizado"), 6);
 });
 
 run("Aberto exclui Finalizado/100% e inclui 0–N etapas", () => {
@@ -536,7 +536,7 @@ run("labels da etapa atual: Abrir pesquisa e Aguardando Laudos SST", () => {
   assert.match(painel, /RiscosEtapaAtualBadge/);
 });
 
-run("Aberto: lista solicitada acima de solicitar, no mesmo percentual", () => {
+run("Aberto: conferências no mesmo percentual ordenam pela data de entrada", () => {
   const solicitar = processo({
     cliente: "Ainda solicitar",
     origem: "manual_cliente",
@@ -561,7 +561,7 @@ run("Aberto: lista solicitada acima de solicitar, no mesmo percentual", () => {
   );
   assert.deepEqual(
     ordenados.map((p) => p.etapaAtual),
-    ["lista_presenca_solicitada", "solicitar_lista_presenca"]
+    ["solicitar_lista_presenca", "lista_presenca_solicitada"]
   );
 });
 
@@ -573,7 +573,7 @@ run("badges: cada etapa operacional tem tom próprio", () => {
 
   const cinza = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.laudos_sst}`;
   const laranja = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.solicitar_lista_presenca}`;
-  const amarelo = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.lista_presenca_solicitada}`;
+  const amarelo = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.conferir_colaboradores}`;
   const azulClaro = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.lista_presenca}`;
   const roxo = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.abrir_pesquisa}`;
   const azul = `${RISCOS_ETAPA_BADGE_BASE} ${RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.aguardando_respostas}`;
@@ -583,7 +583,8 @@ run("badges: cada etapa operacional tem tom próprio", () => {
 
   assert.equal(badge("laudos_sst", "em_andamento"), cinza);
   assert.equal(badge("solicitar_lista_presenca", "em_andamento"), laranja);
-  assert.equal(badge("lista_presenca_solicitada", "em_andamento"), amarelo);
+  assert.equal(badge("conferir_colaboradores", "em_andamento"), amarelo);
+  assert.equal(badge("lista_presenca_solicitada", "em_andamento"), laranja);
   assert.equal(badge("lista_presenca", "em_andamento"), azulClaro);
   assert.equal(badge("abrir_pesquisa", "em_andamento"), roxo);
   assert.equal(badge("cadastro_colaboradores", "em_andamento"), roxo);
@@ -604,8 +605,8 @@ run("badges: cada etapa operacional tem tom próprio", () => {
     "bg-[#ffedd5] text-[#c2410c]"
   );
   assert.equal(
-    RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.lista_presenca_solicitada,
-    "bg-[#fef9c3] text-[#a16207]"
+    RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.conferir_colaboradores,
+    "bg-[#ffedd5] text-[#c2410c]"
   );
   assert.equal(
     RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE.lista_presenca,

@@ -171,7 +171,7 @@ run("progresso usa nova campanha; não herda da cancelada", () => {
   // Cancelada descartada → sem campanha no progresso (cadastro/link não avançam).
   assert.equal(comCancelada.campanha, null);
   assert.equal(comCancelada.etapaAtual, "abrir_pesquisa");
-  assert.equal(comCancelada.progressoLabel, "2 de 6");
+  assert.equal(comCancelada.progressoLabel, "2 de 7");
 
   const nova = campanha({
     id: "new",
@@ -183,7 +183,7 @@ run("progresso usa nova campanha; não herda da cancelada", () => {
   });
   assert.equal(comNova.campanha?.codigo_publico, "T4BFGJ");
   assert.equal(comNova.etapaAtual, "aguardando_respostas");
-  assert.equal(comNova.progressoLabel, "4 de 6");
+  assert.equal(comNova.progressoLabel, "4 de 7");
 });
 
 console.log("\nTodos os testes de progresso pós-cancelamento passaram.");

@@ -16,14 +16,22 @@ import {
   uploadRiscosListaPresencaAnexo,
 } from "@/services/riscos-lista-presenca-storage.service";
 
-const RISCOS_TRACKING_SELECT =
+const LISTA_CONFIRMADA_COLUNAS =
+  ", lista_confirmada, lista_confirmada_em, lista_confirmada_por, lista_confirmacao_hash";
+
+const RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO =
   "orcamento_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento, pausa_situacao, pausa_em, pausa_por, pausa_observacao";
+
+const RISCOS_TRACKING_SELECT =
+  RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO + LISTA_CONFIRMADA_COLUNAS;
 
 const RISCOS_TRACKING_SELECT_SEM_PAUSA =
   "orcamento_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento";
 
-const FLUXO_SELECT =
+const FLUXO_SELECT_SEM_CONFIRMACAO =
   "campanha_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento, pausa_situacao, pausa_em, pausa_por, pausa_observacao";
+
+const FLUXO_SELECT = FLUXO_SELECT_SEM_CONFIRMACAO + LISTA_CONFIRMADA_COLUNAS;
 
 const FLUXO_SELECT_SEM_PAUSA =
   "campanha_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento";
@@ -111,6 +119,16 @@ function mapFluxoToTracking(
     lista_recebida_por: row.lista_recebida_por
       ? String(row.lista_recebida_por)
       : null,
+    lista_confirmada: row.lista_confirmada === true,
+    lista_confirmada_em: row.lista_confirmada_em
+      ? String(row.lista_confirmada_em)
+      : null,
+    lista_confirmada_por: row.lista_confirmada_por
+      ? String(row.lista_confirmada_por)
+      : null,
+    lista_confirmacao_hash: row.lista_confirmacao_hash
+      ? String(row.lista_confirmacao_hash)
+      : null,
   };
 }
 
@@ -124,16 +142,23 @@ async function buscarTracking(
     .eq("orcamento_id", orcamentoId)
     .maybeSingle();
 
-  const { data, error } = isMissingPausaColumn(primary.error)
+  const semConfirmacao = /lista_confirmada/i.test(primary.error?.message ?? "")
+    ? await supabase
+        .from("orcamento_riscos_psicossociais")
+        .select(RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO)
+        .eq("orcamento_id", orcamentoId)
+        .maybeSingle()
+    : primary;
+  const { data, error } = isMissingPausaColumn(semConfirmacao.error)
     ? await supabase
         .from("orcamento_riscos_psicossociais")
         .select(RISCOS_TRACKING_SELECT_SEM_PAUSA)
         .eq("orcamento_id", orcamentoId)
         .maybeSingle()
-    : primary;
+    : semConfirmacao;
 
   if (error) throw error;
-  return (data as OrcamentoRiscosPsicossociaisRecord | null) ?? null;
+  return (data as unknown as OrcamentoRiscosPsicossociaisRecord | null) ?? null;
 }
 
 export async function buscarFluxoCampanha(
@@ -146,13 +171,20 @@ export async function buscarFluxoCampanha(
     .eq("campanha_id", campanhaId)
     .maybeSingle();
 
-  const { data, error } = isMissingPausaColumn(primary.error)
+  const semConfirmacao = /lista_confirmada/i.test(primary.error?.message ?? "")
+    ? await supabase
+        .from("riscos_campanha_fluxo")
+        .select(FLUXO_SELECT_SEM_CONFIRMACAO)
+        .eq("campanha_id", campanhaId)
+        .maybeSingle()
+    : primary;
+  const { data, error } = isMissingPausaColumn(semConfirmacao.error)
     ? await supabase
         .from("riscos_campanha_fluxo")
         .select(FLUXO_SELECT_SEM_PAUSA)
         .eq("campanha_id", campanhaId)
         .maybeSingle()
-    : primary;
+    : semConfirmacao;
 
   if (error) {
     if (
@@ -164,7 +196,7 @@ export async function buscarFluxoCampanha(
     throw error;
   }
   if (!data) return null;
-  return mapFluxoToTracking(data as Record<string, unknown>);
+  return mapFluxoToTracking(data as unknown as Record<string, unknown>);
 }
 
 async function buscarTrackingPorTarget(
@@ -287,7 +319,7 @@ export async function salvarSolicitacaoListaPresenca(params: {
       .select(FLUXO_SELECT)
       .single();
     if (error) throw error;
-    return mapFluxoToTracking(data as Record<string, unknown>);
+    return mapFluxoToTracking(data as unknown as Record<string, unknown>);
   }
 
   const { data, error } = await supabase
@@ -298,7 +330,7 @@ export async function salvarSolicitacaoListaPresenca(params: {
     .single();
 
   if (error) throw error;
-  return data as OrcamentoRiscosPsicossociaisRecord;
+  return data as unknown as OrcamentoRiscosPsicossociaisRecord;
 }
 
 export async function salvarRecebimentoListaPresenca(params: {
@@ -366,7 +398,7 @@ export async function salvarRecebimentoListaPresenca(params: {
       await removerArquivoRiscosListaPresenca(uploaded.path);
       throw res.error;
     }
-    data = mapFluxoToTracking(res.data as Record<string, unknown>);
+    data = mapFluxoToTracking(res.data as unknown as Record<string, unknown>);
   } else {
     const res = await supabase
       .from("orcamento_riscos_psicossociais")
@@ -378,7 +410,7 @@ export async function salvarRecebimentoListaPresenca(params: {
       await removerArquivoRiscosListaPresenca(uploaded.path);
       throw res.error;
     }
-    data = res.data as OrcamentoRiscosPsicossociaisRecord;
+    data = res.data as unknown as OrcamentoRiscosPsicossociaisRecord;
 
     await registrarHistoricoAnexo({
       orcamentoId: target.orcamentoId,
@@ -460,7 +492,7 @@ export async function removerAnexoListaPresenca(params: {
       .select(FLUXO_SELECT)
       .single();
     if (res.error) throw res.error;
-    data = mapFluxoToTracking(res.data as Record<string, unknown>);
+    data = mapFluxoToTracking(res.data as unknown as Record<string, unknown>);
   } else {
     const res = await supabase
       .from("orcamento_riscos_psicossociais")
@@ -469,7 +501,7 @@ export async function removerAnexoListaPresenca(params: {
       .select(RISCOS_TRACKING_SELECT)
       .single();
     if (res.error) throw res.error;
-    data = res.data as OrcamentoRiscosPsicossociaisRecord;
+    data = res.data as unknown as OrcamentoRiscosPsicossociaisRecord;
 
     if (pathAnterior) {
       await registrarHistoricoAnexo({

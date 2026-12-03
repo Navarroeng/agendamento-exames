@@ -57,7 +57,7 @@ import { isRelatorioEnvioEfetivamenteConfirmado } from "@/lib/riscos-relatorio-e
  * após a lista recebida, exibe "Abrir pesquisa" até a pesquisa ser aberta.
  */
 export const RISCOS_PSICOSSOCIAIS_ETAPAS_MANUAIS = [
-  { id: "lista_presenca", label: "Lista de Presença" },
+  { id: "lista_presenca", label: "Conferir colaboradores" },
   { id: "cadastro_colaboradores", label: "Cadastro dos Colaboradores" },
   { id: "link_enviado", label: "Link enviado" },
   { id: "aguardando_respostas", label: "Aguardando respostas" },
@@ -101,8 +101,8 @@ export type RiscosPsicossociaisEtapaId =
   (typeof RISCOS_PSICOSSOCIAIS_ETAPAS)[number]["id"];
 
 /**
- * IDs da coluna ETAPA ATUAL. `lista_presenca` permanece no progresso/modal;
- * na listagem ela se desdobra em solicitar vs. já solicitada.
+ * IDs da coluna ETAPA ATUAL. `lista_presenca` permanece no progresso;
+ * na listagem, enquanto não confirmada, a etapa é `conferir_colaboradores`.
  * `cadastro_colaboradores` e `link_enviado` continuam no progresso, mas a
  * listagem unifica os dois em `abrir_pesquisa` até a pesquisa ser aberta.
  * Com 100% de respostas e sem relatório persistido, a etapa atual é
@@ -110,8 +110,7 @@ export type RiscosPsicossociaisEtapaId =
  */
 export const RISCOS_PSICOSSOCIAIS_ETAPA_ATUAL_ORDEM = [
   "laudos_sst",
-  "solicitar_lista_presenca",
-  "lista_presenca_solicitada",
+  "conferir_colaboradores",
   "abrir_pesquisa",
   "aguardando_respostas",
   "gerar_relatorio",
@@ -121,6 +120,8 @@ export const RISCOS_PSICOSSOCIAIS_ETAPA_ATUAL_ORDEM = [
 
 export type RiscosPsicossociaisEtapaAtualId =
   | (typeof RISCOS_PSICOSSOCIAIS_ETAPA_ATUAL_ORDEM)[number]
+  | "solicitar_lista_presenca"
+  | "lista_presenca_solicitada"
   | "lista_presenca"
   | "cadastro_colaboradores"
   | "link_enviado"
@@ -145,8 +146,9 @@ export const RISCOS_PSICOSSOCIAIS_ETAPA_LABELS: Record<
   ...(Object.fromEntries(
     RISCOS_PSICOSSOCIAIS_ETAPAS.map((e) => [e.id, e.label])
   ) as Record<RiscosPsicossociaisEtapaId, string>),
-  solicitar_lista_presenca: "Solicitar lista de presença",
-  lista_presenca_solicitada: "Lista de presença solicitada",
+  conferir_colaboradores: "Conferir colaboradores",
+  solicitar_lista_presenca: "Conferir colaboradores",
+  lista_presenca_solicitada: "Conferir colaboradores",
   abrir_pesquisa: "Abrir pesquisa",
   cadastro_colaboradores: "Abrir pesquisa",
   link_enviado: "Abrir pesquisa",
@@ -168,8 +170,9 @@ export const RISCOS_PSICOSSOCIAIS_ETAPA_BADGE_TONE: Record<
   string
 > = {
   laudos_sst: "bg-[#f1f5f9] text-[#475569]",
+  conferir_colaboradores: "bg-[#ffedd5] text-[#c2410c]",
   solicitar_lista_presenca: "bg-[#ffedd5] text-[#c2410c]",
-  lista_presenca_solicitada: "bg-[#fef9c3] text-[#a16207]",
+  lista_presenca_solicitada: "bg-[#ffedd5] text-[#c2410c]",
   lista_presenca: "bg-[#E8EEFF] text-[#3F51D7]",
   abrir_pesquisa: "bg-[#f3e8ff] text-[#7e22ce]",
   cadastro_colaboradores: "bg-[#f3e8ff] text-[#7e22ce]",
@@ -233,6 +236,10 @@ export interface OrcamentoRiscosPsicossociaisRecord {
   lista_anexo_tamanho?: number | null;
   lista_recebida_em?: string | null;
   lista_recebida_por?: string | null;
+  lista_confirmada?: boolean | null;
+  lista_confirmada_em?: string | null;
+  lista_confirmada_por?: string | null;
+  lista_confirmacao_hash?: string | null;
   cancelado_em?: string | null;
   cancelado_por?: string | null;
   motivo_cancelamento?: string | null;
@@ -348,6 +355,8 @@ export function isRiscosPsicossociaisEtapaAtualId(
       value
     ) ||
     value === "lista_presenca" ||
+    value === "solicitar_lista_presenca" ||
+    value === "lista_presenca_solicitada" ||
     value === "cadastro_colaboradores" ||
     value === "link_enviado" ||
     value === "cancelado"
@@ -365,6 +374,7 @@ export function isEtapaListaPresencaListagem(
 ): boolean {
   return (
     etapaId === "lista_presenca" ||
+    etapaId === "conferir_colaboradores" ||
     etapaId === "solicitar_lista_presenca" ||
     etapaId === "lista_presenca_solicitada"
   );
@@ -457,15 +467,17 @@ export function getTotalEtapasRiscosPorOrigem(
 
 /**
  * Posição da etapa atual na sequência da coluna ETAPA ATUAL.
- * `lista_presenca` legado conta como "Solicitar lista de presença".
+ * `lista_presenca` e os ids antigos de solicitação contam como "Conferir colaboradores".
  * Cadastro/link enviado legado contam como "Abrir pesquisa".
  */
 export function indiceEtapaAtualRiscos(
   etapaId: RiscosPsicossociaisEtapaAtualId | string | null | undefined
 ): number {
   const id =
-    etapaId === "lista_presenca"
-      ? "solicitar_lista_presenca"
+    etapaId === "lista_presenca" ||
+    etapaId === "solicitar_lista_presenca" ||
+    etapaId === "lista_presenca_solicitada"
+      ? "conferir_colaboradores"
       : isEtapaAbrirPesquisaListagem(etapaId)
         ? "abrir_pesquisa"
         : etapaId;
@@ -604,7 +616,9 @@ export function calcularProgressoEtapasRiscos(input: {
 
   const concluidaPorId: Record<RiscosPsicossociaisEtapaId, boolean> = {
     laudos_sst: !exigeLaudos || input.laudosSstConcluido,
-    lista_presenca: input.listaPresencaConcluida,
+    lista_presenca:
+      input.listaPresencaConcluida ||
+      isPesquisaEfetivamenteAberta(input.campanhaStatus),
     cadastro_colaboradores: cadastroOk,
     link_enviado: linkOk,
     aguardando_respostas: aguardandoOk,
@@ -614,7 +628,7 @@ export function calcularProgressoEtapasRiscos(input: {
 
   let etapasConcluidas = 0;
   let etapaAtual: RiscosPsicossociaisEtapaAtualId =
-    etapas[0]?.id ?? "solicitar_lista_presenca";
+    etapas[0]?.id ?? "conferir_colaboradores";
 
   for (const etapa of etapas) {
     if (concluidaPorId[etapa.id]) {
@@ -782,7 +796,7 @@ export function mensagemBloqueioEtapaRiscos(
   if (exigeLaudos && !processo.laudosSstConcluido) {
     return "Aguardando finalização do processo de Laudos SST.";
   }
-  return "Aguardando conclusão da Lista de Presença (recebimento e anexo).";
+  return "Confirme a lista de colaboradores da pesquisa antes de continuar.";
 }
 
 export function aplicarEstadoCanceladoProcesso(

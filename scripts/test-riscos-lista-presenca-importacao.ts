@@ -147,13 +147,11 @@ const participantes = readFileSync(
 );
 const hook = readFileSync(join(root, "hooks/useRiscosPsicossociaisPage.ts"), "utf8");
 
-assert.match(painel, /downloadModeloImportacaoParticipantesExcel/);
-assert.match(painel, /Baixar modelo/);
-assert.match(painel, /Gerenciar lista/);
-const gestaoExpandida = painel.indexOf("{listaExpandida ? (");
-assert.ok(gestaoExpandida > 0);
-assert.match(painel.slice(0, gestaoExpandida), /Baixar modelo/);
-assert.doesNotMatch(painel.slice(gestaoExpandida), /Baixar modelo/);
+assert.match(painel, /Colaboradores da pesquisa/);
+assert.match(painel, /Conferir lista/);
+assert.doesNotMatch(painel, /downloadModeloImportacaoParticipantesExcel/);
+assert.doesNotMatch(painel, /Baixar modelo/);
+assert.doesNotMatch(painel, /Gerenciar lista/);
 assert.doesNotMatch(tab, /Baixar modelo/);
 assert.doesNotMatch(tab, /downloadModeloImportacaoParticipantesExcel/);
 assert.doesNotMatch(tab, /Modelo da lista/);

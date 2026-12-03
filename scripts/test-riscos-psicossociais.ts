@@ -1,4 +1,4 @@
-/** Smoke: etapas derivadas do fluxo Riscos (auto 6 / manual 5). */
+/** Smoke: etapas derivadas do fluxo Riscos (auto 7 / manual 6). */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,14 +20,14 @@ import {
   RISCOS_PSICOSSOCIAIS_TOTAL_ETAPAS_MANUAIS,
 } from "../lib/riscos-psicossociais";
 
-assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS.length, 6);
-assert.equal(RISCOS_PSICOSSOCIAIS_TOTAL_ETAPAS, 6);
-assert.equal(RISCOS_PSICOSSOCIAIS_TOTAL_ETAPAS_MANUAIS, 5);
+assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS.length, 7);
+assert.equal(RISCOS_PSICOSSOCIAIS_TOTAL_ETAPAS, 7);
+assert.equal(RISCOS_PSICOSSOCIAIS_TOTAL_ETAPAS_MANUAIS, 6);
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[0].id, "laudos_sst");
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[0].label, "Aguardando Laudos SST");
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[0].automatica, true);
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[1].id, "lista_presenca");
-assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[1].label, "Lista de Presença");
+assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[1].label, "Conferir colaboradores");
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[2].id, "cadastro_colaboradores");
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[3].id, "link_enviado");
 assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[4].id, "aguardando_respostas");
@@ -35,7 +35,8 @@ assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS.aguardando_respostas,
   "Aguardando respostas"
 );
-assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[5].id, "finalizado");
+assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[5].id, "relatorio_gerado");
+assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS[6].id, "finalizado");
 
 const implantacao = {
   orcamento: {
@@ -76,7 +77,7 @@ assert.equal(
 );
 assert.equal(riscosAguardando.laudosSstConcluido, false);
 assert.equal(riscosAguardando.etapasConcluidas, 0);
-assert.equal(riscosAguardando.progressoLabel, "0 de 6");
+assert.equal(riscosAguardando.progressoLabel, "0 de 7");
 assert.equal(riscosAguardando.progressoPercentual, 0);
 assert.equal(riscosAguardando.dataEntrada, "2026-08-12T15:00:00Z");
 assert.equal(isRiscosEtapaLiberadaByFluxo(riscosAguardando, "laudos_sst"), true);
@@ -110,14 +111,14 @@ const riscosLiberado = buildRiscosPsicossociaisProcesso(laudosConcluido, {
 });
 
 assert.equal(riscosLiberado.laudosSstConcluido, true);
-assert.equal(riscosLiberado.etapaAtual, "solicitar_lista_presenca");
+assert.equal(riscosLiberado.etapaAtual, "conferir_colaboradores");
 assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosLiberado.etapaAtual],
-  "Solicitar lista de presença"
+  "Conferir colaboradores"
 );
 assert.equal(riscosLiberado.etapasConcluidas, 1);
-assert.equal(riscosLiberado.progressoLabel, "1 de 6");
-assert.equal(riscosLiberado.progressoPercentual, 17);
+assert.equal(riscosLiberado.progressoLabel, "1 de 7");
+assert.equal(riscosLiberado.progressoPercentual, 14);
 // Conclusão de Laudos NÃO altera o mês/data de entrada em Riscos.
 assert.equal(riscosLiberado.dataEntrada, "2026-08-12T15:00:00Z");
 assert.equal(isRiscosEtapaLiberadaByFluxo(riscosLiberado, "lista_presenca"), true);
@@ -151,7 +152,7 @@ assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosComLista.etapaAtual],
   "Abrir pesquisa"
 );
-assert.equal(riscosComLista.progressoLabel, "2 de 6");
+assert.equal(riscosComLista.progressoLabel, "2 de 7");
 assert.equal(
   isRiscosEtapaLiberadaByFluxo(riscosComLista, "cadastro_colaboradores"),
   true
@@ -194,7 +195,7 @@ assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosCadastro.etapaAtual],
   "Abrir pesquisa"
 );
-assert.equal(riscosCadastro.progressoLabel, "3 de 6");
+assert.equal(riscosCadastro.progressoLabel, "3 de 7");
 
 const campanhaAberta = { ...campanhaPrep, status: "aberta" as const };
 const riscosLink = buildRiscosPsicossociaisProcesso(
@@ -206,7 +207,7 @@ const riscosLink = buildRiscosPsicossociaisProcesso(
   }
 );
 assert.equal(riscosLink.etapaAtual, "aguardando_respostas");
-assert.equal(riscosLink.progressoLabel, "4 de 6");
+assert.equal(riscosLink.progressoLabel, "4 de 7");
 assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosLink.etapaAtual],
   "Aguardando respostas"
@@ -225,8 +226,8 @@ assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosQuestionario.etapaAtual],
   "Gerar Relatório"
 );
-assert.equal(riscosQuestionario.progressoLabel, "5 de 6");
-assert.equal(riscosQuestionario.progressoPercentual, 83);
+assert.equal(riscosQuestionario.progressoLabel, "5 de 7");
+assert.equal(riscosQuestionario.progressoPercentual, 71);
 assert.equal(riscosQuestionario.status, "em_andamento");
 assert.notEqual(riscosQuestionario.etapaAtual, "finalizado");
 
@@ -239,10 +240,10 @@ const riscosFinal = buildRiscosPsicossociaisProcesso(
     relatorioGerado: true,
   }
 );
-assert.equal(riscosFinal.etapaAtual, "finalizado");
-assert.equal(riscosFinal.progressoLabel, "6 de 6");
-assert.equal(riscosFinal.progressoPercentual, 100);
-assert.equal(riscosFinal.status, "concluido");
+assert.equal(riscosFinal.etapaAtual, "relatorio_gerado");
+assert.equal(riscosFinal.progressoLabel, "6 de 7");
+assert.equal(riscosFinal.progressoPercentual, 86);
+assert.equal(riscosFinal.status, "em_andamento");
 
 // Encerrada sozinha NÃO finaliza o processo.
 const riscosEncerradaSemRelatorio = buildRiscosPsicossociaisProcesso(
@@ -256,7 +257,7 @@ const riscosEncerradaSemRelatorio = buildRiscosPsicossociaisProcesso(
 );
 assert.equal(riscosEncerradaSemRelatorio.status, "em_andamento");
 assert.equal(riscosEncerradaSemRelatorio.etapaAtual, "gerar_relatorio");
-assert.equal(riscosEncerradaSemRelatorio.progressoLabel, "5 de 6");
+assert.equal(riscosEncerradaSemRelatorio.progressoLabel, "5 de 7");
 assert.notEqual(riscosEncerradaSemRelatorio.etapaAtual, "finalizado");
 
 const riscosSemTracking = buildRiscosPsicossociaisProcesso(
@@ -284,7 +285,7 @@ assert.equal(
   "Abrir pesquisa"
 );
 assert.notEqual(riscosListaRecebidaSemAbrir.etapaAtual, "aguardando_respostas");
-assert.equal(riscosListaRecebidaSemAbrir.progressoLabel, "3 de 6");
+assert.equal(riscosListaRecebidaSemAbrir.progressoLabel, "3 de 7");
 
 // Pesquisa aberta + respostas parciais permanece em Aguardando respostas.
 const riscosRespostasParciais = buildRiscosPsicossociaisProcesso(
@@ -300,7 +301,7 @@ assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[riscosRespostasParciais.etapaAtual],
   "Aguardando respostas"
 );
-assert.equal(riscosRespostasParciais.progressoLabel, "4 de 6");
+assert.equal(riscosRespostasParciais.progressoLabel, "4 de 7");
 
 assert.equal(isRelatorioFinalGerado({ existeRegistro: false }), false);
 assert.equal(isRelatorioFinalGerado({ existeRegistro: true }), true);
@@ -313,17 +314,17 @@ const riscosAposFalhaGeracao = withRiscosProgressoAtualizado(riscosQuestionario,
   relatorioGerado: false,
 });
 assert.equal(riscosAposFalhaGeracao.etapaAtual, "gerar_relatorio");
-assert.equal(riscosAposFalhaGeracao.progressoLabel, "5 de 6");
+assert.equal(riscosAposFalhaGeracao.progressoLabel, "5 de 7");
 assert.equal(riscosAposFalhaGeracao.status, "em_andamento");
 
 const riscosAposSucessoGeracao = withRiscosProgressoAtualizado(
   riscosQuestionario,
   { relatorioGerado: true }
 );
-assert.equal(riscosAposSucessoGeracao.etapaAtual, "finalizado");
-assert.equal(riscosAposSucessoGeracao.progressoLabel, "6 de 6");
-assert.equal(riscosAposSucessoGeracao.progressoPercentual, 100);
-assert.equal(riscosAposSucessoGeracao.status, "concluido");
+assert.equal(riscosAposSucessoGeracao.etapaAtual, "relatorio_gerado");
+assert.equal(riscosAposSucessoGeracao.progressoLabel, "6 de 7");
+assert.equal(riscosAposSucessoGeracao.progressoPercentual, 86);
+assert.equal(riscosAposSucessoGeracao.status, "em_andamento");
 
 const painelCards = readFileSync(
   join(__dirname, "../components/riscos-psicossociais/RiscosPainelCards.tsx"),

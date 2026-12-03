@@ -101,6 +101,7 @@ export function ClientesPage() {
     clienteDaRotaAberto.current = true;
     abrirCliente(id);
   }, [abrirCliente, searchParams]);
+  const colaboradorFocoId = searchParams.get("colaborador")?.trim() || null;
 
   const fecharCliente = () => {
     closeView();
@@ -281,6 +282,7 @@ export function ClientesPage() {
       )}
 
       <ClienteViewModal
+        colaboradorFocoId={colaboradorFocoId}
         cliente={viewCliente}
         scrollToContratoSst={scrollToContratoSst}
         onClose={fecharCliente}

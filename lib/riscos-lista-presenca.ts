@@ -25,6 +25,10 @@ export type RiscosListaPresencaDados = {
   lista_anexo_tamanho: number | null;
   lista_recebida_em: string | null;
   lista_recebida_por: string | null;
+  lista_confirmada: boolean;
+  lista_confirmada_em: string | null;
+  lista_confirmada_por: string | null;
+  lista_confirmacao_hash: string | null;
 };
 
 export const EMPTY_RISCOS_LISTA_PRESENCA: RiscosListaPresencaDados = {
@@ -40,6 +44,10 @@ export const EMPTY_RISCOS_LISTA_PRESENCA: RiscosListaPresencaDados = {
   lista_anexo_tamanho: null,
   lista_recebida_em: null,
   lista_recebida_por: null,
+  lista_confirmada: false,
+  lista_confirmada_em: null,
+  lista_confirmada_por: null,
+  lista_confirmacao_hash: null,
 };
 
 function extensionOf(fileName: string): string {
@@ -88,27 +96,28 @@ export function isRecebimentoListaConcluido(
   );
 }
 
-/** Etapa concluída só com solicitação + recebimento com anexo. */
+/**
+ * Etapa concluída pela confirmação da lista ou, nos processos antigos,
+ * pela solicitação com anexo.
+ */
 export function isListaPresencaEtapaConcluida(
   dados: RiscosListaPresencaDados | null | undefined
 ): boolean {
   if (!dados) return false;
+  if (dados.lista_confirmada === true) return true;
   return (
     isSolicitacaoListaConcluida(dados) && isRecebimentoListaConcluido(dados)
   );
 }
 
 /**
- * Subestado da Lista de Presença na coluna ETAPA ATUAL.
- * Solicitada = Sim (com data) e ainda não recebida → aguardando o cliente.
+ * A listagem mostra uma única etapa: Conferir colaboradores.
+ * O parâmetro permanece para os chamadores que já montam os dados.
  */
 export function resolverEtapaAtualListaPresenca(
-  dados: RiscosListaPresencaDados | null | undefined
-): "solicitar_lista_presenca" | "lista_presenca_solicitada" {
-  if (dados && isSolicitacaoListaConcluida(dados)) {
-    return "lista_presenca_solicitada";
-  }
-  return "solicitar_lista_presenca";
+  _dados: RiscosListaPresencaDados | null | undefined
+): "conferir_colaboradores" {
+  return "conferir_colaboradores";
 }
 
 export function validateRiscosListaPresencaFile(file: File): void {
@@ -162,6 +171,10 @@ export type RiscosListaPresencaTrackingRow = {
   lista_anexo_tamanho?: number | null;
   lista_recebida_em?: string | null;
   lista_recebida_por?: string | null;
+  lista_confirmada?: boolean | null;
+  lista_confirmada_em?: string | null;
+  lista_confirmada_por?: string | null;
+  lista_confirmacao_hash?: string | null;
 };
 
 export function mapListaPresencaFromTracking(
@@ -182,5 +195,9 @@ export function mapListaPresencaFromTracking(
       row.lista_anexo_tamanho != null ? Number(row.lista_anexo_tamanho) : null,
     lista_recebida_em: row.lista_recebida_em ?? null,
     lista_recebida_por: row.lista_recebida_por ?? null,
+    lista_confirmada: row.lista_confirmada === true,
+    lista_confirmada_em: row.lista_confirmada_em ?? null,
+    lista_confirmada_por: row.lista_confirmada_por ?? null,
+    lista_confirmacao_hash: row.lista_confirmacao_hash ?? null,
   };
 }

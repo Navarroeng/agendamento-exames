@@ -1,12 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useState } from "react";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
-import { RiscosListaPresencaTab } from "@/components/riscos-psicossociais/RiscosListaPresencaTab";
 import { RiscosCampanhaLogoCard } from "@/components/riscos-psicossociais/RiscosCampanhaLogoCard";
+import { RiscosConferirColaboradoresModal } from "@/components/riscos-psicossociais/RiscosConferirColaboradoresModal";
 import type { RiscosCampanhaRecord } from "@/lib/riscos-campanha";
-import { downloadModeloImportacaoParticipantesExcel } from "@/lib/riscos-participantes-excel";
 import type { RiscosPsicossociaisProcesso } from "@/lib/riscos-psicossociais";
 
 interface RiscosPainelPreRequisitosProps {
@@ -22,6 +20,7 @@ interface RiscosPainelPreRequisitosProps {
   onVisualizarAnexoLista: () => Promise<void>;
   onUploadLogoCampanha?: (file: File) => Promise<void>;
   onRemoverLogoCampanha?: () => Promise<void>;
+  onListaColaboradoresAlterada?: () => Promise<void> | void;
   /** Quando true, não renderiza o container externo (usa o PanelCard pai). */
   embedded?: boolean;
 }
@@ -49,18 +48,46 @@ function StatusPill({
 export function RiscosPainelPreRequisitos({
   processo,
   campanha = null,
-  savingLista,
   savingLogo = false,
-  onSalvarSolicitacaoLista,
-  onSalvarRecebimentoLista,
-  onRemoverAnexoLista,
   onVisualizarAnexoLista,
   onUploadLogoCampanha,
   onRemoverLogoCampanha,
+  onListaColaboradoresAlterada,
   embedded = false,
 }: RiscosPainelPreRequisitosProps) {
-  const [listaExpandida, setListaExpandida] = useState(false);
+  const [conferirAberto, setConferirAberto] = useState(false);
+  const [totalAtivos, setTotalAtivos] = useState<number | null>(null);
   const lista = processo.listaPresenca;
+  const alvoOrcamento =
+    processo.origem === "manual_cliente"
+      ? ""
+      : processo.implantacao.orcamento.id;
+  const alvoCampanha =
+    processo.origem === "manual_cliente"
+      ? processo.campanha?.id ?? processo.processoKey
+      : processo.campanha?.id ?? "";
+
+  useEffect(() => {
+    let vigente = true;
+    void fetch(
+      `/api/riscos/lista-colaboradores?visao=resumo&orcamentoId=${encodeURIComponent(
+        alvoOrcamento
+      )}&campanhaId=${encodeURIComponent(alvoCampanha)}`,
+      { cache: "no-store" }
+    )
+      .then((res) => res.json())
+      .then((json: { totalAtivos?: number }) => {
+        if (vigente && typeof json.totalAtivos === "number") {
+          setTotalAtivos(json.totalAtivos);
+        }
+      })
+      .catch(() => {
+        if (vigente) setTotalAtivos(null);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [alvoOrcamento, alvoCampanha, processo.listaPresencaConcluida]);
   const laudosAtualizacao =
     processo.laudos.concluidoEm ?? processo.laudos.dataEntrada;
 
@@ -97,52 +124,32 @@ export function RiscosPainelPreRequisitos({
           </div>
         ) : null}
 
-        {/*
-          Lista de Presença: chrome visual fixo (igual nos fluxos normal e manual).
-          Status fica só no badge — não alternar amarelo/verde pelo estado.
-        */}
         <div className="rounded-xl border border-[#bbf7d0] bg-[#f0fdf4]/50 px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-extrabold text-navy">Lista de Presença</p>
+            <p className="text-xs font-extrabold text-navy">
+              Colaboradores da pesquisa
+            </p>
             <StatusPill
               ok={processo.listaPresencaConcluida}
               okLabel="Concluída"
               pendingLabel="Pendente"
             />
           </div>
-
-          <dl className="mt-2.5 grid gap-x-4 gap-y-2 text-[11px] sm:grid-cols-2">
-            <div>
-              <dt className="text-[#94a3b8]">Solicitada</dt>
-              <dd className="mt-0.5 font-semibold text-navy">
-                {lista.lista_solicitada ? "Sim" : "Não"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#94a3b8]">Data da solicitação</dt>
-              <dd className="mt-0.5 font-semibold text-navy">
-                {lista.lista_solicitada_em
-                  ? formatDateIsoToBR(lista.lista_solicitada_em.slice(0, 10))
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#94a3b8]">Anexo</dt>
-              <dd className="mt-0.5 break-words font-semibold text-navy">
-                {lista.lista_anexo_path
-                  ? lista.lista_anexo_nome?.trim() || "Arquivo anexado"
-                  : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#94a3b8]">Recebida</dt>
-              <dd className="mt-0.5 font-semibold text-navy">
-                {lista.lista_recebida ? "Sim" : "Não"}
-              </dd>
-            </div>
-          </dl>
-
+          <p className="mt-2 text-[11px] font-semibold text-navy">
+            {totalAtivos == null
+              ? "Carregando colaboradores ativos..."
+              : totalAtivos === 1
+                ? "1 ativo"
+                : `${totalAtivos} ativos`}
+          </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded-xl bg-[#082b63] px-3 py-1.5 text-[11px] font-bold text-white"
+              onClick={() => setConferirAberto(true)}
+            >
+              Conferir lista
+            </button>
             {lista.lista_anexo_path ? (
               <button
                 type="button"
@@ -152,43 +159,21 @@ export function RiscosPainelPreRequisitos({
                 Ver anexo
               </button>
             ) : null}
-            <button
-              type="button"
-              className="rounded-xl bg-[#082b63] px-3 py-1.5 text-[11px] font-bold text-white"
-              onClick={() => setListaExpandida((v) => !v)}
-            >
-              {listaExpandida ? "Ocultar gestão" : "Gerenciar lista"}
-            </button>
-            <button
-              type="button"
-              className="rounded-xl border border-[#cbd5e1] bg-white px-3 py-1.5 text-[11px] font-bold text-navy"
-              title="Baixar modelo_importacao_participantes_riscos.xlsx"
-              onClick={() => {
-                try {
-                  downloadModeloImportacaoParticipantesExcel();
-                } catch {
-                  toast.error("Não foi possível baixar o modelo.");
-                }
-              }}
-            >
-              Baixar modelo
-            </button>
           </div>
-
-          {listaExpandida ? (
-            <div className="mt-3 border-t border-[#e8edf5]/80 pt-3">
-              <RiscosListaPresencaTab
-                processo={processo}
-                saving={savingLista}
-                onSalvarSolicitacao={onSalvarSolicitacaoLista}
-                onSalvarRecebimento={onSalvarRecebimentoLista}
-                onRemoverAnexo={onRemoverAnexoLista}
-                onVisualizarAnexo={onVisualizarAnexoLista}
-              />
-            </div>
+          {lista.lista_anexo_path ? (
+            <p className="mt-2 text-[11px] text-[#64748b]">
+              Anexo histórico: {lista.lista_anexo_nome?.trim() || "Arquivo anexado"}
+            </p>
           ) : null}
         </div>
       </div>
+
+      <RiscosConferirColaboradoresModal
+        open={conferirAberto}
+        processo={processo}
+        onClose={() => setConferirAberto(false)}
+        onAlterada={onListaColaboradoresAlterada}
+      />
 
       {onUploadLogoCampanha && onRemoverLogoCampanha ? (
         <RiscosCampanhaLogoCard
