@@ -17,11 +17,13 @@ function Card({
   value,
   hint,
   tone,
+  count = false,
 }: {
   label: string;
   value: string;
   hint?: string;
   tone?: "up" | "down" | "neutral" | "muted";
+  count?: boolean;
 }) {
   const hintClass =
     tone === "up"
@@ -33,14 +35,22 @@ function Card({
           : "text-[#5b6577]";
 
   return (
-    <div className="rounded-2xl border border-[#e8edf5] bg-white p-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[#8b95a8]">
-        {label}
-      </p>
-      <p className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy">
+    <div
+      className={`min-w-0 rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)] ${
+        count ? "px-3 py-2" : "px-3 py-2.5"
+      }`}
+    >
+      <p className="text-xs font-semibold leading-snug text-[#64748b]">{label}</p>
+      <p
+        className={`mt-1 font-extrabold leading-tight tracking-tight text-navy [overflow-wrap:anywhere] ${
+          count ? "text-xl" : "text-2xl"
+        }`}
+      >
         {value}
       </p>
-      {hint ? <p className={`mt-1.5 text-xs font-semibold ${hintClass}`}>{hint}</p> : null}
+      {hint ? (
+        <p className={`mt-1 text-xs font-semibold leading-snug ${hintClass}`}>{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -56,21 +66,21 @@ function CardMensalidades({
     <button
       type="button"
       onClick={onOpen}
-      className="rounded-2xl border border-[#e8edf5] bg-white p-4 text-left shadow-[0_4px_18px_rgba(15,23,42,0.04)] transition hover:border-[#c5d4ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4e89]"
+      className="min-w-0 w-full rounded-2xl border border-[#e8edf5] bg-white px-3 py-2.5 text-left shadow-[0_4px_18px_rgba(15,23,42,0.04)] transition hover:border-[#c5d4ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4e89]"
       aria-haspopup="dialog"
     >
-      <p className="text-[10px] font-bold uppercase tracking-wide text-[#8b95a8]">
+      <p className="text-xs font-semibold leading-snug text-[#64748b]">
         Mensalidades previstas — {resumo.periodoLabel}
       </p>
-      <p className="mt-1.5 text-2xl font-extrabold tracking-tight text-navy">
+      <p className="mt-1 text-2xl font-extrabold leading-tight tracking-tight text-navy [overflow-wrap:anywhere]">
         {resumo.disponivel ? formatCurrency(resumo.valor) : "Sem dados"}
       </p>
-      <p className="mt-1.5 text-xs font-semibold text-[#5b6577]">
+      <p className="mt-1 text-xs font-semibold leading-snug text-[#5b6577]">
         {resumo.disponivel
           ? resumo.contratosLabel
           : resumo.mensagemIndisponivel}
       </p>
-      <p className="mt-1 text-[11px] font-medium text-app-muted">
+      <p className="mt-1 text-[11px] font-medium leading-snug text-app-muted">
         Por vencimento da mensalidade · inclui pagas e em aberto
       </p>
       {resumo.disponivel && resumo.pendencias > 0 ? (
@@ -110,8 +120,8 @@ export function GestaoComercialCards({
   const semDados = "Sem dados";
 
   return (
-    <section className="space-y-3">
-      <p className="text-xs font-medium text-app-muted">
+    <section className="space-y-2">
+      <p className="text-xs font-medium leading-snug text-app-muted">
         {GESTAO_COMERCIAL_DISCLAIMER} · Referência: {mesLabel}/
         {dashboard.filtrosEfetivos.anoRef}
         {dashboard.origemValorPeriodo
@@ -123,80 +133,97 @@ export function GestaoComercialCards({
           {dashboard.mensagemDetalhesIndisponiveis}
         </p>
       ) : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Card
-          label="Valor fechado no mês"
-          value={formatCurrency(dashboard.valorFechado)}
-          hint={`${comparacao.label}${
-            comparacao.tendencia !== "sem_base"
-              ? ` · ${formatComparacaoDiferenca(comparacao)}`
-              : ""
-          }`}
-          tone={tone}
-        />
-        <CardMensalidades
-          resumo={mensalidades}
-          onOpen={() => setMensalidadesAbertas(true)}
-        />
-        <Card
-          label="Contratos fechados"
-          value={
-            indicadoresDetalhadosDisponiveis
-              ? String(dashboard.contratosFechados)
-              : semDados
-          }
-          hint={
-            !indicadoresDetalhadosDisponiveis
-              ? dashboard.mensagemDetalhesIndisponiveis ?? undefined
-              : filtersStatus === "ativos"
-                ? `Contabilizados (ativos). Encerrados/cancelados no período: ${dashboard.contratosEncerrados}`
-                : filtersStatus === "encerrados"
-                  ? "Somente encerrados/cancelados (fora dos totais ativos)."
-                  : `Ativos: ${dashboard.contratosAtivos} · Encerrados/cancelados: ${dashboard.contratosEncerrados}`
-          }
-          tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
-        />
-        <Card
-          label="Ticket médio"
-          value={
-            indicadoresDetalhadosDisponiveis
-              ? formatCurrency(dashboard.ticketMedio)
-              : semDados
-          }
-          tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
-        />
-        <Card
-          label="Novos clientes"
-          value={
-            indicadoresDetalhadosDisponiveis
-              ? String(dashboard.novosClientes)
-              : semDados
-          }
-          tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
-        />
-        <Card
-          label="Renovações"
-          value={
-            indicadoresDetalhadosDisponiveis
-              ? String(dashboard.renovacoes)
-              : semDados
-          }
-          tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
-        />
-        <Card
-          label="Contratos encerrados"
-          value={
-            indicadoresDetalhadosDisponiveis
-              ? String(dashboard.contratosEncerrados)
-              : semDados
-          }
-          hint={
-            indicadoresDetalhadosDisponiveis
-              ? "Indicador separado — não compõe valor fechado, ticket nem rankings no filtro Ativos."
-              : dashboard.mensagemDetalhesIndisponiveis ?? undefined
-          }
-          tone="muted"
-        />
+      <div className="grid grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2 min-[1400px]:grid-cols-[repeat(24,minmax(0,1fr))] min-[1400px]:gap-2.5">
+        <div className="min-w-0 min-[1400px]:col-span-7">
+          <Card
+            label="Valor fechado no mês"
+            value={formatCurrency(dashboard.valorFechado)}
+            hint={`${comparacao.label}${
+              comparacao.tendencia !== "sem_base"
+                ? ` · ${formatComparacaoDiferenca(comparacao)}`
+                : ""
+            }`}
+            tone={tone}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-8">
+          <CardMensalidades
+            resumo={mensalidades}
+            onOpen={() => setMensalidadesAbertas(true)}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-5">
+          <Card
+            label="Contratos fechados"
+            value={
+              indicadoresDetalhadosDisponiveis
+                ? String(dashboard.contratosFechados)
+                : semDados
+            }
+            hint={
+              !indicadoresDetalhadosDisponiveis
+                ? dashboard.mensagemDetalhesIndisponiveis ?? undefined
+                : filtersStatus === "ativos"
+                  ? `Contabilizados (ativos). Encerrados/cancelados no período: ${dashboard.contratosEncerrados}`
+                  : filtersStatus === "encerrados"
+                    ? "Somente encerrados/cancelados (fora dos totais ativos)."
+                    : `Ativos: ${dashboard.contratosAtivos} · Encerrados/cancelados: ${dashboard.contratosEncerrados}`
+            }
+            tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-4">
+          <Card
+            label="Ticket médio"
+            value={
+              indicadoresDetalhadosDisponiveis
+                ? formatCurrency(dashboard.ticketMedio)
+                : semDados
+            }
+            tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-8">
+          <Card
+            count
+            label="Novos clientes"
+            value={
+              indicadoresDetalhadosDisponiveis
+                ? String(dashboard.novosClientes)
+                : semDados
+            }
+            tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-8">
+          <Card
+            count
+            label="Renovações"
+            value={
+              indicadoresDetalhadosDisponiveis
+                ? String(dashboard.renovacoes)
+                : semDados
+            }
+            tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
+          />
+        </div>
+        <div className="min-w-0 min-[1400px]:col-span-8">
+          <Card
+            count
+            label="Contratos encerrados"
+            value={
+              indicadoresDetalhadosDisponiveis
+                ? String(dashboard.contratosEncerrados)
+                : semDados
+            }
+            hint={
+              indicadoresDetalhadosDisponiveis
+                ? "Indicador separado — não compõe valor fechado, ticket nem rankings no filtro Ativos."
+                : dashboard.mensagemDetalhesIndisponiveis ?? undefined
+            }
+            tone="muted"
+          />
+        </div>
       </div>
       <GestaoComercialMensalidadesModal
         open={mensalidadesAbertas}

@@ -31,7 +31,7 @@ export function GestaoComercialPage() {
       subtitle="Resultados dos contratos fechados pela Navarro (valor contratado, não recebido)."
       icon={<IconChart />}
     >
-      <div className="space-y-5">
+      <div className="space-y-3">
         {forbidden ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
             Acesso restrito a administradores.
