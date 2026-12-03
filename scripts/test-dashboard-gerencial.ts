@@ -14,6 +14,7 @@ import {
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
   montarResultadoPrevistoMes,
+  validarValorContratosAntigos,
   previstoPagarClinicas,
   previstoReceberExames,
   resumirPagamentosAvista,
@@ -909,6 +910,70 @@ run("resultado previsto soma as fontes e separa o à vista", () => {
   assert.equal(janeiro.periodo, "Janeiro/2027");
   assert.equal(janeiro.exames, 4200);
   assert.equal(janeiro.resultadoExames, 3200);
+  assert.equal(janeiro.contratosAntigos, 0);
+
+  const antes = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 10000,
+    mensalidades: 0,
+    custos: 869.67,
+    avista: 0,
+  });
+  const comAntigos = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 10000,
+    mensalidades: 0,
+    custos: 869.67,
+    avista: 0,
+    contratosAntigos: 1000,
+  });
+  assert.equal(antes.resultado, 9130.33);
+  assert.equal(antes.resultadoExames, 9130.33);
+  assert.equal(comAntigos.resultado, 10130.33);
+  assert.equal(comAntigos.entradas, antes.entradas + 1000);
+  assert.equal(comAntigos.resultadoExames, antes.resultadoExames);
+  assert.equal(validarValorContratosAntigos(1000).ok && validarValorContratosAntigos(1000).ok ? (validarValorContratosAntigos(1000) as { centavos: number }).centavos : 0, 100000);
+  assert.deepEqual(validarValorContratosAntigos(null), { ok: true, centavos: null });
+  assert.deepEqual(validarValorContratosAntigos(""), { ok: true, centavos: null });
+  assert.equal(validarValorContratosAntigos(-1).ok, false);
+  assert.equal(validarValorContratosAntigos("abc").ok, false);
+  assert.equal(validarValorContratosAntigos(10.555).ok, false);
+
+  const lancamentos = new Map<string, number>();
+  const gravar = (ano: number, mes: number, valor: unknown) => {
+    const validado = validarValorContratosAntigos(valor);
+    assert.equal(validado.ok, true);
+    if (!validado.ok) return;
+    const chave = `${ano}-${mes}`;
+    if (validado.centavos == null) lancamentos.delete(chave);
+    else lancamentos.set(chave, validado.centavos);
+  };
+  const ler = (ano: number, mes: number) => (lancamentos.get(`${ano}-${mes}`) ?? 0) / 100;
+  const resultadoDoMes = (ano: number, mes: number) =>
+    montarResultadoPrevistoMes({
+      ano,
+      mes,
+      exames: 10000,
+      mensalidades: 0,
+      custos: 869.67,
+      avista: 0,
+      contratosAntigos: ler(ano, mes),
+    }).resultado;
+  assert.equal(resultadoDoMes(2026, 12), 9130.33);
+  gravar(2026, 12, 1000);
+  assert.equal(ler(2026, 12), 1000);
+  assert.equal(resultadoDoMes(2026, 12), 10130.33);
+  gravar(2026, 12, 2500);
+  assert.equal(ler(2026, 12), 2500);
+  gravar(2026, 11, 400);
+  assert.equal(ler(2026, 12), 2500);
+  assert.equal(ler(2026, 11), 400);
+  gravar(2026, 12, null);
+  assert.equal(ler(2026, 12), 0);
+  assert.equal(resultadoDoMes(2026, 12), 9130.33);
+  assert.equal(ler(2026, 11), 400);
 
   const dezembro = resumirPagamentosAvista({
     pagamentos: [
@@ -1041,6 +1106,18 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /resumirMensalidadesCobrancas/);
   assert.match(api, /resumirPagamentosAvista/);
   assert.match(api, /montarResultadoPrevistoMes/);
+  assert.match(api, /dashboard_contratos_antigos/);
+  assert.match(api, /async function salvarContratosAntigosMes/);
+  assert.match(api, /await exigirAdmin\(supabase\)/);
+  assert.match(api, /validarValorContratosAntigos/);
+  const rotaAntigos = readFileSync(
+    join(raiz, "app/api/dashboard/gerencial/contratos-antigos/route.ts"),
+    "utf8"
+  );
+  assert.match(rotaAntigos, /salvarContratosAntigosMes/);
+  assert.match(gerencial, /Contratos antigos a receber/);
+  assert.match(gerencial, /Editar/);
+  assert.match(gerencial, /max-w-\[1100px\]/);
   assert.match(api, /exames: receber\.valor/);
   assert.match(gerencial, /Resultado previsto do mês/);
   assert.match(gerencial, /Faturas de exames/);

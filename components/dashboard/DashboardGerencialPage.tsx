@@ -13,7 +13,7 @@ import {
   formatMensalidadesContratosFechados,
   MESES_PT,
 } from "@/lib/gestao-comercial";
-import { formatCurrency } from "@/lib/money";
+import { formatCurrency, maskMoneyInput, parseMoney } from "@/lib/money";
 import {
   JANELAS_VENCIMENTO_DIAS,
   prazoVencimentoCurto,
@@ -35,7 +35,7 @@ export function DashboardGerencialPage() {
   const [ano, setAno] = useState(inicial.ano);
   const [mes, setMes] = useState(inicial.mes);
   const [janela, setJanela] = useState<JanelaVencimentoDias>(30);
-  const { loading, error, data } = useDashboardGerencial(ano, mes);
+  const { loading, error, data, refresh } = useDashboardGerencial(ano, mes);
   const anos = useMemo(() => {
     const lista = new Set<number>([inicial.ano, ano]);
     for (let valor = inicial.ano - 5; valor <= inicial.ano; valor += 1) {
@@ -139,7 +139,12 @@ export function DashboardGerencialPage() {
               </CardLink>
             </div>
 
-            <ResultadoPrevistoCard resultado={data.resultado} />
+            <ResultadoPrevistoCard
+              resultado={data.resultado}
+              ano={ano}
+              mes={mes}
+              onSaved={() => refresh(true)}
+            />
 
             <RenovadosBand
               href={data.hrefs.renovados}
@@ -257,8 +262,14 @@ function PrevistoCard({
 
 function ResultadoPrevistoCard({
   resultado,
+  ano,
+  mes,
+  onSaved,
 }: {
   resultado: ResultadoPrevistoMes;
+  ano: number;
+  mes: number;
+  onSaved: () => Promise<void>;
 }) {
   return (
     <section className="w-full min-w-0 max-w-[1100px] overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
@@ -279,6 +290,14 @@ function ResultadoPrevistoCard({
             <LinhaResultado
               label="Contratos pagos à vista"
               valor={resultado.avista}
+            />
+            <ContratosAntigosLinha
+              key={`${ano}-${mes}`}
+              ano={ano}
+              mes={mes}
+              periodo={resultado.periodo}
+              valor={resultado.contratosAntigos}
+              onSaved={onSaved}
             />
           </div>
           <LinhaResultado
@@ -321,6 +340,132 @@ function ResultadoPrevistoCard({
         </p>
       </footer>
     </section>
+  );
+}
+
+function ContratosAntigosLinha({
+  ano,
+  mes,
+  periodo,
+  valor,
+  onSaved,
+}: {
+  ano: number;
+  mes: number;
+  periodo: string;
+  valor: number;
+  onSaved: () => Promise<void>;
+}) {
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  function abrir() {
+    setTexto(valor > 0 ? formatCurrency(valor) : "");
+    setErro(null);
+    setEditando(true);
+  }
+
+  async function enviar(valorInformado: number | null) {
+    setSalvando(true);
+    setErro(null);
+    try {
+      const response = await fetch("/api/dashboard/gerencial/contratos-antigos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ano, mes, valor: valorInformado }),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      if (!response.ok) {
+        setErro(body?.error ?? "Erro ao salvar os contratos antigos.");
+        return;
+      }
+      setEditando(false);
+      await onSaved();
+    } catch {
+      setErro("Erro ao salvar os contratos antigos.");
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <p className="min-w-0 text-[13px] leading-snug text-[#334155]">
+          Contratos antigos a receber
+        </p>
+        <div className="ml-auto flex items-baseline gap-2">
+          {editando ? null : (
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[#64748b] underline-offset-2 hover:underline"
+              onClick={abrir}
+            >
+              Editar
+            </button>
+          )}
+          <p className="text-right text-[13px] font-bold leading-snug text-[#1e293b] [overflow-wrap:anywhere]">
+            {formatCurrency(valor)}
+          </p>
+        </div>
+      </div>
+      {editando ? (
+        <form
+          className="mt-1 space-y-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const informado = texto.trim() ? parseMoney(texto) : null;
+            void enviar(informado);
+          }}
+        >
+          <p className="text-[11px] font-medium text-[#64748b]">{periodo}</p>
+          <input
+            className="field-input h-8 w-full text-right text-[13px]"
+            inputMode="decimal"
+            aria-label={`Valor de contratos antigos a receber em ${periodo}`}
+            value={texto}
+            disabled={salvando}
+            onChange={(event) => setTexto(maskMoneyInput(event.target.value))}
+          />
+          <p className="text-[10px] leading-snug text-[#64748b]">
+            Não lance de novo um valor que já entra em Cobranças, faturas ou à vista.
+          </p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            <button
+              type="submit"
+              className="text-[11px] font-bold text-brand-blue disabled:opacity-60"
+              disabled={salvando}
+            >
+              Salvar
+            </button>
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[#64748b] disabled:opacity-60"
+              disabled={salvando}
+              onClick={() => void enviar(null)}
+            >
+              Limpar
+            </button>
+            <button
+              type="button"
+              className="text-[11px] font-semibold text-[#64748b]"
+              disabled={salvando}
+              onClick={() => {
+                setEditando(false);
+                setErro(null);
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+          {erro ? <p className="text-[11px] font-semibold text-brand-red">{erro}</p> : null}
+        </form>
+      ) : null}
+    </div>
   );
 }
 
