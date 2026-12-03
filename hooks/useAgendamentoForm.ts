@@ -3,6 +3,10 @@
 import { useCallback, useState } from "react";
 import { maskCPFInput } from "@/lib/cpf";
 import {
+  maskDataNascimentoInput,
+  parseDataNascimentoBr,
+} from "@/lib/date-br";
+import {
   formatUppercaseInput,
   isUppercaseField,
   normalizeUppercaseField,
@@ -27,6 +31,13 @@ export type FormField = keyof AgendamentoFormValues;
 export function useAgendamentoForm() {
   const [form, setForm] = useState<AgendamentoFormValues>(getEmptyForm);
   const [saving, setSaving] = useState(false);
+
+  const setFieldIfEmpty = useCallback((field: FormField, value: string) => {
+    setForm((prev) => {
+      if (String(prev[field] ?? "").trim()) return prev;
+      return { ...prev, [field]: value };
+    });
+  }, []);
 
   const setField = useCallback((field: FormField, value: string) => {
     setForm((prev) => {
@@ -53,6 +64,9 @@ export function useAgendamentoForm() {
       if (field === "colaborador_cpf") {
         next.colaborador_cpf = maskCPFInput(value);
       }
+      if (field === "data_nascimento") {
+        next.data_nascimento = maskDataNascimentoInput(value);
+      }
       return next;
     });
   }, []);
@@ -78,6 +92,7 @@ export function useAgendamentoForm() {
       cliente_nome: form.cliente_nome,
       colaborador: normalizeUppercaseField(form.colaborador),
       colaborador_cpf: maskCPFInput(form.colaborador_cpf.trim()),
+      data_nascimento: parseDataNascimentoBr(form.data_nascimento),
       aso: form.aso,
       clinica_nome: form.clinica_nome,
       responsavel: form.responsavel,
@@ -117,6 +132,7 @@ export function useAgendamentoForm() {
   return {
     form,
     setField,
+    setFieldIfEmpty,
     reset,
     loadForm,
     buildPayload,

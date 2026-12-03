@@ -10,6 +10,8 @@ export interface AgendamentoFormValues {
   cliente_nome: string;
   colaborador: string;
   colaborador_cpf: string;
+  /** Opcional no preenchimento, em DD/MM/AAAA. Vazio quando não informado. */
+  data_nascimento: string;
   aso: string;
   clinica_nome: string;
   responsavel: string;
@@ -32,6 +34,8 @@ export interface AgendamentoInsert {
   cliente_nome: string;
   colaborador: string;
   colaborador_cpf: string;
+  /** Data civil YYYY-MM-DD. Nula quando o exame não informa nascimento. */
+  data_nascimento?: string | null;
   aso: string;
   clinica_nome: string;
   responsavel: string;

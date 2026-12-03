@@ -19,6 +19,7 @@ function baseForm(aso: string): AgendamentoFormValues {
     cliente_nome: "Empresa X",
     colaborador: "João",
     colaborador_cpf: "529.982.247-25",
+    data_nascimento: "",
     aso,
     clinica_nome: "Clínica A",
     responsavel: "Maria",

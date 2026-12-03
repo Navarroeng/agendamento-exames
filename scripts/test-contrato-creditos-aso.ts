@@ -332,6 +332,7 @@ const formAndre: AgendamentoFormValues = {
   cliente_nome: "D MARTINEZ COMERCIO DE CORANTES LTDA",
   colaborador: "ANDRÉ FERREIRA DA SILVA",
   colaborador_cpf: "529.982.247-25",
+  data_nascimento: "",
   aso: "Demissional",
   clinica_nome: "Clínica A",
   responsavel: "Maria",

@@ -358,7 +358,7 @@ async function garantirFichas(
 function pessoasDosAtivos(
   ativos: ClienteColaboradorLinha[],
   fichas: Map<string, FichaColaboradorCadastro>,
-  recuperados: ReadonlyMap<string, string> = new Map()
+  recuperados: ReadonlyMap<string, { iso: string | null; conflito: boolean }> = new Map()
 ): PessoaListaPesquisa[] {
   const pessoas: PessoaListaPesquisa[] = [];
   for (const ativo of ativos) {
@@ -371,14 +371,13 @@ function pessoasDosAtivos(
       cargoConsolidado: ativo.cargo,
       ficha,
     });
-    const nascimento =
-      parseDataNascimentoBr(dados.dataNascimento) ??
-      recuperados.get(ativo.id) ??
-      null;
+    const cadastro = parseDataNascimentoBr(dados.dataNascimento);
+    const recuperado = recuperados.get(ativo.id);
     pessoas.push({
       colaboradorId: ficha.id,
       ...dados,
-      dataNascimento: nascimento,
+      dataNascimento: cadastro ?? recuperado?.iso ?? null,
+      nascimentoConflito: cadastro ? false : recuperado?.conflito === true,
     });
   }
   return pessoas;
@@ -872,13 +871,14 @@ export async function enriquecerColaboradoresComCadastro(
   return linhas.map((linha) => {
     const vinculo = vinculoDaLinha(linha);
     const ficha = fichas.get(vinculo);
-    const recuperado = recuperados.get(linha.id) ?? null;
+    const recuperado = recuperados.get(linha.id);
     if (!ficha || !isSituacaoEquipeAtual(linha.situacao)) {
       const fichaNascimento = parseDataNascimentoBr(ficha?.dataNascimento ?? null);
       return {
         ...linha,
         colaboradorId: ficha?.id ?? linha.colaboradorId ?? null,
-        dataNascimento: fichaNascimento ?? recuperado,
+        dataNascimento: fichaNascimento ?? recuperado?.iso ?? null,
+        nascimentoConflito: fichaNascimento ? false : recuperado?.conflito === true,
         nomeCadastro: linha.nome,
         cpfCadastro: linha.cpfDigits,
         cargoCadastro: linha.cargo,
@@ -894,7 +894,10 @@ export async function enriquecerColaboradoresComCadastro(
       ...linha,
       colaboradorId: ficha.id,
       dataNascimento:
-        parseDataNascimentoBr(dados.dataNascimento) ?? recuperado,
+        parseDataNascimentoBr(dados.dataNascimento) ?? recuperado?.iso ?? null,
+      nascimentoConflito: parseDataNascimentoBr(dados.dataNascimento)
+        ? false
+        : recuperado?.conflito === true,
       nomeCadastro: dados.nome,
       cpfCadastro: dados.cpf,
       cargoCadastro: dados.cargo,

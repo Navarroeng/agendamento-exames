@@ -65,6 +65,8 @@ export type ClienteColaboradorLinha = PortalColaboradorLinha & {
   colaboradorId?: string | null;
   /** Data de nascimento do cadastro. Pode ficar em branco até a pesquisa. */
   dataNascimento?: string | null;
+  /** Campanhas ou exame e campanha divergem. Não escolhe uma data. */
+  nascimentoConflito?: boolean;
 };
 
 export const COLABORADOR_CAMPOS_ADMIN_PRIVADOS = [

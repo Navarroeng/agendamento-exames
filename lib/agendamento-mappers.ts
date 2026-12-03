@@ -1,4 +1,5 @@
 import { maskCPFInput } from "@/lib/cpf";
+import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
   formatDateIsoToBR,
   formatHorarioForForm,
@@ -25,6 +26,7 @@ export function agendamentoToFormValues(
     cliente_nome: agendamento.cliente_nome ?? "",
     colaborador: agendamento.colaborador ?? "",
     colaborador_cpf: maskCPFInput(agendamento.colaborador_cpf ?? ""),
+    data_nascimento: formatDataNascimentoBr(agendamento.data_nascimento),
     aso: agendamento.aso ?? "",
     clinica_nome: agendamento.clinica_nome ?? "",
     responsavel: agendamento.responsavel ?? "",

@@ -198,6 +198,7 @@ import {
 } from "@/services/contrato-programacao-futura.service";
 import { createClient } from "@/lib/supabase/client";
 import { isValidCPF, normalizeCpfDigits } from "@/lib/cpf";
+import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
   encontrarGrupoPeriodicoPorIds,
   type PeriodicoFuturoGrupo,
@@ -408,6 +409,7 @@ export function useAgendamentosPage() {
   const {
     form,
     setField,
+    setFieldIfEmpty,
     reset,
     loadForm,
     buildPayload,
@@ -1672,12 +1674,37 @@ export function useAgendamentosPage() {
     ]
   );
 
+  const preencherNascimentoDoCadastro = useCallback(async () => {
+    const cpf = normalizeCpfDigits(form.colaborador_cpf);
+    if (!clienteId || !isValidCPF(cpf)) return;
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("cliente_colaboradores")
+      .select("data_nascimento")
+      .eq("cliente_id", clienteId)
+      .eq("cpf_vinculo", cpf)
+      .maybeSingle();
+    if (error || !data?.data_nascimento) return;
+    const exibicao = formatDataNascimentoBr(
+      String(data.data_nascimento).slice(0, 10)
+    );
+    if (!exibicao) return;
+    setFieldIfEmpty("data_nascimento", exibicao);
+  }, [clienteId, form.colaborador_cpf, setFieldIfEmpty]);
+
   const handleCpfBlur = useCallback(() => {
     const cpf = normalizeCpfDigits(form.colaborador_cpf);
     if (cpf.length === 11) {
       void avaliarBeneficiosAposCpf();
+      void preencherNascimentoDoCadastro();
     }
-  }, [avaliarBeneficiosAposCpf, form.colaborador_cpf]);
+  }, [avaliarBeneficiosAposCpf, form.colaborador_cpf, preencherNascimentoDoCadastro]);
+
+  useEffect(() => {
+    if (!showForm || !clienteId) return;
+    if (!isValidCPF(normalizeCpfDigits(form.colaborador_cpf))) return;
+    void preencherNascimentoDoCadastro();
+  }, [showForm, clienteId, form.colaborador_cpf, preencherNascimentoDoCadastro]);
 
   useEffect(() => {
     if (editingId || !showForm) return;

@@ -48,6 +48,7 @@ function formPeriodico(): AgendamentoFormValues {
     cliente_nome: "FESHI SERVICOS ADUANEIROS E TRANSPORTES LTDA",
     colaborador: "CARLOS ROBERTO CANATO",
     colaborador_cpf: "529.982.247-25",
+    data_nascimento: "",
     aso: "Periódico",
     clinica_nome: "Clinimed Saúde Ocupacional",
     responsavel: "Bruna",

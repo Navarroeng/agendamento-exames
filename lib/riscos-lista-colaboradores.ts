@@ -48,6 +48,8 @@ export type PessoaListaPesquisa = {
   cpf: string;
   dataNascimento: string | null;
   cargo: string;
+  /** Datas diferentes entre campanhas. A lista não escolhe uma delas. */
+  nascimentoConflito?: boolean;
 };
 
 export type LinhaConferenciaPesquisa = PessoaListaPesquisa & {

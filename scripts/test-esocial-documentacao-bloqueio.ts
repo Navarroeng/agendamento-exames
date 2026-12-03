@@ -74,6 +74,7 @@ const payload = buildDocumentacaoPayloadFromForm({
   cliente_nome: "Empresa",
   colaborador: "João",
   colaborador_cpf: "529.982.247-25",
+  data_nascimento: "",
   aso: "Admissional",
   clinica_nome: "Clínica",
   responsavel: "Bruna",
