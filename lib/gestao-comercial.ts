@@ -176,6 +176,15 @@ export interface GestaoComercialGrupoResumo {
   percentualValor: number;
 }
 
+export interface GestaoComercialDetalhesIndicadores {
+  valorFechado: GestaoComercialFechamentoRow[];
+  ticket: GestaoComercialFechamentoRow[];
+  novos: GestaoComercialFechamentoRow[];
+  renovacoes: GestaoComercialFechamentoRow[];
+  aprovados: GestaoComercialFechamentoRow[];
+  encerrados: GestaoComercialFechamentoRow[];
+}
+
 export interface GestaoComercialPagamentoResumo {
   avistaQtd: number;
   parceladoQtd: number;
@@ -198,6 +207,8 @@ export interface GestaoComercialDashboard {
   contratosAtivos: number;
   /** Soma das mensalidades dos contratos do card. Null sem detalhe do período. */
   mensalidadesContratosFechados: number | null;
+  /** Mesmos registros que geram cada indicador, já filtrados. */
+  detalhesIndicadores: GestaoComercialDetalhesIndicadores;
   comparacao: GestaoComercialComparacao;
   serieMensalAno: GestaoComercialSerieMes[];
   serieComparacaoAnual: GestaoComercialSerieAnualMes[];
@@ -543,6 +554,12 @@ export function calcComparacaoMes(
     label: `${sinal}${percentual.toFixed(0)}% em relação ao mês anterior`,
     ...base,
   };
+}
+
+function ordenarFechamentos(
+  rows: GestaoComercialFechamentoRow[]
+): GestaoComercialFechamentoRow[] {
+  return [...rows].sort((a, b) => b.aprovadoEm.localeCompare(a.aprovadoEm));
 }
 
 function sumValor(rows: GestaoComercialFechamentoRow[]): number {
@@ -1073,6 +1090,7 @@ export function buildGestaoComercialDashboard(
   let origemValorPeriodo: GestaoComercialOrigemDado | null;
   let indicadoresDetalhadosDisponiveis: boolean;
   let rows: GestaoComercialFechamentoRow[];
+  let rowsValorFechado: GestaoComercialFechamentoRow[];
 
   if (filters.usarPeriodoPersonalizado && filters.periodoInicio && filters.periodoFim) {
     const inicio = new Date(`${filters.periodoInicio}T12:00:00`);
@@ -1080,6 +1098,8 @@ export function buildGestaoComercialDashboard(
     let total = 0;
     let temSistema = false;
     let temHistorico = false;
+    const vistos = new Set<string>();
+    const acumuladas: GestaoComercialFechamentoRow[] = [];
     const cursor = new Date(inicio.getFullYear(), inicio.getMonth(), 1);
     const end = new Date(fim.getFullYear(), fim.getMonth(), 1);
     while (cursor <= end) {
@@ -1091,11 +1111,20 @@ export function buildGestaoComercialDashboard(
         historicoMap
       );
       if (resolved.valorFechado != null) total += resolved.valorFechado;
-      if (resolved.origem === "sistema") temSistema = true;
+      if (resolved.origem === "sistema") {
+        temSistema = true;
+        for (const row of resolved.rows) {
+          const chave = row.aprovacaoId.trim() || `orcamento:${row.orcamentoId}`;
+          if (vistos.has(chave)) continue;
+          vistos.add(chave);
+          acumuladas.push(row);
+        }
+      }
       if (resolved.origem === "historico_manual") temHistorico = true;
       cursor.setMonth(cursor.getMonth() + 1);
     }
     valorFechado = total;
+    rowsValorFechado = acumuladas;
     rows = filterFechamentos(allRows, filters, rangeCards);
     indicadoresDetalhadosDisponiveis = temSistema && rows.length > 0;
     origemValorPeriodo = temSistema
@@ -1106,6 +1135,7 @@ export function buildGestaoComercialDashboard(
   } else {
     valorFechado = mesAtual.valorFechado ?? 0;
     rows = mesAtual.rows;
+    rowsValorFechado = mesAtual.origem === "sistema" ? mesAtual.rows : [];
     origemValorPeriodo = mesAtual.origem;
     indicadoresDetalhadosDisponiveis = mesAtual.origem === "sistema";
   }
@@ -1121,14 +1151,15 @@ export function buildGestaoComercialDashboard(
   const noPeriodo = filterFechamentos(allRows, filters, rangeCards, {
     ignoreStatusFilter: true,
   });
-  const encerrados = indicadoresDetalhadosDisponiveis
+  const encerradosRows = indicadoresDetalhadosDisponiveis
     ? noPeriodo.filter((r) =>
         isContratoEncerradoOuCancelado({
           statusContrato: r.statusContrato,
           orcamentoStatus: r.orcamentoStatus,
         })
-      ).length
-    : 0;
+      )
+    : [];
+  const encerrados = encerradosRows.length;
   const ativos = indicadoresDetalhadosDisponiveis
     ? noPeriodo.filter((r) =>
         isContratoContabilizavel({
@@ -1306,9 +1337,15 @@ export function buildGestaoComercialDashboard(
       mesRef,
       anoRef: ano,
     },
-    rows: indicadoresDetalhadosDisponiveis
-      ? [...rows].sort((a, b) => b.aprovadoEm.localeCompare(a.aprovadoEm))
-      : [],
+    rows: indicadoresDetalhadosDisponiveis ? ordenarFechamentos(rows) : [],
+    detalhesIndicadores: {
+      valorFechado: ordenarFechamentos(rowsValorFechado),
+      ticket: indicadoresDetalhadosDisponiveis ? ordenarFechamentos(rows) : [],
+      novos: ordenarFechamentos(novosRows),
+      renovacoes: ordenarFechamentos(renovacoesRows),
+      aprovados: indicadoresDetalhadosDisponiveis ? ordenarFechamentos(rows) : [],
+      encerrados: ordenarFechamentos(encerradosRows),
+    },
     valorFechado,
     indicadoresDetalhadosDisponiveis,
     origemValorPeriodo,

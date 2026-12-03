@@ -293,6 +293,7 @@ type AprovacaoMensalidadeQueryRow = {
   contratacao_valor_anterior?: number | string | null;
   revertida_em?: string | null;
   orcamentos: {
+    id: string;
     numero: string;
     cliente_nome: string;
     modalidade: string | null;
@@ -339,6 +340,7 @@ export async function listarFontesMensalidadesPrevistas(
         contratacao_valor_anterior,
         revertida_em,
         orcamentos!inner (
+          id,
           numero,
           cliente_nome,
           modalidade,
@@ -483,6 +485,7 @@ export async function listarFontesMensalidadesPrevistas(
     }
     fontes.push({
       aprovacaoId: raw.id,
+      orcamentoId: orc.id,
       clienteNome: orc.cliente_nome,
       numeroOrcamento: orc.numero,
       modalidade: orc.modalidade,
