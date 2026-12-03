@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/layout/AppShell";
@@ -45,8 +46,11 @@ type AbaClientes = "cadastro" | "vencimentos";
 
 export function ClientesPage() {
   const auditContext = useAuditoriaUsuario();
+  const searchParams = useSearchParams();
   const [showForm, setShowForm] = useState(false);
-  const [aba, setAba] = useState<AbaClientes>("cadastro");
+  const [aba, setAba] = useState<AbaClientes>(
+    searchParams.get("aba") === "vencimentos" ? "vencimentos" : "cadastro"
+  );
   const periodoInicial = periodoInicialVencimentos();
   const [vencimentoAno, setVencimentoAno] = useState(periodoInicial.ano);
   const [vencimentoMes, setVencimentoMes] = useState(periodoInicial.mes);
@@ -86,10 +90,17 @@ export function ClientesPage() {
   const { viewCliente, viewLoading, handleAbrir, closeView, updateViewCliente } =
     useClientesPage();
 
-  const abrirCliente = (id: string, focoContratoSst = false) => {
+  const abrirCliente = useCallback((id: string, focoContratoSst = false) => {
     setScrollToContratoSst(focoContratoSst);
     void handleAbrir(id);
-  };
+  }, [handleAbrir]);
+  const clienteDaRotaAberto = useRef(false);
+  useEffect(() => {
+    const id = searchParams.get("cliente")?.trim();
+    if (!id || clienteDaRotaAberto.current) return;
+    clienteDaRotaAberto.current = true;
+    abrirCliente(id);
+  }, [abrirCliente, searchParams]);
 
   const fecharCliente = () => {
     closeView();

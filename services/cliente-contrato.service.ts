@@ -9,6 +9,7 @@ import {
 import { centavosSalvosParaReais } from "@/lib/contrato-navarro";
 import { lerPorIdentificadores, lerTodosOsLotes } from "@/lib/consulta-lotes";
 import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ParcelaMensalidadeRegistrada } from "@/lib/mensalidade-parcelas";
 import type {
   ClienteContratoInsert,
@@ -81,7 +82,8 @@ function isoData(value: string | null | undefined): string | null {
  * Não cria outra linha de contrato e não altera o registro antigo.
  */
 export async function complementarContratosComCobranca(
-  contratos: ClienteContratoRecord[]
+  contratos: ClienteContratoRecord[],
+  supabase: SupabaseClient = createClient()
 ): Promise<ClienteContratoConsulta[]> {
   const orcamentoIds = Array.from(
     new Set(
@@ -92,7 +94,6 @@ export async function complementarContratosComCobranca(
   );
   if (orcamentoIds.length === 0) return contratos;
 
-  const supabase = createClient();
   const selectAprovacaoBase =
     "id, orcamento_id, quantidade_colaboradores, contrato_assinado, contrato_assinado_em, revertida_em, created_at, mensalidade_pagamento, mensalidade_dia_vencimento, mensalidade_valor_mensal, mensalidade_exame_avulso_centavos, procuracao_status";
   const selectComRenovacao = `${selectAprovacaoBase}, mensalidade_renovacao_automatica`;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useAuditoriaUsuario, useAuth } from "@/contexts/AuthContext";
 import { useOrcamentoForm } from "@/hooks/useOrcamentoForm";
@@ -162,9 +163,11 @@ export function useOrcamentosPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewLoading, setViewLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-  const [filters, setFilters] = useState<OrcamentoFilters>(
-    EMPTY_ORCAMENTO_FILTERS
-  );
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<OrcamentoFilters>(() => ({
+    ...EMPTY_ORCAMENTO_FILTERS,
+    busca: searchParams.get("numero")?.trim() ?? "",
+  }));
   const [mesSelecionado, setMesSelecionado] = useState<OrcamentoYearMonth>(
     () => resolveInitialOrcamentoMes()
   );

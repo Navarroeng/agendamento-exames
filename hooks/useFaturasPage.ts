@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useHistoricoUsuario, useAuditoriaUsuario } from "@/contexts/AuthContext";
 import { isValidMonthYearBR, parseMonthYearBRToIsoRange } from "@/lib/agendamento-datetime";
@@ -320,10 +321,14 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
   const [loading, setLoading] = useState(true);
   const [historicoLoading, setHistoricoLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [filters, setFilters] = useState<FaturaFilters>(() => ({
-    ...EMPTY_FATURA_FILTERS,
-    mesReferencia: getCurrentMonthYearBR(),
-  }));
+  const searchParams = useSearchParams();
+  const [filters, setFilters] = useState<FaturaFilters>(() => {
+    const mes = searchParams.get("mes")?.trim() ?? "";
+    return {
+      ...EMPTY_FATURA_FILTERS,
+      mesReferencia: isValidMonthYearBR(mes) ? mes : getCurrentMonthYearBR(),
+    };
+  });
   const [historicoFilters, setHistoricoFilters] =
     useState<FaturaHistoricoFilters>(() =>
       emptyHistoricoFiltersForTipo(pageTipo)

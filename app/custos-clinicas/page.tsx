@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import { FaturasPage } from "@/components/faturas/FaturasPage";
 
 export default function CustosClinicas() {
-  return <FaturasPage tipo="clinica" />;
+  return (
+    <Suspense fallback={null}>
+      <FaturasPage tipo="clinica" />
+    </Suspense>
+  );
 }
