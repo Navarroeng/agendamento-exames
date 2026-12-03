@@ -15,6 +15,7 @@ import {
   resumirFechadoMes,
   previstoPagarClinicas,
   previstoReceberExames,
+  resumirMensalidadesCobrancas,
   resumirJanelasVencimento,
   type DashboardGerencialPayload,
   type RelacionadoRenovacao,
@@ -38,6 +39,7 @@ import type { ItemResumoCustoClinica } from "@/lib/fatura-mes-resumo";
 import { createClient } from "@/lib/supabase/server";
 import type { ClienteContratoConsulta } from "@/lib/cliente-contrato-atual";
 import type { AgendamentoWithExames, FaturaRecord } from "@/lib/types";
+import { listarCobrancasMensalidades } from "@/services/cobrancas.service";
 import { complementarContratosComCobranca } from "@/services/cliente-contrato.service";
 import {
   GestaoComercialForbiddenError,
@@ -157,7 +159,7 @@ export async function carregarDashboardGerencial(
   const hoje = todayIsoSaoPaulo();
   const fimJanela = addCalendarDaysIso(hoje, 90);
 
-  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos] =
+  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos, parcelasMensalidade] =
     await Promise.all([
       listarFechamentosGestaoComercial(supabase),
       listarHistoricoMensalGestaoComercial(supabase),
@@ -215,6 +217,7 @@ export async function carregarDashboardGerencial(
         }[];
       }),
       listarPeriodos(supabase),
+      listarCobrancasMensalidades(supabase),
     ]);
 
   const faturasUnicas = dedupe(faturas);
@@ -320,6 +323,12 @@ export async function carregarDashboardGerencial(
         nome: cliente.nome ?? "",
         cnpj: cliente.cnpj ?? "",
       })),
+    }),
+    receberMensalidades: resumirMensalidadesCobrancas({
+      parcelas: parcelasMensalidade,
+      ano,
+      mes,
+      hojeIso: hoje,
     }),
     renovados: {
       ...comercial.renovados,

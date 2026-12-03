@@ -92,7 +92,7 @@ export function DashboardGerencialPage() {
 
         {!loading && !error && data ? (
           <>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
               <CardLink href={data.hrefs.fechado} label="Fechado no mês">
                 <FechadoCard fechado={data.fechado} />
               </CardLink>
@@ -121,6 +121,17 @@ export function DashboardGerencialPage() {
                   valor={data.receber.valor}
                   detalhe={data.receber.detalhe}
                 />
+              </CardLink>
+              <CardLink
+                href={data.hrefs.receberMensalidades}
+                label="A receber de mensalidades"
+              >
+                <p className="mt-1 text-2xl font-extrabold leading-tight tracking-tight text-navy [overflow-wrap:anywhere]">
+                  {formatCurrency(data.receberMensalidades.valor)}
+                </p>
+                <p className="mt-1 text-[11px] font-semibold leading-snug text-[#5b6577]">
+                  Em aberto: {formatCurrency(data.receberMensalidades.emAberto)}
+                </p>
               </CardLink>
             </div>
 

@@ -13,6 +13,7 @@ import {
 import { efeitoValorMensalidadeDaAprovacao } from "@/lib/alterar-contratacao";
 import { mapaValorRenovacaoPlataformas } from "@/services/mensalidade-renovacao-plataformas.service";
 import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const PAGE = 1000;
 
@@ -162,8 +163,9 @@ function mapLista(row: ParcelaListaRow): CobrancaParcela | null {
  * quando a parcela da vigência ainda não foi salva.
  * Não insere nem altera vencimento, valor ou pagamento.
  */
-export async function listarCobrancasMensalidades(): Promise<CobrancaParcela[]> {
-  const supabase = createClient();
+export async function listarCobrancasMensalidades(
+  supabase: SupabaseClient = createClient()
+): Promise<CobrancaParcela[]> {
   let filtrarVigencia = true;
   {
     let probe = supabase
@@ -272,7 +274,7 @@ function numeroOuNulo(value: number | string | null | undefined): number | null 
  * Só leitura: não grava parcela.
  */
 async function listarFontesGradeCobranca(
-  supabase: ReturnType<typeof createClient>,
+  supabase: SupabaseClient,
   registradasPorAprovacao: Map<string, ParcelaMensalidadeRegistrada[]>
 ): Promise<FonteGradeCobranca[]> {
   const selectComRegra = `
@@ -399,7 +401,8 @@ async function listarFontesGradeCobranca(
         vigenciaInicio: parcela.vigenciaInicio,
         valor: parcela.valor,
       })),
-    }))
+    })),
+    supabase
   );
   for (const fonte of fontes) {
     const inicio = (fonte.vigenciaInicio ?? "").slice(0, 10);

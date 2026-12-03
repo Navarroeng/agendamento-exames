@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   LIMITE_PLATAFORMAS_CONTRATO,
   orcamentoUsaContratoGestaoSstPlataformas,
@@ -79,11 +80,11 @@ async function contarColaboradoresAtivos(
 }
 
 async function lerDadosPlataformas(
-  aprovacaoIds: string[]
+  aprovacaoIds: string[],
+  supabase: SupabaseClient = createClient()
 ): Promise<Map<string, Congelamento>> {
   const mapa = new Map<string, Congelamento>();
   if (aprovacaoIds.length === 0) return mapa;
-  const supabase = createClient();
   const select = `
     id,
     mensalidade_renovacao_valor_centavos,
@@ -159,13 +160,15 @@ async function lerDadosPlataformas(
   return mapa;
 }
 
-async function gravarValorRenovacao(params: {
-  aprovacaoId: string;
-  vigenciaInicio: string;
-  valor: number;
-  limite: number;
-}): Promise<void> {
-  const supabase = createClient();
+async function gravarValorRenovacao(
+  params: {
+    aprovacaoId: string;
+    vigenciaInicio: string;
+    valor: number;
+    limite: number;
+  },
+  supabase: SupabaseClient = createClient()
+): Promise<void> {
   const { error } = await supabase
     .from("orcamento_aprovacoes")
     .update({
@@ -184,7 +187,8 @@ async function gravarValorRenovacao(params: {
  * O valor calculado é gravado para a vigência nova. Parcelas já lançadas prevalecem.
  */
 export async function mapaValorRenovacaoPlataformas(
-  entradas: EntradaRenovacaoPlataformas[]
+  entradas: EntradaRenovacaoPlataformas[],
+  supabase: SupabaseClient = createClient()
 ): Promise<MapaRenovacaoPlataformas> {
   const resultado: MapaRenovacaoPlataformas = new Map();
   const candidatos = entradas.filter(
@@ -192,7 +196,8 @@ export async function mapaValorRenovacaoPlataformas(
   );
   if (candidatos.length === 0) return resultado;
   const dados = await lerDadosPlataformas(
-    candidatos.map((entrada) => entrada.aprovacaoId)
+    candidatos.map((entrada) => entrada.aprovacaoId),
+    supabase
   );
   const contagens = new Map<string, Promise<number | null>>();
 
@@ -245,12 +250,15 @@ export async function mapaValorRenovacaoPlataformas(
       });
       porVigencia[inicio] = valor;
       if (valor != null && !jaGravado && parcelas.length === 0 && colaboradores != null) {
-        await gravarValorRenovacao({
-          aprovacaoId: entrada.aprovacaoId,
-          vigenciaInicio: inicio,
-          valor,
-          limite,
-        });
+        await gravarValorRenovacao(
+          {
+            aprovacaoId: entrada.aprovacaoId,
+            vigenciaInicio: inicio,
+            valor,
+            limite,
+          },
+          supabase
+        );
       }
     }
     if (Object.keys(porVigencia).length > 0) {
