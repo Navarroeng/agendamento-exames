@@ -77,12 +77,28 @@ export class DashboardGerencialAuthError extends Error {
 }
 
 export class DashboardGerencialValorError extends Error {
-  status = 400 as const;
+  status: 400 | 503;
 
-  constructor(message: string) {
+  constructor(message: string, status: 400 | 503 = 400) {
     super(message);
     this.name = "DashboardGerencialValorError";
+    this.status = status;
   }
+}
+
+function contratosAntigosIndisponivel(error: {
+  code?: string;
+  message?: string;
+} | null): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? "");
+  const message = String(error.message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    message.includes("dashboard_contratos_antigos") ||
+    message.includes("schema cache")
+  );
 }
 
 async function exigirAdmin(
@@ -397,7 +413,7 @@ export async function salvarContratosAntigosMes(
       .delete()
       .eq("ano", ano)
       .eq("mes", mes);
-    if (error) throw error;
+    if (error) throw erroContratosAntigos(error);
     return { valor: null };
   }
 
@@ -414,8 +430,16 @@ export async function salvarContratosAntigosMes(
     },
     { onConflict: "ano,mes" }
   );
-  if (error) throw error;
+  if (error) throw erroContratosAntigos(error);
   return { valor: validado.centavos / 100 };
+}
+
+function erroContratosAntigos(error: { code?: string; message?: string }) {
+  if (!contratosAntigosIndisponivel(error)) return error;
+  return new DashboardGerencialValorError(
+    "O lançamento de contratos antigos ainda não está disponível. Aplique a atualização do banco.",
+    503
+  );
 }
 
 async function lerContratosAntigosCentavos(
@@ -429,7 +453,13 @@ async function lerContratosAntigosCentavos(
     .eq("ano", ano)
     .eq("mes", mes)
     .maybeSingle();
-  if (error) throw error;
+  if (error) {
+    if (contratosAntigosIndisponivel(error)) {
+      console.error("[dashboard contratos antigos] tabela ausente", error);
+      return 0;
+    }
+    throw error;
+  }
   const centavos = Number(data?.valor_centavos ?? 0);
   return Number.isFinite(centavos) && centavos > 0 ? Math.round(centavos) : 0;
 }
