@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Modal } from "@/components/ui/Modal";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
@@ -71,63 +71,84 @@ export function RiscosConferirColaboradoresModal({
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const alvo = clienteDoProcesso(processo);
+  const orcamentoId = alvo.orcamentoId ?? "";
+  const campanhaId = alvo.campanhaId ?? "";
+  const onAlteradaRef = useRef(onAlterada);
+  onAlteradaRef.current = onAlterada;
+  const pedidoRef = useRef(0);
 
-  const aplicar = useCallback((json: Conferencia & { error?: string }) => {
-    setDados(json);
-    setErro(json.mensagem);
-  }, []);
-
-  const pedir = useCallback(
-    async (acao: "conferencia" | "atualizar" | "confirmar" | "selecionar", extra?: {
-      colaboradorId?: string;
-      selecionado?: boolean;
-    }) => {
+  const consultar = useCallback(
+    async (
+      acao: "conferencia" | "atualizar" | "confirmar" | "selecionar",
+      extra?: {
+        colaboradorId?: string;
+        selecionado?: boolean;
+      }
+    ) => {
+      const pedido = ++pedidoRef.current;
       setCarregando(true);
       try {
         const res =
           acao === "conferencia"
             ? await fetch(
                 `/api/riscos/lista-colaboradores?orcamentoId=${encodeURIComponent(
-                  alvo.orcamentoId ?? ""
-                )}&campanhaId=${encodeURIComponent(alvo.campanhaId ?? "")}`,
+                  orcamentoId
+                )}&campanhaId=${encodeURIComponent(campanhaId)}`,
                 { cache: "no-store" }
               )
             : await fetch("/api/riscos/lista-colaboradores", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ acao, ...alvo, ...extra }),
+                body: JSON.stringify({
+                  acao,
+                  orcamentoId: orcamentoId || null,
+                  campanhaId: campanhaId || null,
+                  ...extra,
+                }),
               });
         const json = (await res.json().catch(() => ({}))) as Conferencia & {
           error?: string;
         };
+        if (pedido !== pedidoRef.current) return;
         if (!res.ok) {
           setErro(json.error ?? "Não foi possível atualizar a lista.");
-          if (json.linhas) aplicar(json);
+          if (json.linhas) {
+            setDados(json);
+            setErro(json.error ?? json.mensagem ?? "Não foi possível atualizar a lista.");
+          }
           return;
         }
-        aplicar(json);
+        setDados(json);
+        setErro(json.mensagem);
+        if (acao === "conferencia") {
+          if (json.reconfirmacaoNecessaria) await onAlteradaRef.current?.();
+          return;
+        }
         if (acao === "confirmar") {
           toast.success("Lista de colaboradores confirmada.");
-          await onAlterada?.();
+          await onAlteradaRef.current?.();
         } else if (json.reconfirmacaoNecessaria) {
           toast.message("A lista mudou. Confirme novamente.");
-          await onAlterada?.();
+          await onAlteradaRef.current?.();
         } else if (acao === "selecionar") {
-          await onAlterada?.();
+          await onAlteradaRef.current?.();
         }
       } catch {
+        if (pedido !== pedidoRef.current) return;
         setErro("Não foi possível atualizar a lista.");
       } finally {
-        setCarregando(false);
+        if (pedido === pedidoRef.current) setCarregando(false);
       }
     },
-    [alvo, aplicar, onAlterada]
+    [orcamentoId, campanhaId]
   );
 
   useEffect(() => {
     if (!open) return;
-    void pedir("conferencia");
-  }, [open, pedir]);
+    void consultar("conferencia");
+    // A consulta fica estável enquanto o modal está aberto. orcamentoId e
+    // campanhaId são os únicos dados do processo que mudam o alvo.
+  }, [open, orcamentoId, campanhaId, consultar]);
 
   const selecionados = dados?.linhas.filter((linha) => linha.selecionado).length ?? 0;
 
@@ -151,13 +172,23 @@ export function RiscosConferirColaboradoresModal({
           >
             Fechar
           </button>
+          {erro && !dados ? (
+            <button
+              type="button"
+              className="rounded-xl border border-[#cbd5e1] bg-white px-4 py-2 text-sm font-bold text-navy disabled:opacity-60"
+              disabled={carregando}
+              onClick={() => void consultar("atualizar")}
+            >
+              Atualizar lista
+            </button>
+          ) : null}
           {dados && !dados.congelada ? (
             <>
               <button
                 type="button"
                 className="rounded-xl border border-[#cbd5e1] bg-white px-4 py-2 text-sm font-bold text-navy disabled:opacity-60"
                 disabled={carregando}
-                onClick={() => void pedir("atualizar")}
+                onClick={() => void consultar("atualizar")}
               >
                 Atualizar lista
               </button>
@@ -165,7 +196,7 @@ export function RiscosConferirColaboradoresModal({
                 type="button"
                 className="rounded-xl bg-[#082b63] px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
                 disabled={carregando || dados.totalAtivos === 0}
-                onClick={() => void pedir("confirmar")}
+                onClick={() => void consultar("confirmar")}
               >
                 Confirmar lista
               </button>
@@ -214,7 +245,7 @@ export function RiscosConferirColaboradoresModal({
                       checked={linha.selecionado}
                       disabled={carregando || dados.congelada}
                       onChange={(event) =>
-                        void pedir("selecionar", {
+                        void consultar("selecionar", {
                           colaboradorId: linha.colaboradorId,
                           selecionado: event.target.checked,
                         })

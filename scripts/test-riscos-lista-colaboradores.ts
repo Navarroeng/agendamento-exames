@@ -446,6 +446,10 @@ console.log("10. a tela usa o novo fluxo e mantém o anexo histórico");
   assert.match(modal, /Atualizar lista/);
   assert.match(modal, /Confirmar lista/);
   assert.match(modal, /Editar em Clientes/);
+  assert.match(modal, /\[open, orcamentoId, campanhaId, consultar\]/);
+  assert.doesNotMatch(modal, /\[open, pedir\]/);
+  assert.match(modal, /erro && !dados/);
+  assert.doesNotMatch(modal, /\[alvo, aplicar, onAlterada\]/);
   assert.match(form, /Data de nascimento/);
   assert.match(form, /Pode ficar em branco/);
 }
