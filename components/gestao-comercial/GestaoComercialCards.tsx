@@ -105,11 +105,9 @@ function CardMensalidades({
 
 export function GestaoComercialCards({
   dashboard,
-  statusFiltro,
   mensalidades,
 }: {
   dashboard: GestaoComercialDashboard;
-  statusFiltro: "ativos" | "encerrados" | "todos";
   mensalidades: ResumoMensalidadesPrevistas;
 }) {
   const [mensalidadesAbertas, setMensalidadesAbertas] = useState(false);
@@ -124,7 +122,6 @@ export function GestaoComercialCards({
           : "neutral";
 
   const mesLabel = MESES_PT[dashboard.filtrosEfetivos.mesRef - 1] ?? "";
-  const filtersStatus = statusFiltro;
   const origemLabel = labelOrigemGestaoComercial(dashboard.origemValorPeriodo);
   const semDados = "Sem dados";
 
@@ -170,22 +167,12 @@ export function GestaoComercialCards({
         </div>
         <div className="min-w-0 min-[1400px]:col-span-5">
           <Card
-            label="Contratos fechados"
+            label="Contratos Aprovados"
             value={
               indicadoresDetalhadosDisponiveis
                 ? String(dashboard.contratosFechados)
                 : semDados
             }
-            hint={
-              !indicadoresDetalhadosDisponiveis
-                ? dashboard.mensagemDetalhesIndisponiveis ?? undefined
-                : filtersStatus === "ativos"
-                  ? `Contabilizados (ativos). Encerrados/cancelados no período: ${dashboard.contratosEncerrados}`
-                  : filtersStatus === "encerrados"
-                    ? "Somente encerrados/cancelados (fora dos totais ativos)."
-                    : `Ativos: ${dashboard.contratosAtivos} · Encerrados/cancelados: ${dashboard.contratosEncerrados}`
-            }
-            tone={!indicadoresDetalhadosDisponiveis ? "muted" : undefined}
           />
         </div>
         <div className="min-w-0 min-[1400px]:col-span-4">
@@ -232,12 +219,6 @@ export function GestaoComercialCards({
                 ? String(dashboard.contratosEncerrados)
                 : semDados
             }
-            hint={
-              indicadoresDetalhadosDisponiveis
-                ? "Indicador separado — não compõe valor fechado, ticket nem rankings no filtro Ativos."
-                : dashboard.mensagemDetalhesIndisponiveis ?? undefined
-            }
-            tone="muted"
           />
         </div>
       </div>
