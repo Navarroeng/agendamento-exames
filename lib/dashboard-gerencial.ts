@@ -27,6 +27,7 @@
  *   vencimento da parcela. Previsto permanece após a baixa; em aberto diminui.
  * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
+ *   O prazo curto e o destaque âmbar usam essa mesma data de referência.
  */
 import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { isGestaoMensalSstNome } from "@/lib/orcamento-modalidade";
@@ -98,6 +99,8 @@ export const DASHBOARD_GERENCIAL_FONTES = {
 export const JANELAS_VENCIMENTO_DIAS = [30, 60, 90] as const;
 export type JanelaVencimentoDias = (typeof JANELAS_VENCIMENTO_DIAS)[number];
 export const LISTA_CURTA_VENCIMENTOS = 5;
+/** Vencimentos até este número de dias, inclusive hoje, recebem o destaque âmbar. */
+export const DIAS_VENCIMENTO_DESTAQUE = 7;
 export const MESES_RECENTES_ATRASO_CLINICA = 18;
 
 const ORCAMENTO_STATUS_ABERTO: readonly OrcamentoStatus[] = [
@@ -520,6 +523,33 @@ function linhaGerencial(
     renovado: linha.renovacao != null,
     renovacaoNumero: linha.renovacao?.numero ?? null,
   };
+}
+
+export function diasAteVencimento(hojeIso: string, fimIso: string): number {
+  const inicio = Date.parse(`${hojeIso.slice(0, 10)}T12:00:00`);
+  const fim = Date.parse(`${fimIso.slice(0, 10)}T12:00:00`);
+  return Math.round((fim - inicio) / 86_400_000);
+}
+
+/** Prazo curto da coluna Vencimento, contado na data de referência do sistema. */
+export function prazoVencimentoCurto(hojeIso: string, fimIso: string): string {
+  const dias = diasAteVencimento(hojeIso, fimIso);
+  if (dias <= 0) return "Vence hoje";
+  if (dias === 1) return "Em 1 dia";
+  return `Em ${dias} dias`;
+}
+
+export function vencimentoEmDestaque(hojeIso: string, fimIso: string): boolean {
+  const dias = diasAteVencimento(hojeIso, fimIso);
+  return dias >= 0 && dias <= DIAS_VENCIMENTO_DESTAQUE;
+}
+
+export function textoExibindoVencimentos(
+  exibidos: number,
+  total: number
+): string | null {
+  if (exibidos >= total) return null;
+  return `Exibindo ${exibidos} de ${total} contratos`;
 }
 
 /**

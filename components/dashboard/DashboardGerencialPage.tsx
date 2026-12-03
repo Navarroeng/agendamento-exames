@@ -16,6 +16,9 @@ import {
 import { formatCurrency } from "@/lib/money";
 import {
   JANELAS_VENCIMENTO_DIAS,
+  prazoVencimentoCurto,
+  textoExibindoVencimentos,
+  vencimentoEmDestaque,
   type JanelaVencimentoDias,
   type ResumoFechadoMes,
 } from "@/lib/dashboard-gerencial";
@@ -350,68 +353,104 @@ function VencimentosPainel({
   }[];
 }) {
   const atual = janelas.find((item) => item.dias === janela) ?? janelas[0];
+  const total = atual?.total ?? 0;
+  const linhas = atual?.linhas ?? [];
+  const avisoParcial = textoExibindoVencimentos(linhas.length, total);
+  const colunas = "sm:grid-cols-[minmax(0,1fr)_7.25rem_9.75rem]";
   return (
     <section className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white p-4 shadow-[0_4px_18px_rgba(15,23,42,0.04)] lg:col-span-2">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <h3 className="text-sm font-extrabold text-navy">Contratos a vencer</h3>
-          <p className="mt-1 text-xs text-app-muted">
-            A janela começa hoje ({formatDateBR(hoje)}).
+          <p className="mt-0.5 text-[11px] font-medium text-[#64748b]">
+            A partir de {formatDateBR(hoje)}
           </p>
         </div>
-        <Link href={href} className="text-xs font-bold text-brand-blue">
-          Lista completa
+        <Link
+          href={href}
+          className="shrink-0 pt-0.5 text-xs font-bold text-brand-blue"
+        >
+          Ver lista completa
         </Link>
       </div>
-      <div
-        className="mb-3 inline-flex rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-1 text-xs font-bold"
-        role="tablist"
-        aria-label="Janela de vencimento"
-      >
-        {JANELAS_VENCIMENTO_DIAS.map((dias) => (
-          <button
-            key={dias}
-            type="button"
-            role="tab"
-            aria-selected={janela === dias}
-            className={`rounded-lg px-3 py-1.5 ${
-              janela === dias ? "bg-white text-navy shadow-sm" : "text-[#64748b]"
-            }`}
-            onClick={() => onJanela(dias)}
-          >
-            {dias} dias
-          </button>
-        ))}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div
+          className="inline-flex rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-1 text-xs font-bold"
+          role="tablist"
+          aria-label="Janela de vencimento"
+        >
+          {JANELAS_VENCIMENTO_DIAS.map((dias) => (
+            <button
+              key={dias}
+              type="button"
+              role="tab"
+              aria-selected={janela === dias}
+              className={`min-h-11 rounded-lg px-3 py-2 ${
+                janela === dias ? "bg-white text-navy shadow-sm" : "text-[#64748b]"
+              }`}
+              onClick={() => onJanela(dias)}
+            >
+              {dias} dias
+            </button>
+          ))}
+        </div>
+        <p className="text-sm font-extrabold text-navy">
+          {total === 1 ? "1 contrato" : `${total} contratos`}
+        </p>
       </div>
-      <p className="mb-2 text-sm font-extrabold text-navy">
-        {atual && atual.total === 1
-          ? "1 contrato"
-          : `${atual?.total ?? 0} contratos`}
-      </p>
-      {atual && atual.total === 0 ? (
+      {total === 0 ? (
         <p className="py-6 text-center text-sm text-app-muted">
           Nenhum contrato com término previsto nesta janela.
         </p>
       ) : (
-        <ul className="divide-y divide-[#f1f5f9]">
-          {(atual?.linhas ?? []).map((linha) => (
-            <li
-              key={linha.contratoId}
-              className="flex min-w-0 flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-            >
-              <span className="min-w-0 font-semibold text-navy [overflow-wrap:anywhere]">
-                {formatClienteNomeDisplay(linha.clienteNome)}
-              </span>
-              <span className="shrink-0 text-xs font-semibold text-[#5b6577]">
-                {formatDateBR(linha.fimPrevisto)}
-              </span>
-              <span className="shrink-0 text-[11px] font-semibold text-[#64748b]">
-                {linha.situacao}
-                {linha.renovado ? " · Renovado" : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div
+            className={`mt-3 hidden border-b border-[#f1f5f9] pb-1 text-[10px] font-semibold uppercase tracking-wide text-[#94a3b8] sm:grid sm:gap-x-3 ${colunas}`}
+          >
+            <span>Cliente</span>
+            <span>Vencimento</span>
+            <span>Situação</span>
+          </div>
+          <ul>
+            {linhas.map((linha) => {
+              const nome = formatClienteNomeDisplay(linha.clienteNome);
+              const prazo = prazoVencimentoCurto(hoje, linha.fimPrevisto);
+              const destaque = vencimentoEmDestaque(hoje, linha.fimPrevisto);
+              const tom = destaque ? "text-[#b45309]" : "text-[#5b6577]";
+              const situacao = linha.renovado
+                ? `${linha.situacao} · Renovação registrada`
+                : linha.situacao;
+              return (
+                <li
+                  key={linha.contratoId}
+                  className={`min-w-0 border-b border-[#f1f5f9] py-3 last:border-b-0 sm:grid sm:items-start sm:gap-x-3 sm:py-2 ${colunas}`}
+                >
+                  <p
+                    className="line-clamp-2 break-words text-sm font-semibold leading-snug text-navy"
+                    title={nome}
+                  >
+                    {nome}
+                  </p>
+                  <div
+                    className={`mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-snug sm:mt-0 sm:block ${tom}`}
+                  >
+                    <p className="font-semibold">{formatDateBR(linha.fimPrevisto)}</p>
+                    <p className="text-[11px] font-medium">{prazo}</p>
+                    <p className="text-[11px] font-semibold text-[#64748b] sm:hidden">
+                      {situacao}
+                    </p>
+                  </div>
+                  <p className="hidden text-[11px] font-semibold leading-snug text-[#64748b] sm:block">
+                    {situacao}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+          {avisoParcial ? (
+            <p className="mt-2 text-[11px] font-medium text-[#64748b]">{avisoParcial}</p>
+          ) : null}
+        </>
       )}
     </section>
   );
