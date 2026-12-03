@@ -6,10 +6,14 @@
  *   (`buildGestaoComercialDashboard`, data `aprovado_em`, filtro ativos).
  *   O card de valor segue o card da origem (`null` do mês vira 0).
  *   A série mantém `null` como indisponível e 0 como zero confirmado.
+ *   A linha de mensalidades usa `mensalidadesContratosFechados`
+ *   (valor mensal gravado de cada contrato do card, uma vez).
+ *   Histórico sem detalhe fica indisponível. Período sem mensalidade vale 0.
  * - Orçamentos em aberto: status em elaboração, enviado e em negociação,
  *   no mês de `created_at` da proposta (fuso America/Sao_Paulo).
  *   A revisão altera status, valor, `data_proposta` ou `updated_at` e não muda
- *   o mês de origem. Cada id entra uma vez, com status e valor vigentes.
+ *   o mês de origem. Cada id entra uma vez, com status, valor e mensalidade
+ *   vigentes. A mensalidade é o item Gestão SST mensal; serviço avulso fica só no total.
  *   Aprovado, reprovado (recusado), cancelado e contrato encerrado ficam de fora.
  *   Mês sem proposta elegível vale 0. O card abre `/orcamentos`.
  * - A pagar a clínicas: `buildResumoClinicasMes` com `porVencimento`, campo
@@ -25,6 +29,7 @@
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
  */
 import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { isGestaoMensalSstNome } from "@/lib/orcamento-modalidade";
 import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
 import {
   buildResumoClinicasMes,
@@ -102,12 +107,15 @@ export interface ResumoFechadoMes {
   novos: number | null;
   renovacoes: number | null;
   porOrigem: { label: string; quantidade: number; valor: number }[];
+  /** Null só no histórico sem detalhe. Zero é mês sem mensalidade elegível. */
+  mensalidades: number | null;
 }
 
 export interface ResumoCarteiraOrcamentos {
   valor: number;
   quantidade: number;
   rotulo: "Propostas criadas no mês";
+  mensalidades: number;
 }
 
 export interface ResumoSaldoFinanceiro {
@@ -144,6 +152,11 @@ export interface JanelaVencimentosGerencial {
   linhas: LinhaVencimentoGerencial[];
 }
 
+export type ItemMensalidadeProposta = {
+  servico_nome?: string | null;
+  valor_total?: number | string | null;
+};
+
 export type OrcamentoCarteiraFonte = {
   id: string;
   status: string;
@@ -152,6 +165,8 @@ export type OrcamentoCarteiraFonte = {
   created_at?: string | null;
   data_proposta?: string | null;
   updated_at?: string | null;
+  /** Itens da versão vigente. A revisão substitui estes valores no mesmo id. */
+  itens?: readonly ItemMensalidadeProposta[] | null;
 };
 
 export type FaturaReceberFonte = Pick<
@@ -205,6 +220,10 @@ export function resumirFechadoMes(
             valor: grupo.valorFechado,
           }))
         : [],
+      mensalidades:
+        dashboard.origemValorPeriodo === "historico_manual"
+          ? null
+          : (dashboard.mensalidadesContratosFechados ?? 0),
     },
     renovados: {
       quantidade: detalhes ? dashboard.renovacoes : null,
@@ -224,6 +243,20 @@ export function orcamentoStatusEmAberto(
   status: string | null | undefined
 ): boolean {
   return ORCAMENTO_STATUS_ABERTO.includes(status as OrcamentoStatus);
+}
+
+/** Valor mensal do item Gestão SST na versão vigente. Avulso não entra. */
+export function valorMensalPropostaVigente(
+  orcamento: Pick<OrcamentoCarteiraFonte, "itens">
+): number {
+  let centavos = 0;
+  for (const item of orcamento.itens ?? []) {
+    if (!isGestaoMensalSstNome(item.servico_nome)) continue;
+    const valor = Number(item.valor_total);
+    if (!Number.isFinite(valor) || valor <= 0) continue;
+    centavos += Math.round(valor * 100);
+  }
+  return centavos / 100;
 }
 
 /** Data civil da criação original, em America/Sao_Paulo. */
@@ -246,6 +279,7 @@ export function resumirCarteiraOrcamentos(
   const vistos = new Set<string>();
   let valor = 0;
   let quantidade = 0;
+  let mensalidadesCentavos = 0;
   for (const orcamento of orcamentos) {
     const id = orcamento.id.trim();
     if (!id || vistos.has(id)) continue;
@@ -256,8 +290,14 @@ export function resumirCarteiraOrcamentos(
     const total = Number(orcamento.valor_total);
     valor += Number.isFinite(total) ? total : 0;
     quantidade += 1;
+    mensalidadesCentavos += Math.round(valorMensalPropostaVigente(orcamento) * 100);
   }
-  return { valor, quantidade, rotulo: "Propostas criadas no mês" };
+  return {
+    valor,
+    quantidade,
+    rotulo: "Propostas criadas no mês",
+    mensalidades: mensalidadesCentavos / 100,
+  };
 }
 
 /**

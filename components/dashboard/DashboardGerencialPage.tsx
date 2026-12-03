@@ -9,7 +9,10 @@ import { useDashboardGerencial } from "@/hooks/useDashboardGerencial";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { formatClienteNomeDisplay } from "@/lib/cliente-display";
 import { formatDateBR } from "@/lib/format";
-import { MESES_PT } from "@/lib/gestao-comercial";
+import {
+  formatMensalidadesContratosFechados,
+  MESES_PT,
+} from "@/lib/gestao-comercial";
 import { formatCurrency } from "@/lib/money";
 import {
   JANELAS_VENCIMENTO_DIAS,
@@ -106,6 +109,7 @@ export function DashboardGerencialPage() {
                 <p className="mt-1 text-[11px] font-semibold text-app-muted">
                   {data.orcamentos.rotulo}
                 </p>
+                <LinhaMensalidades valor={data.orcamentos.mensalidades} />
               </CardLink>
               <CardLink href={data.hrefs.pagar} label="A pagar a clínicas">
                 <FinanceiroCard
@@ -202,7 +206,17 @@ function FechadoCard({ fechado }: { fechado: ResumoFechadoMes }) {
           {fechado.mensagemIndisponivel}
         </p>
       ) : null}
+      <LinhaMensalidades valor={fechado.mensalidades} />
     </>
+  );
+}
+
+function LinhaMensalidades({ valor }: { valor: number | null }) {
+  return (
+    <p className="mt-1 text-[11px] font-semibold leading-snug text-[#5b6577]">
+      Mensalidades:{" "}
+      {valor == null ? "Sem dados" : formatMensalidadesContratosFechados(valor)}
+    </p>
   );
 }
 
