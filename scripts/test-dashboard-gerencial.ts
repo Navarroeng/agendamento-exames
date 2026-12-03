@@ -13,12 +13,17 @@ import {
   renovacaoRegistradaNoCliente,
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
+  previstoPagarClinicas,
+  previstoReceberExames,
   resumirPagarClinicas,
   resumirReceberExames,
   saldoFaturaExameEmitida,
   vencimentosNaJanela,
 } from "../lib/dashboard-gerencial";
-import { buildResumoClinicasMes } from "../lib/fatura-mes-resumo";
+import {
+  buildResumoClientesMes,
+  buildResumoClinicasMes,
+} from "../lib/fatura-mes-resumo";
 import {
   formatCelulaQuantidadeEvolucaoMensal,
   formatCelulaValorEvolucaoMensal,
@@ -480,6 +485,145 @@ run("custos em aberto seguem o mês de vencimento e não somam o atraso", () => 
   assert.notEqual(painel.valor, painel.valor + painel.atrasados);
 });
 
+run("previsto dos cards reutiliza as telas e ignora pagamento", () => {
+  const clinicas = [
+    {
+      id: "mensal",
+      nomes: ["Clínica Alpha"],
+      fechamentoApuracao: "mes_completo" as const,
+      diaFechamento: null,
+      diaVencimento: 10,
+      vencimentoMes: "mesmo_mes" as const,
+      condicaoPagamento: "fechamento_mensal",
+    },
+  ];
+  const examesClinica = [
+    agendamento({ id: "dez", data: "2026-12-05", clinica: "Clínica Alpha", custo: 400 }),
+    agendamento({ id: "nov", data: "2026-11-05", clinica: "Clínica Alpha", custo: 250 }),
+  ];
+  const faturaPaga = fatura({
+    id: "paga-dez",
+    tipo: "clinica",
+    status: "emitida",
+    data_vencimento: "2026-12-10",
+    valor_total: 400,
+    pago: true,
+    referencia_nome: "Clínica Alpha",
+    periodo_inicio: "2026-12-01",
+    periodo_fim: "2026-12-31",
+  });
+  const dezembroClinica = buildResumoClinicasMes(
+    examesClinica,
+    [faturaPaga],
+    "12/2026",
+    "",
+    { porVencimento: true, anoFechamento: 2026, clinicas }
+  );
+  const novembroClinica = buildResumoClinicasMes(
+    examesClinica,
+    [faturaPaga],
+    "11/2026",
+    "",
+    { porVencimento: true, anoFechamento: 2026, clinicas }
+  );
+  const pagarDezembro = previstoPagarClinicas({
+    ano: 2026,
+    mes: 12,
+    agendamentos: examesClinica,
+    faturas: [faturaPaga],
+    clinicas,
+    periodosRegistrados: [],
+  });
+  const pagarNovembro = previstoPagarClinicas({
+    ano: 2026,
+    mes: 11,
+    agendamentos: examesClinica,
+    faturas: [faturaPaga],
+    clinicas,
+    periodosRegistrados: [],
+  });
+  assert.equal(pagarDezembro.valor, dezembroClinica?.resumo.valorPrevisto);
+  assert.equal(pagarDezembro.detalhe, "Previsto no mês");
+  assert.ok((dezembroClinica?.resumo.valorPrevisto ?? 0) > (dezembroClinica?.resumo.valorEmAberto ?? 0));
+  assert.equal(pagarNovembro.valor, novembroClinica?.resumo.valorPrevisto);
+  assert.notEqual(pagarDezembro.valor, pagarNovembro.valor);
+
+  const exameNovembro = agendamento({
+    id: "ex-nov",
+    data: "2026-11-12",
+    clinica: "Clínica Alpha",
+    custo: 0,
+  });
+  exameNovembro.cliente_nome = "Empresa Beta";
+  exameNovembro.agendamento_exames = [
+    {
+      id: "ex-nov-e1",
+      agendamento_id: "ex-nov",
+      tipo_exame: "Clínico",
+      valor_cliente: 80,
+      custo_clinica: 0,
+      incluso_credito_contrato: false,
+    },
+  ];
+  const exameDezembro = agendamento({
+    id: "ex-dez",
+    data: "2026-12-12",
+    clinica: "Clínica Alpha",
+    custo: 0,
+  });
+  exameDezembro.cliente_nome = "Empresa Beta";
+  exameDezembro.agendamento_exames = [
+    {
+      id: "ex-dez-e1",
+      agendamento_id: "ex-dez",
+      tipo_exame: "Clínico",
+      valor_cliente: 120,
+      custo_clinica: 0,
+      incluso_credito_contrato: false,
+    },
+  ];
+  const faturaExamePaga = fatura({
+    id: "exame-paga",
+    tipo: "cliente",
+    status: "emitida",
+    data_vencimento: "2026-12-20",
+    valor_total: 80,
+    pago: true,
+    referencia_nome: "Empresa Beta",
+    mes_referencia: "2026-11-01",
+  });
+  const exames = [exameNovembro, exameDezembro];
+  const faturasExame = [faturaExamePaga];
+  const origemNovembro = buildResumoClientesMes(exames, faturasExame, "11/2026", "");
+  const origemDezembro = buildResumoClientesMes(exames, faturasExame, "12/2026", "");
+  const receberDezembro = previstoReceberExames({
+    ano: 2026,
+    mes: 12,
+    agendamentos: exames,
+    faturas: faturasExame,
+  });
+  const receberJaneiro = previstoReceberExames({
+    ano: 2027,
+    mes: 1,
+    agendamentos: exames,
+    faturas: faturasExame,
+  });
+  const receberNovembro = previstoReceberExames({
+    ano: 2026,
+    mes: 11,
+    agendamentos: exames,
+    faturas: faturasExame,
+  });
+  assert.equal(receberDezembro.valor, origemNovembro?.resumo.valorPrevisto);
+  assert.equal(receberDezembro.detalhe, "Previsto de exames · Novembro/2026");
+  assert.equal(receberJaneiro.valor, origemDezembro?.resumo.valorPrevisto);
+  assert.equal(receberJaneiro.detalhe, "Previsto de exames · Dezembro/2026");
+  assert.notEqual(receberDezembro.valor, receberJaneiro.valor);
+  assert.notEqual(receberNovembro.valor, receberDezembro.valor);
+  assert.ok((origemNovembro?.resumo.valorPrevisto ?? 0) > (origemNovembro?.resumo.valorEmAberto ?? 0));
+  assert.ok((receberJaneiro.valor ?? 0) > 0);
+});
+
 run("vencimentos começam hoje e mantêm renovação já registrada", () => {
   const hoje = "2026-12-03";
   const anterior = contrato({
@@ -552,11 +696,15 @@ run("links usam os filtros que as rotas leem", () => {
   assert.equal(hrefs.fechado, "/gestao-comercial?ano=2026&mes=12");
   assert.equal(hrefs.renovados, "/gestao-comercial?ano=2026&mes=12&tipo=renovacao");
   assert.equal(hrefs.pagar, "/custos-clinicas?mes=12%2F2026");
-  assert.equal(hrefs.receber, "/faturas-clientes");
+  assert.equal(hrefs.receber, "/faturas-clientes?mes=11%2F2026");
+  assert.equal(
+    hrefsDashboardGerencial(2027, 1).receber,
+    "/faturas-clientes?mes=12%2F2026"
+  );
   assert.equal(hrefs.orcamentos, "/orcamentos");
   assert.equal(hrefs.vencimentos, "/clientes?aba=vencimentos");
-  assert.match(DASHBOARD_GERENCIAL_FONTES.pagar, /vencimento/);
-  assert.match(DASHBOARD_GERENCIAL_FONTES.receber, /mensalidade SST/);
+  assert.match(DASHBOARD_GERENCIAL_FONTES.pagar, /Previsto no mês/);
+  assert.match(DASHBOARD_GERENCIAL_FONTES.receber, /competência anterior/);
 });
 
 run("a rota e a página protegem o administrador e preservam o operacional", () => {
@@ -569,7 +717,8 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(page, /DashboardOperacionalPage/);
   assert.match(api, /usuarioPodeVerDashboardGerencial/);
   assert.match(api, /listarFechamentosGestaoComercial/);
-  assert.match(api, /buildResumoClinicasMes|resumirPagarClinicas/);
+  assert.match(api, /previstoPagarClinicas/);
+  assert.match(api, /previstoReceberExames/);
   assert.match(api, /created_at/);
   assert.match(api, /orcamento_itens\(servico_nome, valor_total\)/);
   assert.match(api, /resumirCarteiraOrcamentos\(/);

@@ -16,15 +16,12 @@
  *   vigentes. A mensalidade é o item Gestão SST mensal; serviço avulso fica só no total.
  *   Aprovado, reprovado (recusado), cancelado e contrato encerrado ficam de fora.
  *   Mês sem proposta elegível vale 0. O card abre `/orcamentos`.
- * - A pagar a clínicas: `buildResumoClinicasMes` com `porVencimento`, campo
- *   `valorEmAberto` (Custos Clínicas). Relatórios usa `valorPrevisto` e não entra.
- *   À vista já pago conta como pago. Não há coluna de pagamento parcial na fatura:
- *   `pago` ou conferência quita o valor inteiro.
- * - A receber de exames: saldo das faturas `cliente` emitidas ou vencidas e não
- *   pagas, pelo mês de `data_vencimento`. Cancelada, substituída e reemitida
- *   saem (não há status “estorno”). A página agrupa por competência; o card
- *   segue o vencimento pedido aqui e abre a tela sem trocar o eixo.
- *   Mensalidades SST ficam em parcelas de mensalidade, fora das faturas.
+ * - A pagar a clínicas: `buildResumoClinicasMes` com `porVencimento` e sem
+ *   filtro de clínica, campo `valorPrevisto` do mesmo mês do cabeçalho.
+ *   O valor é integral, antes de pagamentos. O card abre Custos Clínicas nesse mês.
+ * - A receber de exames: `buildResumoClientesMes` sem filtro de cliente ou status,
+ *   campo `valorPrevisto` da competência anterior ao mês do cabeçalho.
+ *   Janeiro consulta dezembro do ano anterior. O valor é integral, antes de pagamentos.
  * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
  */
@@ -32,10 +29,12 @@ import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { isGestaoMensalSstNome } from "@/lib/orcamento-modalidade";
 import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
 import {
+  buildResumoClientesMes,
   buildResumoClinicasMes,
   type FaturaMesRow,
   type ItemResumoCustoClinica,
 } from "@/lib/fatura-mes-resumo";
+import type { ClienteCatalogItem } from "@/lib/fatura-empresa-match";
 import {
   faturaStatusContaNoResumoEmitido,
   faturaStatusHistoricoInativo,
@@ -44,13 +43,14 @@ import {
   buildGestaoComercialDashboard,
   defaultGestaoComercialFilters,
   isRenovacaoOrigem,
+  MESES_PT,
   rangeMes,
   type GestaoComercialFechamentoRow,
   type GestaoComercialFilters,
   type GestaoComercialHistoricoMensal,
   type GestaoComercialSerieMes,
 } from "@/lib/gestao-comercial";
-import { mesReferenciaBR } from "@/lib/clinica-fechamento";
+import { mesAnterior, mesReferenciaBR } from "@/lib/clinica-fechamento";
 import type {
   ClinicaCicloConfig,
   PeriodoRegistradoClinica,
@@ -74,9 +74,9 @@ export const DASHBOARD_GERENCIAL_FONTES = {
   orcamentos:
     "Orçamentos em aberto criados no mês: created_at da proposta, status e valor vigentes.",
   pagar:
-    "Custos Clínicas: saldo em aberto pelo mês de vencimento (valorEmAberto).",
+    "Custos Clínicas: Previsto no mês, valor integral, sem filtro de clínica.",
   receber:
-    "Faturas de exames emitidas ou vencidas, saldo pelo vencimento, sem mensalidade SST.",
+    "Faturas Clientes: Previsto no mês da competência anterior, valor integral.",
   vencer:
     "Clientes > Vencimentos, consulta principal, janela a partir de hoje.",
   renovados:
@@ -123,6 +123,11 @@ export interface ResumoSaldoFinanceiro {
   quantidade: number;
   atrasados: number;
   atrasadosQuantidade: number;
+}
+
+export interface ResumoPrevistoMes {
+  valor: number;
+  detalhe: string;
 }
 
 export interface ResumoRenovadosMes {
@@ -573,6 +578,72 @@ export function renovacaoRegistradaNoCliente(params: {
   return false;
 }
 
+/** Competência de exames: o mês imediatamente anterior ao selecionado. */
+export function competenciaExamesDashboard(
+  ano: number,
+  mes: number
+): { ano: number; mes: number } {
+  return mesAnterior(ano, mes);
+}
+
+export function rotuloPrevistoExames(ano: number, mes: number): string {
+  const competencia = competenciaExamesDashboard(ano, mes);
+  return `Previsto de exames · ${MESES_PT[competencia.mes - 1]}/${competencia.ano}`;
+}
+
+/** Mesmo Previsto no mês de Custos Clínicas, sem filtro de clínica. */
+export function previstoPagarClinicas(params: {
+  ano: number;
+  mes: number;
+  agendamentos: AgendamentoWithExames[];
+  faturas: FaturaRecord[];
+  clinicas: ClinicaCicloConfig[];
+  periodosRegistrados: PeriodoRegistradoClinica[];
+  itensPorFatura?: ReadonlyMap<string, ItemResumoCustoClinica[]>;
+}): ResumoPrevistoMes {
+  const mesBR = mesReferenciaBR(params.ano, params.mes);
+  const resumo = buildResumoClinicasMes(
+    params.agendamentos,
+    params.faturas,
+    mesBR,
+    "",
+    {
+      porVencimento: true,
+      anoFechamento: params.ano,
+      clinicas: params.clinicas,
+      periodosRegistrados: params.periodosRegistrados,
+      itensPorFatura: params.itensPorFatura,
+    }
+  );
+  return {
+    valor: resumo?.resumo.valorPrevisto ?? 0,
+    detalhe: "Previsto no mês",
+  };
+}
+
+/** Mesmo Previsto no mês de Faturas Clientes, na competência anterior. */
+export function previstoReceberExames(params: {
+  ano: number;
+  mes: number;
+  agendamentos: AgendamentoWithExames[];
+  faturas: FaturaRecord[];
+  clientes?: ClienteCatalogItem[];
+}): ResumoPrevistoMes {
+  const competencia = competenciaExamesDashboard(params.ano, params.mes);
+  const mesBR = mesReferenciaBR(competencia.ano, competencia.mes);
+  const resumo = buildResumoClientesMes(
+    params.agendamentos,
+    params.faturas,
+    mesBR,
+    "",
+    params.clientes
+  );
+  return {
+    valor: resumo?.resumo.valorPrevisto ?? 0,
+    detalhe: rotuloPrevistoExames(params.ano, params.mes),
+  };
+}
+
 export function hrefsDashboardGerencial(ano: number, mes: number): {
   fechado: string;
   orcamentos: string;
@@ -582,11 +653,14 @@ export function hrefsDashboardGerencial(ano: number, mes: number): {
   vencimentos: string;
 } {
   const mesBR = mesReferenciaBR(ano, mes);
+  const exames = competenciaExamesDashboard(ano, mes);
   return {
     fechado: `/gestao-comercial?ano=${ano}&mes=${mes}`,
     orcamentos: "/orcamentos",
     pagar: `/custos-clinicas?mes=${encodeURIComponent(mesBR)}`,
-    receber: "/faturas-clientes",
+    receber: `/faturas-clientes?mes=${encodeURIComponent(
+      mesReferenciaBR(exames.ano, exames.mes)
+    )}`,
     renovados: `/gestao-comercial?ano=${ano}&mes=${mes}&tipo=renovacao`,
     vencimentos: "/clientes?aba=vencimentos",
   };
@@ -624,8 +698,8 @@ export interface DashboardGerencialPayload {
   hoje: string;
   fechado: ResumoFechadoMes;
   orcamentos: ResumoCarteiraOrcamentos;
-  pagar: ResumoSaldoFinanceiro;
-  receber: ResumoSaldoFinanceiro;
+  pagar: ResumoPrevistoMes;
+  receber: ResumoPrevistoMes;
   renovados: ResumoRenovadosMes & { relacionados: RelacionadoRenovacao[] };
   evolucao: EvolucaoGerencial;
   vencimentos: JanelaVencimentosGerencial[];

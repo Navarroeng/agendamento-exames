@@ -1,6 +1,9 @@
 import "server-only";
 
-import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import {
+  parseMonthYearBRToIsoRange,
+  todayIsoSaoPaulo,
+} from "@/lib/agendamento-datetime";
 import { usuarioPodeVerDashboardGerencial } from "@/lib/dashboard-gerencial-acesso";
 import {
   hrefsDashboardGerencial,
@@ -10,9 +13,9 @@ import {
   renovacoesDoMes,
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
+  previstoPagarClinicas,
+  previstoReceberExames,
   resumirJanelasVencimento,
-  resumirPagarClinicas,
-  resumirReceberExames,
   type DashboardGerencialPayload,
   type RelacionadoRenovacao,
 } from "@/lib/dashboard-gerencial";
@@ -20,6 +23,7 @@ import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
 import {
   addDiasIso,
   janelaBuscaVencimento,
+  mesAnterior,
   mesReferenciaBR,
   type ClinicaCicloConfig,
   type PeriodoRegistradoClinica,
@@ -153,7 +157,7 @@ export async function carregarDashboardGerencial(
   const hoje = todayIsoSaoPaulo();
   const fimJanela = addCalendarDaysIso(hoje, 90);
 
-  const [fechamentos, historico, orcamentos, faturas, clinicas, periodos] =
+  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos] =
     await Promise.all([
       listarFechamentosGestaoComercial(supabase),
       listarHistoricoMensalGestaoComercial(supabase),
@@ -197,17 +201,44 @@ export async function carregarDashboardGerencial(
         if (error) throw error;
         return data ?? [];
       }),
+      lerTodosOsLotes(async (from, to) => {
+        const { data, error } = await supabase
+          .from("clientes")
+          .select("id, nome, cnpj")
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (error) throw error;
+        return (data ?? []) as {
+          id: string;
+          nome: string | null;
+          cnpj: string | null;
+        }[];
+      }),
       listarPeriodos(supabase),
     ]);
 
   const faturasUnicas = dedupe(faturas);
   const faturasClinica = faturasUnicas.filter((fatura) => fatura.tipo === "clinica");
-  const janela = janelaCustos({
+  const janelaClinicas = janelaCustos({
     ano,
     mes,
     faturas: faturasClinica,
     periodos,
   });
+  const competencia = mesAnterior(ano, mes);
+  const rangeExames = parseMonthYearBRToIsoRange(
+    mesReferenciaBR(competencia.ano, competencia.mes)
+  );
+  const janela = {
+    inicio:
+      rangeExames && rangeExames.inicio < janelaClinicas.inicio
+        ? rangeExames.inicio
+        : janelaClinicas.inicio,
+    fim:
+      rangeExames && rangeExames.fim > janelaClinicas.fim
+        ? rangeExames.fim
+        : janelaClinicas.fim,
+  };
   const fimExclusivo = addDiasIso(janela.fim, 1);
 
   const [agendamentos, itens] = await Promise.all([
@@ -270,16 +301,26 @@ export async function carregarDashboardGerencial(
       ano,
       mes
     ),
-    pagar: resumirPagarClinicas({
+    pagar: previstoPagarClinicas({
       ano,
       mes,
       agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
-      faturas: faturasClinica,
+      faturas: faturasUnicas,
       clinicas: ciclos,
       periodosRegistrados: periodos,
       itensPorFatura: itens,
     }),
-    receber: resumirReceberExames(faturasUnicas, ano, mes),
+    receber: previstoReceberExames({
+      ano,
+      mes,
+      agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
+      faturas: faturasUnicas,
+      clientes: clientes.map((cliente) => ({
+        id: String(cliente.id),
+        nome: cliente.nome ?? "",
+        cnpj: cliente.cnpj ?? "",
+      })),
+    }),
     renovados: {
       ...comercial.renovados,
       relacionados,
