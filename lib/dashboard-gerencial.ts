@@ -31,6 +31,8 @@
  * - Resultado previsto: exames da competência anterior, mensalidades pelo
  *   vencimento, custos do mês e pagamentos à vista pela data do Financeiro.
  *   Valor já presente em Cobranças não entra de novo na linha à vista.
+ *   Contratos antigos a receber é um total manual do mês, fora de Cobranças
+ *   e das outras entradas. Entra no total e no resultado; não altera exames.
  */
 import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { resolverContratacaoComercial } from "@/lib/contratacao-comercial";
@@ -160,6 +162,8 @@ export interface ResultadoPrevistoMes {
   mensalidades: number;
   /** Null quando o pagamento à vista não pode ser apurado. Zero é ausência confirmada. */
   avista: number | null;
+  /** Total manual do mês. Zero é ausência de lançamento. */
+  contratosAntigos: number;
   custos: number;
   entradas: number;
   entradasParcial: boolean;
@@ -809,6 +813,50 @@ export function resumirPagamentosAvista(params: {
   return reaisDeCentavos(total);
 }
 
+const CONTRATOS_ANTIGOS_MAX_CENTAVOS = 9_999_999_999;
+
+/**
+ * Valor do lançamento manual. Vazio limpa o mês. Rejeita negativo e fração
+ * além de centavos. Não consulta Cobranças: essa linha não repete as outras.
+ */
+export function validarValorContratosAntigos(
+  valor: unknown
+): { ok: true; centavos: number | null } | { ok: false; mensagem: string } {
+  if (valor == null || valor === "") return { ok: true, centavos: null };
+  const numero = numeroContratosAntigos(valor);
+  if (numero == null || !Number.isFinite(numero)) {
+    return { ok: false, mensagem: "Informe um valor em reais." };
+  }
+  if (numero < 0) {
+    return { ok: false, mensagem: "O valor não pode ser negativo." };
+  }
+  const centavos = Math.round(numero * 100);
+  if (Math.abs(numero - centavos / 100) > 0.001) {
+    return {
+      ok: false,
+      mensagem: "Informe o valor com até duas casas decimais.",
+    };
+  }
+  if (centavos > CONTRATOS_ANTIGOS_MAX_CENTAVOS) {
+    return { ok: false, mensagem: "O valor informado é alto demais." };
+  }
+  return { ok: true, centavos };
+}
+
+function numeroContratosAntigos(valor: unknown): number | null {
+  if (typeof valor === "number") return valor;
+  if (typeof valor !== "string") return null;
+  const texto = valor.trim();
+  if (!texto) return null;
+  const normalizado = texto
+    .replace(/R\$/g, "")
+    .replace(/\s/g, "")
+    .replace(/\./g, "")
+    .replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(normalizado)) return Number.NaN;
+  return Number(normalizado);
+}
+
 export function montarResultadoPrevistoMes(params: {
   ano: number;
   mes: number;
@@ -816,19 +864,22 @@ export function montarResultadoPrevistoMes(params: {
   mensalidades: number;
   custos: number;
   avista: number | null;
+  contratosAntigos?: number;
 }): ResultadoPrevistoMes {
   const exames = centavosDeReais(params.exames);
   const mensalidades = centavosDeReais(params.mensalidades);
   const custos = centavosDeReais(params.custos);
   const avista =
     params.avista == null ? null : centavosDeReais(params.avista);
-  const entradas = exames + mensalidades + (avista ?? 0);
+  const contratosAntigos = centavosDeReais(params.contratosAntigos ?? 0);
+  const entradas = exames + mensalidades + (avista ?? 0) + contratosAntigos;
   const parcial = avista == null;
   return {
     periodo: `${MESES_PT[params.mes - 1]}/${params.ano}`,
     exames: reaisDeCentavos(exames),
     mensalidades: reaisDeCentavos(mensalidades),
     avista: avista == null ? null : reaisDeCentavos(avista),
+    contratosAntigos: reaisDeCentavos(contratosAntigos),
     custos: reaisDeCentavos(custos),
     entradas: reaisDeCentavos(entradas),
     entradasParcial: parcial,

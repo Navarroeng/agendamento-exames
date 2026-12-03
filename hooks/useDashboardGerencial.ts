@@ -8,8 +8,8 @@ export function useDashboardGerencial(ano: number, mes: number) {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<DashboardGerencialPayload | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (silencioso = false) => {
+    if (!silencioso) setLoading(true);
     setError(null);
     try {
       const response = await fetch(
@@ -39,7 +39,7 @@ export function useDashboardGerencial(ano: number, mes: number) {
       setData(null);
       setError("Erro ao carregar a visão gerencial.");
     } finally {
-      setLoading(false);
+      if (!silencioso) setLoading(false);
     }
   }, [ano, mes]);
 

@@ -18,6 +18,7 @@ import {
   previstoReceberExames,
   resumirMensalidadesCobrancas,
   resumirPagamentosAvista,
+  validarValorContratosAntigos,
   type PagamentoAvistaFonte,
   resumirJanelasVencimento,
   type DashboardGerencialPayload,
@@ -72,6 +73,15 @@ export class DashboardGerencialAuthError extends Error {
     super(message);
     this.name = "DashboardGerencialAuthError";
     this.status = status;
+  }
+}
+
+export class DashboardGerencialValorError extends Error {
+  status = 400 as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "DashboardGerencialValorError";
   }
 }
 
@@ -162,7 +172,7 @@ export async function carregarDashboardGerencial(
   const hoje = todayIsoSaoPaulo();
   const fimJanela = addCalendarDaysIso(hoje, 90);
 
-  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos, parcelasMensalidade, pagamentosAvista] =
+  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos, parcelasMensalidade, pagamentosAvista, contratosAntigosCentavos] =
     await Promise.all([
       listarFechamentosGestaoComercial(supabase),
       listarHistoricoMensalGestaoComercial(supabase),
@@ -222,6 +232,7 @@ export async function carregarDashboardGerencial(
       listarPeriodos(supabase),
       listarCobrancasMensalidades(supabase),
       listarPagamentosAvista(supabase),
+      lerContratosAntigosCentavos(supabase, ano, mes),
     ]);
 
   const faturasUnicas = dedupe(faturas);
@@ -351,6 +362,7 @@ export async function carregarDashboardGerencial(
         ano,
         mes,
       }),
+      contratosAntigos: contratosAntigosCentavos / 100,
     }),
     renovados: {
       ...comercial.renovados,
@@ -365,6 +377,61 @@ export async function carregarDashboardGerencial(
     }),
     hrefs: hrefsDashboardGerencial(ano, mes),
   };
+}
+
+export async function salvarContratosAntigosMes(
+  ano: number,
+  mes: number,
+  valor: unknown
+): Promise<{ valor: number | null }> {
+  const supabase = createClient();
+  await exigirAdmin(supabase);
+  if (!periodoValidoGerencial(ano, mes)) {
+    throw new DashboardGerencialValorError("Informe um mês e ano válidos.");
+  }
+  const validado = validarValorContratosAntigos(valor);
+  if (!validado.ok) throw new DashboardGerencialValorError(validado.mensagem);
+  if (validado.centavos == null) {
+    const { error } = await supabase
+      .from("dashboard_contratos_antigos")
+      .delete()
+      .eq("ano", ano)
+      .eq("mes", mes);
+    if (error) throw error;
+    return { valor: null };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { error } = await supabase.from("dashboard_contratos_antigos").upsert(
+    {
+      ano,
+      mes,
+      valor_centavos: validado.centavos,
+      atualizado_em: new Date().toISOString(),
+      atualizado_por: user?.id ?? null,
+    },
+    { onConflict: "ano,mes" }
+  );
+  if (error) throw error;
+  return { valor: validado.centavos / 100 };
+}
+
+async function lerContratosAntigosCentavos(
+  supabase: SupabaseClient,
+  ano: number,
+  mes: number
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("dashboard_contratos_antigos")
+    .select("valor_centavos")
+    .eq("ano", ano)
+    .eq("mes", mes)
+    .maybeSingle();
+  if (error) throw error;
+  const centavos = Number(data?.valor_centavos ?? 0);
+  return Number.isFinite(centavos) && centavos > 0 ? Math.round(centavos) : 0;
 }
 
 const SELECT_PAGAMENTO_AVISTA = `
