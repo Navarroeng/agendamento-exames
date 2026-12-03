@@ -15,6 +15,7 @@ import {
   resumirFechadoMes,
   previstoPagarClinicas,
   previstoReceberExames,
+  resumirMensalidadesCobrancas,
   resumirPagarClinicas,
   resumirReceberExames,
   saldoFaturaExameEmitida,
@@ -29,6 +30,7 @@ import {
   formatCelulaValorEvolucaoMensal,
   type GestaoComercialFechamentoRow,
 } from "../lib/gestao-comercial";
+import type { CobrancaParcela } from "../lib/cobrancas-mensalidades";
 import type { ClienteContratoConsulta } from "../lib/cliente-contrato-atual";
 import type { AgendamentoWithExames, FaturaRecord } from "../lib/types";
 
@@ -691,12 +693,115 @@ run("vencimentos começam hoje e mantêm renovação já registrada", () => {
   assert.ok(sessenta.total > trinta.total);
 });
 
+function parcelaCobranca(
+  partial: Partial<CobrancaParcela> &
+    Pick<CobrancaParcela, "id" | "vencimentoIso" | "valor">
+): CobrancaParcela {
+  return {
+    aprovacaoId: "aprov",
+    orcamentoId: "orc",
+    numeroOrcamento: "ORC-1",
+    numeroContrato: "CTR-1",
+    empresa: "Empresa",
+    cnpj: null,
+    numero: 1,
+    pagoEmIso: null,
+    valorRecebido: null,
+    comprovantePath: null,
+    comprovanteNome: null,
+    situacao: "em_aberto",
+    statusOrcamento: "aprovado",
+    ...partial,
+  };
+}
+
+run("mensalidades a receber seguem o vencimento de Cobranças", () => {
+  const parcelas = [
+    parcelaCobranca({ id: "dez-a", vencimentoIso: "2026-12-10", valor: 3000 }),
+    parcelaCobranca({ id: "dez-b", numero: 2, vencimentoIso: "2026-12-20", valor: 2360 }),
+    parcelaCobranca({
+      id: "primeira",
+      numero: 1,
+      vencimentoIso: "2026-12-15",
+      valor: 130,
+      orcamentoId: "orc-nov",
+    }),
+    parcelaCobranca({
+      id: "nov",
+      vencimentoIso: "2026-11-10",
+      valor: 900,
+      orcamentoId: "orc-ant",
+    }),
+  ];
+  const dezembro = resumirMensalidadesCobrancas({
+    parcelas,
+    ano: 2026,
+    mes: 12,
+    hojeIso: "2026-12-03",
+  });
+  const novembro = resumirMensalidadesCobrancas({
+    parcelas,
+    ano: 2026,
+    mes: 11,
+    hojeIso: "2026-12-03",
+  });
+  assert.equal(dezembro.valor, 5360 + 130);
+  assert.equal(dezembro.emAberto, 5360 + 130);
+  assert.equal(novembro.valor, 900);
+  assert.equal(novembro.emAberto, 900);
+
+  const soPrimeira = resumirMensalidadesCobrancas({
+    parcelas: [parcelas[2]],
+    ano: 2026,
+    mes: 11,
+    hojeIso: "2026-12-03",
+  });
+  const primeiraEmDezembro = resumirMensalidadesCobrancas({
+    parcelas: [parcelas[2]],
+    ano: 2026,
+    mes: 12,
+    hojeIso: "2026-12-03",
+  });
+  assert.equal(soPrimeira.valor, 0);
+  assert.equal(primeiraEmDezembro.valor, 130);
+  assert.equal(primeiraEmDezembro.emAberto, 130);
+
+  const comBaixa = parcelas.map((parcela) =>
+    parcela.id === "dez-b"
+      ? {
+          ...parcela,
+          pagoEmIso: "2026-12-18",
+          valorRecebido: 2360,
+          situacao: "paga" as const,
+        }
+      : parcela
+  );
+  const depois = resumirMensalidadesCobrancas({
+    parcelas: comBaixa,
+    ano: 2026,
+    mes: 12,
+    hojeIso: "2026-12-20",
+  });
+  assert.equal(depois.valor, 5360 + 130);
+  assert.equal(depois.emAberto, 3000 + 130);
+
+  const print = resumirMensalidadesCobrancas({
+    parcelas: parcelas.slice(0, 2),
+    ano: 2026,
+    mes: 12,
+    hojeIso: "2026-12-03",
+  });
+  assert.equal(print.valor, 5360);
+  assert.equal(print.emAberto, 5360);
+});
+
 run("links usam os filtros que as rotas leem", () => {
   const hrefs = hrefsDashboardGerencial(2026, 12);
   assert.equal(hrefs.fechado, "/gestao-comercial?ano=2026&mes=12");
   assert.equal(hrefs.renovados, "/gestao-comercial?ano=2026&mes=12&tipo=renovacao");
   assert.equal(hrefs.pagar, "/custos-clinicas?mes=12%2F2026");
   assert.equal(hrefs.receber, "/faturas-clientes?mes=11%2F2026");
+  assert.equal(hrefs.receberMensalidades, "/cobrancas?ano=2026&mes=12");
   assert.equal(
     hrefsDashboardGerencial(2027, 1).receber,
     "/faturas-clientes?mes=12%2F2026"
@@ -711,6 +816,10 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   const raiz = join(process.cwd());
   const page = readFileSync(join(raiz, "components/dashboard/DashboardPage.tsx"), "utf8");
   const api = readFileSync(join(raiz, "services/dashboard-gerencial.server.ts"), "utf8");
+  const gerencial = readFileSync(
+    join(raiz, "components/dashboard/DashboardGerencialPage.tsx"),
+    "utf8"
+  );
   assert.match(page, /usuarioPodeVerDashboardGerencial/);
   assert.match(page, /DashboardGerencialPage/);
   assert.match(page, /DashboardSummaryCards/);
@@ -719,6 +828,14 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /listarFechamentosGestaoComercial/);
   assert.match(api, /previstoPagarClinicas/);
   assert.match(api, /previstoReceberExames/);
+  assert.match(api, /listarCobrancasMensalidades/);
+  assert.match(api, /resumirMensalidadesCobrancas/);
+  assert.match(gerencial, /A receber de mensalidades/);
+  assert.match(gerencial, /Em aberto:/);
+  assert.match(
+    gerencial,
+    /grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5/
+  );
   assert.match(api, /created_at/);
   assert.match(api, /orcamento_itens\(servico_nome, valor_total\)/);
   assert.match(api, /resumirCarteiraOrcamentos\(/);

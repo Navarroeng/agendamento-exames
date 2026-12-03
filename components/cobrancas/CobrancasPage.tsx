@@ -56,6 +56,22 @@ function competenciaHoje(): YearMonth {
   return { year, month };
 }
 
+function competenciaDaRota(params: { get: (key: string) => string | null }): YearMonth | null {
+  const ano = Number(params.get("ano"));
+  const mes = Number(params.get("mes"));
+  if (
+    Number.isInteger(ano) &&
+    ano >= 2000 &&
+    ano <= 2100 &&
+    Number.isInteger(mes) &&
+    mes >= 1 &&
+    mes <= 12
+  ) {
+    return { year: ano, month: mes };
+  }
+  return null;
+}
+
 export function CobrancasPage() {
   const { profile } = useAuth();
   const searchParams = useSearchParams();
@@ -63,7 +79,9 @@ export function CobrancasPage() {
   const [parcelas, setParcelas] = useState<CobrancaParcela[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
-  const [mes, setMes] = useState<YearMonth>(competenciaHoje);
+  const [mes, setMes] = useState<YearMonth>(
+    () => competenciaDaRota(searchParams) ?? competenciaHoje()
+  );
   const [busca, setBusca] = useState("");
   const [situacao, setSituacao] = useState<FiltroSituacaoCobranca>("todas");
   const [todosVencidos, setTodosVencidos] = useState(false);
@@ -75,6 +93,11 @@ export function CobrancasPage() {
   useEffect(() => {
     const empresa = searchParams.get("empresa")?.trim() ?? "";
     if (empresa) setBusca(empresa);
+    const competencia = competenciaDaRota(searchParams);
+    if (competencia) {
+      setMes(competencia);
+      setPage(1);
+    }
     if (searchParams.get("vencidas") === "1") {
       setTodosVencidos(true);
       setSituacao("todas");

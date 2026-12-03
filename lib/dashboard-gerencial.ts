@@ -22,6 +22,9 @@
  * - A receber de exames: `buildResumoClientesMes` sem filtro de cliente ou status,
  *   campo `valorPrevisto` da competência anterior ao mês do cabeçalho.
  *   Janeiro consulta dezembro do ano anterior. O valor é integral, antes de pagamentos.
+ * - A receber de mensalidades: `consultarCobrancas` da página Cobranças,
+ *   situação Todas, sem busca e sem Todos os vencidos. A competência é o
+ *   vencimento da parcela. Previsto permanece após a baixa; em aberto diminui.
  * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
  */
@@ -56,6 +59,11 @@ import type {
   PeriodoRegistradoClinica,
 } from "@/lib/clinica-fechamento";
 import {
+  centavosParaReais,
+  consultarCobrancas,
+  type CobrancaParcela,
+} from "@/lib/cobrancas-mensalidades";
+import {
   mapearRenovacoesVinculadas,
   montarVencimentosDoMes,
   type LinhaVencimentoContrato,
@@ -77,6 +85,8 @@ export const DASHBOARD_GERENCIAL_FONTES = {
     "Custos Clínicas: Previsto no mês, valor integral, sem filtro de clínica.",
   receber:
     "Faturas Clientes: Previsto no mês da competência anterior, valor integral.",
+  receberMensalidades:
+    "Cobranças: Valor previsto pelo vencimento da parcela, situação Todas.",
   vencer:
     "Clientes > Vencimentos, consulta principal, janela a partir de hoje.",
   renovados:
@@ -128,6 +138,11 @@ export interface ResumoSaldoFinanceiro {
 export interface ResumoPrevistoMes {
   valor: number;
   detalhe: string;
+}
+
+export interface ResumoMensalidadesReceber {
+  valor: number;
+  emAberto: number;
 }
 
 export interface ResumoRenovadosMes {
@@ -644,11 +659,37 @@ export function previstoReceberExames(params: {
   };
 }
 
+/**
+ * Mesmo resumo de Cobranças: competência pelo vencimento, situação Todas,
+ * busca vazia e Todos os vencidos desmarcado.
+ */
+export function resumirMensalidadesCobrancas(params: {
+  parcelas: CobrancaParcela[];
+  ano: number;
+  mes: number;
+  hojeIso: string;
+}): ResumoMensalidadesReceber {
+  const consulta = consultarCobrancas({
+    parcelas: params.parcelas,
+    hojeIso: params.hojeIso,
+    competencia: { year: params.ano, month: params.mes },
+    busca: "",
+    situacao: "todas",
+    todosVencidos: false,
+    page: 1,
+  });
+  return {
+    valor: centavosParaReais(consulta.resumo.previstoCentavos),
+    emAberto: centavosParaReais(consulta.resumo.emAbertoCentavos),
+  };
+}
+
 export function hrefsDashboardGerencial(ano: number, mes: number): {
   fechado: string;
   orcamentos: string;
   pagar: string;
   receber: string;
+  receberMensalidades: string;
   renovados: string;
   vencimentos: string;
 } {
@@ -661,6 +702,7 @@ export function hrefsDashboardGerencial(ano: number, mes: number): {
     receber: `/faturas-clientes?mes=${encodeURIComponent(
       mesReferenciaBR(exames.ano, exames.mes)
     )}`,
+    receberMensalidades: `/cobrancas?ano=${ano}&mes=${mes}`,
     renovados: `/gestao-comercial?ano=${ano}&mes=${mes}&tipo=renovacao`,
     vencimentos: "/clientes?aba=vencimentos",
   };
@@ -700,6 +742,7 @@ export interface DashboardGerencialPayload {
   orcamentos: ResumoCarteiraOrcamentos;
   pagar: ResumoPrevistoMes;
   receber: ResumoPrevistoMes;
+  receberMensalidades: ResumoMensalidadesReceber;
   renovados: ResumoRenovadosMes & { relacionados: RelacionadoRenovacao[] };
   evolucao: EvolucaoGerencial;
   vencimentos: JanelaVencimentosGerencial[];
