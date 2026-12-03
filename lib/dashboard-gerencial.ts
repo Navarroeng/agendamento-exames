@@ -6,11 +6,12 @@
  *   (`buildGestaoComercialDashboard`, data `aprovado_em`, filtro ativos).
  *   O card de valor segue o card da origem (`null` do mês vira 0).
  *   A série mantém `null` como indisponível e 0 como zero confirmado.
- * - Orçamentos em aberto: status em elaboração, enviado e em negociação.
- *   Não existe status expirado nem substituído. Cada id é a versão vigente.
+ * - Orçamentos em aberto: status em elaboração, enviado e em negociação,
+ *   no mês de `created_at` da proposta (fuso America/Sao_Paulo).
+ *   A revisão altera status, valor, `data_proposta` ou `updated_at` e não muda
+ *   o mês de origem. Cada id entra uma vez, com status e valor vigentes.
  *   Aprovado, reprovado (recusado), cancelado e contrato encerrado ficam de fora.
- *   A carteira não usa o mês selecionado. A listagem de Orçamentos filtra por mês
- *   e não tem filtro de carteira; o card abre a tela sem inventar esse filtro.
+ *   Mês sem proposta elegível vale 0. O card abre `/orcamentos`.
  * - A pagar a clínicas: `buildResumoClinicasMes` com `porVencimento`, campo
  *   `valorEmAberto` (Custos Clínicas). Relatórios usa `valorPrevisto` e não entra.
  *   À vista já pago conta como pago. Não há coluna de pagamento parcial na fatura:
@@ -23,6 +24,7 @@
  * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
  */
+import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
 import {
   buildResumoClinicasMes,
@@ -65,7 +67,7 @@ export const DASHBOARD_GERENCIAL_FONTES = {
   fechado:
     "Gestão Comercial: valor contratado pela data de aprovação, contratos ativos.",
   orcamentos:
-    "Orçamentos: em elaboração, enviado e em negociação. Uma linha por id vigente.",
+    "Orçamentos em aberto criados no mês: created_at da proposta, status e valor vigentes.",
   pagar:
     "Custos Clínicas: saldo em aberto pelo mês de vencimento (valorEmAberto).",
   receber:
@@ -105,7 +107,7 @@ export interface ResumoFechadoMes {
 export interface ResumoCarteiraOrcamentos {
   valor: number;
   quantidade: number;
-  rotulo: "Carteira atual";
+  rotulo: "Propostas criadas no mês";
 }
 
 export interface ResumoSaldoFinanceiro {
@@ -146,6 +148,10 @@ export type OrcamentoCarteiraFonte = {
   id: string;
   status: string;
   valor_total: number | string | null;
+  /** Criação da proposta original. Revisão posterior não substitui esta data. */
+  created_at?: string | null;
+  data_proposta?: string | null;
+  updated_at?: string | null;
 };
 
 export type FaturaReceberFonte = Pick<
@@ -220,23 +226,38 @@ export function orcamentoStatusEmAberto(
   return ORCAMENTO_STATUS_ABERTO.includes(status as OrcamentoStatus);
 }
 
-/** Uma proposta por id. A linha gravada é a versão vigente. */
+/** Data civil da criação original, em America/Sao_Paulo. */
+export function dataCriacaoPropostaOriginal(
+  createdAt: string | null | undefined
+): string | null {
+  return dataAgendamentoIsoSaoPaulo(createdAt);
+}
+
+/**
+ * Propostas em aberto criadas no mês. Cada id conta uma vez.
+ * Status e valor são os da linha vigente; `data_proposta` e `updated_at` não movem o mês.
+ */
 export function resumirCarteiraOrcamentos(
-  orcamentos: readonly OrcamentoCarteiraFonte[]
+  orcamentos: readonly OrcamentoCarteiraFonte[],
+  ano: number,
+  mes: number
 ): ResumoCarteiraOrcamentos {
+  const { inicio, fim } = rangeMes(ano, mes);
   const vistos = new Set<string>();
   let valor = 0;
   let quantidade = 0;
   for (const orcamento of orcamentos) {
     const id = orcamento.id.trim();
     if (!id || vistos.has(id)) continue;
-    if (!orcamentoStatusEmAberto(orcamento.status)) continue;
     vistos.add(id);
+    if (!orcamentoStatusEmAberto(orcamento.status)) continue;
+    const criacao = dataCriacaoPropostaOriginal(orcamento.created_at);
+    if (!criacao || criacao < inicio || criacao > fim) continue;
     const total = Number(orcamento.valor_total);
     valor += Number.isFinite(total) ? total : 0;
     quantidade += 1;
   }
-  return { valor, quantidade, rotulo: "Carteira atual" };
+  return { valor, quantidade, rotulo: "Propostas criadas no mês" };
 }
 
 /**
