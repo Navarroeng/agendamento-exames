@@ -13,8 +13,11 @@ import {
   renovacaoRegistradaNoCliente,
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
+  montarResultadoPrevistoMes,
   previstoPagarClinicas,
   previstoReceberExames,
+  resumirPagamentosAvista,
+  type PagamentoAvistaFonte,
   resumirMensalidadesCobrancas,
   resumirPagarClinicas,
   resumirReceberExames,
@@ -852,6 +855,155 @@ run("mensalidades a receber seguem o vencimento de Cobranças", () => {
   assert.equal(print.emAberto, 5360);
 });
 
+function pagamentoAvista(
+  partial: Partial<PagamentoAvistaFonte> & Pick<PagamentoAvistaFonte, "aprovacaoId">
+): PagamentoAvistaFonte {
+  return {
+    boletoPago: true,
+    pagoEmIso: "2026-12-10",
+    condicaoPagamento: "À vista",
+    valorFinal: 1800,
+    valorAvista: 1800,
+    ...partial,
+  };
+}
+
+run("resultado previsto soma as fontes e separa o à vista", () => {
+  const referencia = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 9147,
+    mensalidades: 5360,
+    custos: 5300.9,
+    avista: null,
+  });
+  assert.equal(referencia.periodo, "Dezembro/2026");
+  assert.equal(referencia.entradas, 14507);
+  assert.equal(referencia.entradasParcial, true);
+  assert.equal(referencia.resultadoExames, 3846.1);
+  assert.equal(referencia.resultado, 9206.1);
+  assert.equal(referencia.resultadoParcial, true);
+
+  const semPagamento = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 9147,
+    mensalidades: 5360,
+    custos: 5300.9,
+    avista: 0,
+  });
+  assert.equal(semPagamento.avista, 0);
+  assert.equal(semPagamento.entradas, 14507);
+  assert.equal(semPagamento.entradasParcial, false);
+  assert.equal(semPagamento.resultado, 9206.1);
+  assert.equal(semPagamento.resultadoParcial, false);
+
+  const janeiro = montarResultadoPrevistoMes({
+    ano: 2027,
+    mes: 1,
+    exames: 4200,
+    mensalidades: 800,
+    custos: 1000,
+    avista: 0,
+  });
+  assert.equal(janeiro.periodo, "Janeiro/2027");
+  assert.equal(janeiro.exames, 4200);
+  assert.equal(janeiro.resultadoExames, 3200);
+
+  const dezembro = resumirPagamentosAvista({
+    pagamentos: [
+      pagamentoAvista({ aprovacaoId: "pago-dezembro" }),
+      pagamentoAvista({ aprovacaoId: "pago-dezembro" }),
+    ],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 12,
+  });
+  const novembro = resumirPagamentosAvista({
+    pagamentos: [pagamentoAvista({ aprovacaoId: "pago-dezembro" })],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 11,
+  });
+  assert.equal(dezembro, 1800);
+  assert.equal(novembro, 0);
+
+  const mensalidadeAvista = resumirPagamentosAvista({
+    pagamentos: [
+      pagamentoAvista({
+        aprovacaoId: "mensal-avista",
+        pagoEmIso: "2026-12-18",
+        mensalidadePagamento: "avista",
+        valorMensal: 500,
+        meses: 12,
+        valorFinal: 500,
+        valorAvista: 5400,
+        condicaoPagamento: "À vista",
+      }),
+    ],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 12,
+  });
+  assert.equal(mensalidadeAvista, 5400);
+
+  const duplicado = resumirPagamentosAvista({
+    pagamentos: [
+      pagamentoAvista({
+        aprovacaoId: "ja-cobrado",
+        valorFinal: 900,
+        valorAvista: 900,
+      }),
+    ],
+    aprovacoesEmCobrancas: new Set(["ja-cobrado"]),
+    ano: 2026,
+    mes: 12,
+  });
+  assert.equal(duplicado, 0);
+
+  const indisponivel = resumirPagamentosAvista({
+    pagamentos: [
+      pagamentoAvista({
+        aprovacaoId: "sem-valor",
+        valorFinal: null,
+        valorAvista: null,
+        valorParcela: null,
+        valorTotalOrcamento: null,
+      }),
+    ],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 12,
+  });
+  assert.equal(indisponivel, null);
+
+  const semData = resumirPagamentosAvista({
+    pagamentos: [pagamentoAvista({ aprovacaoId: "sem-data", pagoEmIso: null })],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 12,
+  });
+  assert.equal(semData, null);
+
+  const nenhum = resumirPagamentosAvista({
+    pagamentos: [
+      pagamentoAvista({ aprovacaoId: "aberto", boletoPago: false }),
+      pagamentoAvista({
+        aprovacaoId: "parcelado",
+        condicaoPagamento: "3x de R$ 400,00",
+        quantidadeParcelas: 3,
+        valorParcela: 400,
+        valorFinal: 1200,
+        valorAvista: null,
+      }),
+    ],
+    aprovacoesEmCobrancas: new Set(),
+    ano: 2026,
+    mes: 12,
+  });
+  assert.equal(nenhum, 0);
+});
+
 run("links usam os filtros que as rotas leem", () => {
   const hrefs = hrefsDashboardGerencial(2026, 12);
   assert.equal(hrefs.fechado, "/gestao-comercial?ano=2026&mes=12");
@@ -887,6 +1039,17 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /previstoReceberExames/);
   assert.match(api, /listarCobrancasMensalidades/);
   assert.match(api, /resumirMensalidadesCobrancas/);
+  assert.match(api, /resumirPagamentosAvista/);
+  assert.match(api, /montarResultadoPrevistoMes/);
+  assert.match(api, /exames: receber\.valor/);
+  assert.match(gerencial, /Resultado previsto do mês/);
+  assert.match(gerencial, /Faturas de exames/);
+  assert.match(gerencial, /Contratos pagos à vista/);
+  assert.match(gerencial, /Custos de clínicas/);
+  assert.match(gerencial, /Resultado de exames/);
+  assert.match(gerencial, /A apurar/);
+  assert.match(gerencial, /Entradas/);
+  assert.match(gerencial, /Saídas/);
   assert.match(gerencial, /A receber de mensalidades/);
   assert.match(gerencial, /Em aberto:/);
   assert.match(

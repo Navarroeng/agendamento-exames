@@ -21,6 +21,7 @@ import {
   vencimentoEmDestaque,
   type JanelaVencimentoDias,
   type ResumoFechadoMes,
+  type ResultadoPrevistoMes,
 } from "@/lib/dashboard-gerencial";
 
 function mesAtual(): { ano: number; mes: number } {
@@ -138,6 +139,8 @@ export function DashboardGerencialPage() {
               </CardLink>
             </div>
 
+            <ResultadoPrevistoCard resultado={data.resultado} />
+
             <RenovadosBand
               href={data.hrefs.renovados}
               quantidade={data.renovados.quantidade}
@@ -249,6 +252,126 @@ function PrevistoCard({
         {detalhe}
       </p>
     </>
+  );
+}
+
+function ResultadoPrevistoCard({
+  resultado,
+}: {
+  resultado: ResultadoPrevistoMes;
+}) {
+  return (
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+      <header className="flex items-center justify-between gap-3 bg-navy px-4 py-3 text-white">
+        <h3 className="min-w-0 text-sm font-extrabold leading-snug">
+          Resultado previsto do mês
+        </h3>
+        <p className="shrink-0 text-xs font-semibold">{resultado.periodo}</p>
+      </header>
+      <div className="space-y-3 px-4 py-3">
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#047857]">
+            Entradas
+          </p>
+          <div className="mt-1.5 space-y-1.5">
+            <LinhaResultado label="Faturas de exames" valor={resultado.exames} />
+            <LinhaResultado label="Mensalidades" valor={resultado.mensalidades} />
+            <LinhaResultado
+              label="Contratos pagos à vista"
+              valor={resultado.avista}
+            />
+          </div>
+          <LinhaResultado
+            label="Total de entradas"
+            valor={resultado.entradas}
+            parcial={resultado.entradasParcial}
+            destaque
+          />
+        </div>
+        <div>
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#c2410c]">
+            Saídas
+          </p>
+          <div className="mt-1.5">
+            <LinhaResultado
+              label="Custos de clínicas"
+              valor={resultado.custos}
+            />
+          </div>
+        </div>
+        <div className="rounded-xl bg-[#f5f3ff] px-3 py-2.5">
+          <LinhaResultado
+            label="Resultado de exames"
+            valor={resultado.resultadoExames}
+            lilas
+          />
+        </div>
+      </div>
+      <footer className="flex flex-col gap-1 bg-navy-2 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm font-bold leading-snug">
+          Resultado previsto do mês
+          {resultado.resultadoParcial ? (
+            <span className="ml-2 align-middle text-[10px] font-extrabold uppercase tracking-wide text-[#fde68a]">
+              parcial
+            </span>
+          ) : null}
+        </p>
+        <p className="text-2xl font-extrabold leading-none tracking-tight [overflow-wrap:anywhere]">
+          {formatCurrency(resultado.resultado)}
+        </p>
+      </footer>
+    </section>
+  );
+}
+
+function LinhaResultado({
+  label,
+  valor,
+  parcial = false,
+  destaque = false,
+  lilas = false,
+}: {
+  label: string;
+  valor: number | null;
+  parcial?: boolean;
+  destaque?: boolean;
+  lilas?: boolean;
+}) {
+  const texto = valor == null ? "A apurar" : formatCurrency(valor);
+  return (
+    <div
+      className={`flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 ${
+        destaque ? "mt-2 border-t border-[#e8edf5] pt-2" : ""
+      }`}
+    >
+      <p
+        className={`min-w-0 text-sm leading-snug ${
+          lilas
+            ? "font-bold text-[#6d28d9]"
+            : destaque
+              ? "font-bold text-navy"
+              : "text-[#334155]"
+        }`}
+      >
+        {label}
+        {parcial ? (
+          <span className="ml-2 text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">
+            parcial
+          </span>
+        ) : null}
+      </p>
+      <p
+        className={`shrink-0 text-sm font-bold leading-snug [overflow-wrap:anywhere] sm:text-right ${
+          lilas
+            ? "text-base font-extrabold text-[#6d28d9]"
+            : destaque
+              ? "text-navy"
+              : "text-[#1e293b]"
+        }`}
+      >
+        {texto}
+      </p>
+    </div>
   );
 }
 
