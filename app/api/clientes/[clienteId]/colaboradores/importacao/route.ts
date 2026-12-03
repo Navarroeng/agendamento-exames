@@ -46,6 +46,7 @@ export async function POST(
         cpf: String(linha?.cpf ?? ""),
         cargo: String(linha?.cargo ?? ""),
         dataAdmissao: String(linha?.dataAdmissao ?? ""),
+        dataNascimento: String(linha?.dataNascimento ?? ""),
       })),
       actor: staff.actor,
     });

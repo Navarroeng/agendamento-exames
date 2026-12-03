@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
   alocacaoAberta,
   cursoAtivo,
@@ -319,7 +320,12 @@ export function GestaoFichaColaborador({
                 </p>
                 <dl className="mt-2">
                   <LinhaDado rotulo="CPF" valor={textoOuNaoInformado(colaborador.cpfMascarado)} />
-                  <LinhaDado rotulo="Data de nascimento" valor="Não informado" />
+                  <LinhaDado
+                    rotulo="Data de nascimento"
+                    valor={textoOuNaoInformado(
+                      formatDataNascimentoBr(colaborador.dataNascimento)
+                    )}
+                  />
                   <LinhaDado rotulo="Cargo" valor={textoOuNaoInformado(colaborador.cargo)} />
                 </dl>
                 <button type="button" className="btn mt-3" onClick={onEditarCadastro}>

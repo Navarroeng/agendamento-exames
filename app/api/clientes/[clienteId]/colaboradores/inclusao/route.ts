@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseDataNascimentoBr } from "@/lib/date-br";
 import { isUuid } from "@/lib/colaborador-movimentacoes";
 import { criarColaboradorManual } from "@/services/colaborador-cadastro.server";
 import { requireClientesStaffActor } from "@/services/colaborador-movimentacoes.server";
@@ -30,11 +31,27 @@ export async function POST(
       cpf?: string | null;
       cargo?: string | null;
       dataAdmissao?: string | null;
+      dataNascimento?: string | null;
     } = {};
     try {
       body = (await request.json()) as typeof body;
     } catch {
       body = {};
+    }
+
+    let dataNascimento: string | null = null;
+    if (body.dataNascimento != null && String(body.dataNascimento).trim()) {
+      const parsed = parseDataNascimentoBr(String(body.dataNascimento));
+      if (!parsed) {
+        return NextResponse.json(
+          {
+            error:
+              "Informe a data de nascimento no formato DD/MM/AAAA ou deixe o campo em branco.",
+          },
+          { status: 400 }
+        );
+      }
+      dataNascimento = parsed;
     }
 
     const result = await criarColaboradorManual({
@@ -43,6 +60,7 @@ export async function POST(
       cpf: body.cpf ?? null,
       cargo: body.cargo ?? null,
       dataAdmissao: body.dataAdmissao ?? null,
+      dataNascimento,
       actor: staff.actor,
     });
 

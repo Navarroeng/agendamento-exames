@@ -12,6 +12,11 @@ import {
 } from "@/lib/colaborador-movimentacoes";
 import { formatCPF, isValidCPF, maskCPFInput } from "@/lib/cpf";
 import {
+  formatDataNascimentoBr,
+  maskDataNascimentoInput,
+  parseDataNascimentoBr,
+} from "@/lib/date-br";
+import {
   MENSAGEM_IMPORT_CORRIGIR,
   avaliarImportacaoColaboradores,
   downloadModeloColaboradoresXlsx,
@@ -344,17 +349,19 @@ export function ClienteColaboradoresSection({
                   <div className="mt-4 hidden overflow-hidden rounded-2xl border border-[#e8edf5] bg-white md:block">
                     <table className="w-full table-fixed text-left text-sm">
                       <colgroup>
-                        <col className="w-[20%]" />
-                        <col className="w-[15%]" />
-                        <col className="w-[15%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[13%]" />
+                        <col className="w-[12%]" />
                         <col className="w-[14%]" />
-                        <col className="w-[10%]" />
-                        <col className="w-[26%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[9%]" />
+                        <col className="w-[22%]" />
                       </colgroup>
                       <thead className="bg-[#f8fafc] text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94a3b8]">
                         <tr>
                           <th className="px-3 py-3">Nome</th>
                           <th className="px-3 py-3">CPF</th>
+                          <th className="px-3 py-3">Nascimento</th>
                           <th className="px-3 py-3">Cargo</th>
                           <th className="px-3 py-3">Admissão</th>
                           <th className="px-3 py-3">Situação</th>
@@ -381,6 +388,9 @@ export function ClienteColaboradoresSection({
                                 row={row}
                                 onCadastrar={() => setEditarAlvo(row)}
                               />
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-[#475569]">
+                              {formatDataNascimentoBr(row.dataNascimento) || "—"}
                             </td>
                             <td className="px-3 py-3 text-[#475569]">
                               <span className="line-clamp-2">
@@ -431,6 +441,12 @@ export function ClienteColaboradoresSection({
                           />
                         </p>
                         <dl className="mt-3 space-y-1 text-sm">
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-[#94a3b8]">Nascimento</dt>
+                            <dd className="text-right text-[#475569]">
+                              {formatDataNascimentoBr(row.dataNascimento) || "—"}
+                            </dd>
+                          </div>
                           <div className="flex justify-between gap-2">
                             <dt className="text-[#94a3b8]">Cargo</dt>
                             <dd className="text-right text-[#475569]">
@@ -1295,8 +1311,9 @@ function ImportarColaboradoresDialog({
           {previa.erros.length > 0 ? (
             <ul className="max-h-48 overflow-auto rounded-xl border border-[#fecaca] bg-[#fff5f5] px-3 py-2 text-[#9f1239]">
               {previa.erros.map((erro) => (
-                <li key={`${erro.linha}-${erro.motivo}`}>
-                  Linha {erro.linha}: {erro.motivo}
+                <li key={`${erro.linha}-${erro.campo ?? ""}-${erro.motivo}`}>
+                  Linha {erro.linha}
+                  {erro.campo ? `, campo ${erro.campo}` : ""}: {erro.motivo}
                 </li>
               ))}
             </ul>
@@ -1309,7 +1326,7 @@ function ImportarColaboradoresDialog({
             </p>
           ) : (
             <p className="text-[#64748b]">
-              CPFs já cadastrados permanecem como estão. Quem não tem CPF entra como cadastro próprio.
+              CPFs já cadastrados não mudam nome, cargo nem admissão. Uma data de nascimento preenchida é salva; célula vazia preserva a data do cadastro. Quem não tem CPF entra como cadastro próprio.
             </p>
           )}
         </div>
@@ -1345,11 +1362,21 @@ export function AdicionarColaboradorDialog({
   const [nome, setNome] = useState("");
   const [cpf, setCpf] = useState("");
   const [cargo, setCargo] = useState("");
+  const [nascimento, setNascimento] = useState("");
+  const [erroNascimento, setErroNascimento] = useState("");
   const [admissao, setAdmissao] = useState("");
   const [saving, setSaving] = useState(false);
 
   const salvar = async () => {
     if (saving) return;
+    const nascimentoInformado = nascimento.trim();
+    if (nascimentoInformado && !parseDataNascimentoBr(nascimentoInformado)) {
+      setErroNascimento(
+        "Informe a data de nascimento no formato DD/MM/AAAA ou deixe o campo em branco."
+      );
+      return;
+    }
+    setErroNascimento("");
     setSaving(true);
     try {
       const res = await fetch(
@@ -1361,6 +1388,7 @@ export function AdicionarColaboradorDialog({
             nome,
             cpf,
             cargo,
+            dataNascimento: nascimentoInformado || null,
             dataAdmissao: admissao || null,
           }),
         }
@@ -1439,6 +1467,27 @@ export function AdicionarColaboradorDialog({
               placeholder="000.000.000-00"
             />
           </Field>
+          <Field label="Data de nascimento">
+            <input
+              className="h-10 rounded-lg border border-[#e2e8f0] px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#0b1f4d]"
+              value={nascimento}
+              onChange={(event) => {
+                setNascimento(maskDataNascimentoInput(event.target.value));
+                setErroNascimento("");
+              }}
+              inputMode="numeric"
+              placeholder="DD/MM/AAAA"
+              aria-invalid={Boolean(erroNascimento)}
+            />
+          </Field>
+          <p className="-mt-1 text-xs text-[#8b95a8]">
+            Opcional. Use DD/MM/AAAA.
+          </p>
+          {erroNascimento ? (
+            <p className="-mt-1 text-xs text-[#9f1239]" role="alert">
+              {erroNascimento}
+            </p>
+          ) : null}
           <Field label="Cargo">
             <input
               className="h-10 rounded-lg border border-[#e2e8f0] px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#0b1f4d]"
@@ -1487,7 +1536,11 @@ export function EditarColaboradorDialog({
   );
   const [cargo, setCargo] = useState(row.cargo === "—" ? "" : row.cargo);
   const [admissao, setAdmissao] = useState(row.dataAdmissaoIso ?? "");
-  const [nascimento, setNascimento] = useState(row.dataNascimento ?? "");
+  const [nascimento, setNascimento] = useState(
+    formatDataNascimentoBr(row.dataNascimento) ||
+      maskDataNascimentoInput(row.dataNascimento ?? "")
+  );
+  const [erroNascimento, setErroNascimento] = useState("");
   const [desligamento, setDesligamento] = useState(row.dataDesligamentoIso ?? "");
   const [saving, setSaving] = useState(false);
   const desligamentoEditavel =
@@ -1511,6 +1564,14 @@ export function EditarColaboradorDialog({
 
   const salvar = async () => {
     if (saving) return;
+    const nascimentoInformado = nascimento.trim();
+    if (nascimentoInformado && !parseDataNascimentoBr(nascimentoInformado)) {
+      setErroNascimento(
+        "Informe a data de nascimento no formato DD/MM/AAAA ou deixe o campo em branco."
+      );
+      return;
+    }
+    setErroNascimento("");
     setSaving(true);
     try {
       const res = await fetch(
@@ -1527,7 +1588,7 @@ export function EditarColaboradorDialog({
             cpf,
             cargo,
             dataAdmissao: admissao || null,
-            dataNascimento: nascimento,
+            dataNascimento: nascimentoInformado || null,
             vinculoId: row.id,
             colaboradorId: row.colaboradorId ?? null,
             dataDesligamento: desligamentoEditavel ? desligamento || null : null,
@@ -1626,15 +1687,25 @@ export function EditarColaboradorDialog({
           </Field>
           <Field label="Data de nascimento">
             <input
-              type="date"
               className="h-10 rounded-lg border border-[#e2e8f0] px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#0b1f4d]"
               value={nascimento}
-              onChange={(event) => setNascimento(event.target.value)}
+              onChange={(event) => {
+                setNascimento(maskDataNascimentoInput(event.target.value));
+                setErroNascimento("");
+              }}
+              inputMode="numeric"
+              placeholder="DD/MM/AAAA"
+              aria-invalid={Boolean(erroNascimento)}
             />
           </Field>
           <p className="-mt-1 text-xs text-[#8b95a8]">
-            Pode ficar em branco. A pesquisa só exige a data na confirmação da lista.
+            Pode ficar em branco. Use DD/MM/AAAA. Enquanto estiver vazio, a data de um exame desta pessoa pode aparecer até você salvar uma correção.
           </p>
+          {erroNascimento ? (
+            <p className="-mt-1 text-xs text-[#9f1239]" role="alert">
+              {erroNascimento}
+            </p>
+          ) : null}
           <Field label="Data de admissão">
             <input
               type="date"

@@ -10,6 +10,7 @@ import {
   isDataCalendarioIso,
   toDataEventoIso,
 } from "@/lib/colaborador-movimentacoes";
+import { classificarDataNascimento } from "@/lib/colaborador-nascimento";
 import {
   isValidCPF,
   normalizarCpfDeCelulaExcel,
@@ -21,6 +22,7 @@ export const COLABORADOR_IMPORT_HEADERS = [
   "CPF",
   "Cargo",
   "Data de admissão",
+  "Data de nascimento",
 ] as const;
 
 export const COLABORADOR_IMPORT_ABA = "Colaboradores";
@@ -30,6 +32,10 @@ export const COLABORADOR_IMPORT_ARQUIVO = "modelo_colaboradores.xlsx";
 export const MENSAGEM_IMPORT_NOME = "Informe o nome do colaborador.";
 export const MENSAGEM_IMPORT_CPF = "CPF inválido.";
 export const MENSAGEM_IMPORT_DATA = "Data de admissão inválida.";
+export const MENSAGEM_IMPORT_NASCIMENTO = "Data de nascimento inválida.";
+export const MENSAGEM_IMPORT_NASCIMENTO_FUTURA = "Data de nascimento futura.";
+export const CAMPO_IMPORT_NASCIMENTO = "Data de nascimento";
+export const CAMPO_IMPORT_ADMISSAO = "Data de admissão";
 export const MENSAGEM_IMPORT_CPF_REPETIDO = "CPF repetido na planilha.";
 export const MENSAGEM_IMPORT_COLUNAS =
   "A planilha precisa das colunas Nome, CPF, Cargo e Data de admissão.";
@@ -44,11 +50,14 @@ export type LinhaImportacaoColaborador = {
   cpf: string;
   cargo: string;
   dataAdmissao: string;
+  /** ISO, vazio, ou marcador interno de célula inválida. Ausente preserva o cadastro. */
+  dataNascimento?: string;
 };
 
 export type ErroImportacaoColaborador = {
   linha: number;
   motivo: string;
+  campo?: string;
 };
 
 export type PreviaImportacaoColaborador = {
@@ -80,31 +89,42 @@ function bufferDoWorkbook(wb: XLSX.WorkBook): ArrayBuffer {
 
 export function gerarModeloColaboradoresXlsx(): ArrayBuffer {
   const aoa: string[][] = [[...COLABORADOR_IMPORT_HEADERS]];
-  for (let i = 0; i < LINHAS_MODELO; i += 1) aoa.push(["", "", "", ""]);
+  for (let i = 0; i < LINHAS_MODELO; i += 1) aoa.push(["", "", "", "", ""]);
 
   const sheet = XLSX.utils.aoa_to_sheet(aoa);
-  sheet["!cols"] = [{ wch: 36 }, { wch: 18 }, { wch: 28 }, { wch: 20 }];
+  sheet["!cols"] = [
+    { wch: 36 },
+    { wch: 18 },
+    { wch: 28 },
+    { wch: 20 },
+    { wch: 22 },
+  ];
   for (let i = 0; i < LINHAS_MODELO; i += 1) {
     const cpf = XLSX.utils.encode_cell({ r: i + 1, c: 1 });
-    const data = XLSX.utils.encode_cell({ r: i + 1, c: 3 });
+    const admissao = XLSX.utils.encode_cell({ r: i + 1, c: 3 });
+    const nascimento = XLSX.utils.encode_cell({ r: i + 1, c: 4 });
     sheet[cpf] = { t: "s", v: "", z: "@" };
-    sheet[data] = { t: "s", v: "", z: "dd/mm/yyyy" };
+    sheet[admissao] = { t: "s", v: "", z: "dd/mm/yyyy" };
+    sheet[nascimento] = { t: "s", v: "", z: "dd/mm/yyyy" };
   }
 
   const instrucoes = XLSX.utils.aoa_to_sheet([
     ["Instruções para importar colaboradores"],
     [""],
     ["1. Preencha somente a aba Colaboradores."],
-    ["2. Não altere o nome das colunas: Nome, CPF, Cargo e Data de admissão."],
+    ["2. Mantenha as colunas Nome, CPF, Cargo e Data de admissão."],
     ["3. Nome é obrigatório."],
     ["4. CPF pode ficar em branco. Se for informado, precisa ser válido."],
     ["5. A coluna CPF está como texto para preservar zeros à esquerda."],
     ["6. Pessoas sem CPF permanecem cadastros distintos, mesmo com o mesmo nome."],
     ["7. Cargo é opcional."],
-    ["8. Data de admissão é opcional e deve estar em dd/mm/aaaa."],
-    ["9. Linhas totalmente vazias são ignoradas."],
-    ["10. CPF já cadastrado nesta empresa não é alterado."],
-    ["11. A importação só cadastra o colaborador. Não cria agendamento nem ocupa vaga."],
+    ["8. Data de admissão é opcional e deve estar em DD/MM/AAAA."],
+    ["9. Data de nascimento é opcional e deve estar em DD/MM/AAAA."],
+    ["10. Planilha antiga, sem a coluna Data de nascimento, continua válida."],
+    ["11. Célula de nascimento vazia preserva a data já cadastrada."],
+    ["12. Linhas totalmente vazias são ignoradas."],
+    ["13. CPF já cadastrado não tem nome, cargo nem admissão alterados."],
+    ["14. A importação só cadastra o colaborador. Não cria agendamento nem ocupa vaga."],
   ]);
   instrucoes["!cols"] = [{ wch: 96 }];
 
@@ -170,6 +190,52 @@ export function dataAdmissaoDaCelula(value: unknown): {
   return { iso, invalida: false };
 }
 
+function isoCivilDeDate(value: Date): string | null {
+  if (Number.isNaN(value.getTime())) return null;
+  const meiaNoiteUtc =
+    value.getUTCHours() === 0 &&
+    value.getUTCMinutes() === 0 &&
+    value.getUTCSeconds() === 0 &&
+    value.getUTCMilliseconds() === 0;
+  const year = meiaNoiteUtc ? value.getUTCFullYear() : value.getFullYear();
+  const month = (meiaNoiteUtc ? value.getUTCMonth() : value.getMonth()) + 1;
+  const day = meiaNoiteUtc ? value.getUTCDate() : value.getDate();
+  const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return isDataCalendarioIso(iso) ? iso : null;
+}
+
+/**
+ * Converte a célula para a data civil, sem deslocar o dia pelo fuso.
+ * Número é serial do Excel. Date usa o dia civil. Texto aceita DD/MM/AAAA.
+ */
+export function dataNascimentoDaCelula(value: unknown): {
+  iso: string | null;
+  situacao: "vazia" | "valida" | "invalida" | "futura";
+} {
+  if (value == null || value === "") return { iso: null, situacao: "vazia" };
+  if (typeof value === "number") {
+    const iso = excelSerialParaIso(value);
+    if (!iso) return { iso: null, situacao: "invalida" };
+    const classe = classificarDataNascimento(iso);
+    return classe.situacao === "valida"
+      ? { iso: classe.iso, situacao: "valida" }
+      : { iso: null, situacao: classe.situacao };
+  }
+  if (value instanceof Date) {
+    const iso = isoCivilDeDate(value);
+    if (!iso) return { iso: null, situacao: "invalida" };
+    const classe = classificarDataNascimento(iso);
+    return classe.situacao === "valida"
+      ? { iso: classe.iso, situacao: "valida" }
+      : { iso: null, situacao: classe.situacao };
+  }
+  const text = String(value).trim().replace(/\s+\d{1,2}:\d{2}(?::\d{2})?$/, "");
+  const classe = classificarDataNascimento(text);
+  return classe.situacao === "valida"
+    ? { iso: classe.iso, situacao: "valida" }
+    : { iso: null, situacao: classe.situacao };
+}
+
 function normalizarCabecalho(value: string): string {
   return value
     .trim()
@@ -180,7 +246,13 @@ function normalizarCabecalho(value: string): string {
 
 function indiceDasColunas(
   header: unknown[]
-): { nome: number; cpf: number; cargo: number; data: number } | null {
+): {
+  nome: number;
+  cpf: number;
+  cargo: number;
+  data: number;
+  nascimento: number | null;
+} | null {
   const mapa = new Map<string, number>();
   header.forEach((cell, index) => {
     const key = normalizarCabecalho(textoCelula(cell));
@@ -198,7 +270,12 @@ function indiceDasColunas(
   ) {
     return null;
   }
-  return { nome, cpf, cargo, data };
+  const nascimento =
+    mapa.get("data de nascimento") ??
+    mapa.get("data nascimento") ??
+    mapa.get("nascimento") ??
+    null;
+  return { nome, cpf, cargo, data, nascimento };
 }
 
 export function lerPlanilhaColaboradores(buffer: ArrayBuffer):
@@ -243,18 +320,31 @@ export function lerPlanilhaColaboradores(buffer: ArrayBuffer):
       dataBruta == null ||
       dataBruta === "" ||
       (typeof dataBruta === "string" && !dataBruta.trim());
+    const nascimentoBruto =
+      colunas.nascimento == null ? "" : row[colunas.nascimento];
+    const nascimentoVazio =
+      nascimentoBruto == null ||
+      nascimentoBruto === "" ||
+      (typeof nascimentoBruto === "string" && !nascimentoBruto.trim());
     const data = dataAdmissaoDaCelula(dataBruta);
-    if (!nome && !cpf && !cargo && dataVazia) continue;
-    linhas.push({
+    const nascimento = dataNascimentoDaCelula(nascimentoBruto);
+    if (!nome && !cpf && !cargo && dataVazia && nascimentoVazio) continue;
+    const linha: LinhaImportacaoColaborador = {
       linha: index + 1,
       nome,
       cpf,
       cargo,
-      dataAdmissao: data.invalida ? String(dataBruta).trim() : data.iso ?? "",
-    });
+      dataAdmissao: data.iso ?? "",
+      dataNascimento: nascimento.iso ?? "",
+    };
     if (data.invalida) {
-      linhas[linhas.length - 1].dataAdmissao = `__invalida__:${textoCelula(dataBruta) || String(dataBruta)}`;
+      linha.dataAdmissao = `__invalida__:${textoCelula(dataBruta) || String(dataBruta)}`;
     }
+    if (nascimento.situacao === "invalida" || nascimento.situacao === "futura") {
+      const bruto = textoCelula(nascimentoBruto) || String(nascimentoBruto);
+      linha.dataNascimento = `__${nascimento.situacao}__:${bruto}`;
+    }
+    linhas.push(linha);
   }
   return { ok: true, linhas };
 }
@@ -262,6 +352,19 @@ export function lerPlanilhaColaboradores(buffer: ArrayBuffer):
 function dataDaLinha(value: string): { iso: string | null; invalida: boolean } {
   if (value.startsWith("__invalida__:")) return { iso: null, invalida: true };
   return dataAdmissaoDaCelula(value);
+}
+
+function nascimentoDaLinha(value: string | null | undefined): {
+  iso: string | null;
+  situacao: "vazia" | "valida" | "invalida" | "futura";
+} {
+  const texto = String(value ?? "");
+  if (texto.startsWith("__futura__:")) return { iso: null, situacao: "futura" };
+  if (texto.startsWith("__invalida__:")) return { iso: null, situacao: "invalida" };
+  const classe = classificarDataNascimento(texto);
+  return classe.situacao === "valida"
+    ? { iso: classe.iso, situacao: "valida" }
+    : { iso: null, situacao: classe.situacao };
 }
 
 /**
@@ -287,12 +390,14 @@ export function avaliarImportacaoColaboradores(input: {
     const nome = normalizeNomeOcupante(linha.nome);
     const cpfInformado = normalizeCpfDigits(linha.cpf);
     const data = dataDaLinha(linha.dataAdmissao);
+    const nascimento = nascimentoDaLinha(linha.dataNascimento);
     const cargo = normalizeNomeOcupante(linha.cargo);
     const vazia =
       !nome &&
       !cpfInformado &&
       !cargo &&
-      !linha.dataAdmissao.trim();
+      !linha.dataAdmissao.trim() &&
+      !String(linha.dataNascimento ?? "").trim();
     if (vazia) continue;
 
     let invalida = false;
@@ -305,7 +410,22 @@ export function avaliarImportacaoColaboradores(input: {
       invalida = true;
     }
     if (data.invalida) {
-      erros.push({ linha: linha.linha, motivo: MENSAGEM_IMPORT_DATA });
+      erros.push({
+        linha: linha.linha,
+        campo: CAMPO_IMPORT_ADMISSAO,
+        motivo: MENSAGEM_IMPORT_DATA,
+      });
+      invalida = true;
+    }
+    if (nascimento.situacao === "invalida" || nascimento.situacao === "futura") {
+      erros.push({
+        linha: linha.linha,
+        campo: CAMPO_IMPORT_NASCIMENTO,
+        motivo:
+          nascimento.situacao === "futura"
+            ? MENSAGEM_IMPORT_NASCIMENTO_FUTURA
+            : MENSAGEM_IMPORT_NASCIMENTO,
+      });
       invalida = true;
     }
     if (invalida) continue;
@@ -315,6 +435,7 @@ export function avaliarImportacaoColaboradores(input: {
       cpf: cpfInformado,
       cargo,
       dataAdmissao: data.iso ?? "",
+      dataNascimento: nascimento.iso ?? "",
       cpfValido: isValidCPF(cpfInformado) ? cpfInformado : null,
     });
   }
@@ -345,6 +466,7 @@ export function avaliarImportacaoColaboradores(input: {
         cpf: linha.cpfValido ?? "",
         cargo: linha.cargo,
         dataAdmissao: linha.dataAdmissao,
+        dataNascimento: linha.dataNascimento ?? "",
       };
       if (linha.cpfValido && existentesNaEmpresa.has(linha.cpfValido)) {
         existentes.push(item);

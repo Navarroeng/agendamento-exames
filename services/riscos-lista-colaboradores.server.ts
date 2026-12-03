@@ -37,6 +37,7 @@ import { registrarAuditoriaServer } from "@/services/auditoria.server";
 import { assertProcessoRiscosNaoCanceladoNoServidor } from "@/services/riscos-campanha-cancelar.server";
 import { assertProcessoRiscosNaoPausadoNoServidor } from "@/services/riscos-processo-pausa.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
+import { nascimentosRecuperadosDoCliente } from "@/services/colaborador-nascimento.server";
 
 export type AlvoListaColaboradores = {
   orcamentoId: string | null;
@@ -258,6 +259,29 @@ function vinculoDaLinha(linha: Pick<ClienteColaboradorLinha, "id">): string {
   return linha.id.trim();
 }
 
+const SELECT_FICHA =
+  "id, cpf_vinculo, nome, cargo, cpf_cadastro, data_nascimento, cadastro_editado_em";
+
+async function lerFichasExistentes(
+  clienteId: string,
+  vinculos: string[]
+): Promise<Map<string, FichaColaboradorCadastro>> {
+  const mapa = new Map<string, FichaColaboradorCadastro>();
+  const unicos = Array.from(new Set(vinculos.map((item) => item.trim()).filter(Boolean)));
+  if (unicos.length === 0) return mapa;
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("cliente_colaboradores")
+    .select(SELECT_FICHA)
+    .eq("cliente_id", clienteId)
+    .in("cpf_vinculo", unicos);
+  if (error) throw error;
+  for (const row of (data ?? []) as FichaRow[]) {
+    mapa.set(row.cpf_vinculo, mapFicha(row));
+  }
+  return mapa;
+}
+
 async function listarAtivos(clienteId: string): Promise<ClienteColaboradorLinha[]> {
   const { colaboradores } = await listarColaboradoresPortal(clienteId);
   return colaboradores.filter((linha) => isSituacaoEquipeAtual(linha.situacao));
@@ -333,7 +357,8 @@ async function garantirFichas(
 
 function pessoasDosAtivos(
   ativos: ClienteColaboradorLinha[],
-  fichas: Map<string, FichaColaboradorCadastro>
+  fichas: Map<string, FichaColaboradorCadastro>,
+  recuperados: ReadonlyMap<string, string> = new Map()
 ): PessoaListaPesquisa[] {
   const pessoas: PessoaListaPesquisa[] = [];
   for (const ativo of ativos) {
@@ -346,7 +371,15 @@ function pessoasDosAtivos(
       cargoConsolidado: ativo.cargo,
       ficha,
     });
-    pessoas.push({ colaboradorId: ficha.id, ...dados });
+    const nascimento =
+      parseDataNascimentoBr(dados.dataNascimento) ??
+      recuperados.get(ativo.id) ??
+      null;
+    pessoas.push({
+      colaboradorId: ficha.id,
+      ...dados,
+      dataNascimento: nascimento,
+    });
   }
   return pessoas;
 }
@@ -518,7 +551,8 @@ export async function reconciliarListaColaboradores(input: {
   }
 
   const fichas = await garantirFichas(alvo.clienteId, ativos);
-  const pessoas = pessoasDosAtivos(ativos, fichas);
+  const recuperados = await nascimentosRecuperadosDoCliente(alvo.clienteId, ativos);
+  const pessoas = pessoasDosAtivos(ativos, fichas, recuperados);
   const selecaoAtual = await lerSelecao(alvo);
   const selecao = selecaoAposAtualizacao({
     ativosIds: pessoas.map((pessoa) => pessoa.colaboradorId),
@@ -825,14 +859,26 @@ export async function enriquecerColaboradoresComCadastro(
 ): Promise<ColaboradorCadastroAdmin[]> {
   const ativos = linhas.filter((linha) => isSituacaoEquipeAtual(linha.situacao));
   const fichas = await garantirFichas(clienteId, ativos);
+  const demais = await lerFichasExistentes(
+    clienteId,
+    linhas
+      .filter((linha) => !fichas.has(vinculoDaLinha(linha)))
+      .map((linha) => vinculoDaLinha(linha))
+  );
+  for (const [vinculo, ficha] of Array.from(demais.entries())) {
+    fichas.set(vinculo, ficha);
+  }
+  const recuperados = await nascimentosRecuperadosDoCliente(clienteId, linhas);
   return linhas.map((linha) => {
     const vinculo = vinculoDaLinha(linha);
     const ficha = fichas.get(vinculo);
+    const recuperado = recuperados.get(linha.id) ?? null;
     if (!ficha || !isSituacaoEquipeAtual(linha.situacao)) {
+      const fichaNascimento = parseDataNascimentoBr(ficha?.dataNascimento ?? null);
       return {
         ...linha,
-        colaboradorId: null,
-        dataNascimento: null,
+        colaboradorId: ficha?.id ?? linha.colaboradorId ?? null,
+        dataNascimento: fichaNascimento ?? recuperado,
         nomeCadastro: linha.nome,
         cpfCadastro: linha.cpfDigits,
         cargoCadastro: linha.cargo,
@@ -847,7 +893,8 @@ export async function enriquecerColaboradoresComCadastro(
     return {
       ...linha,
       colaboradorId: ficha.id,
-      dataNascimento: dados.dataNascimento,
+      dataNascimento:
+        parseDataNascimentoBr(dados.dataNascimento) ?? recuperado,
       nomeCadastro: dados.nome,
       cpfCadastro: dados.cpf,
       cargoCadastro: dados.cargo,

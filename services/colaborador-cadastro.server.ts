@@ -14,6 +14,7 @@ import {
   type LinhaImportacaoColaborador,
 } from "@/lib/colaborador-importacao";
 import { idLinhaImportacao } from "@/lib/colaborador-importacao-id";
+import { nascimentoImportadoGravavel } from "@/lib/colaborador-nascimento";
 import { TIPO_CADASTRO, isUuid } from "@/lib/colaborador-movimentacoes";
 import { propagarCadastroColaborador } from "@/lib/colaborador-cadastro-gravacao";
 import { isDataCalendarioIso } from "@/lib/colaborador-movimentacoes";
@@ -180,13 +181,32 @@ export async function salvarCadastroColaborador(params: {
       console.error("[colaborador-cadastro] ficha", enrichErr);
     }
   }
-  return { ok: true, ...lista };
+  return { ok: true, ...(await listaEnriquecida(clienteId)) };
 }
 
 type ResultadoLista = {
   colaboradores: Awaited<ReturnType<typeof listarColaboradoresPortal>>["colaboradores"];
   resumo: Awaited<ReturnType<typeof listarColaboradoresPortal>>["resumo"];
 };
+
+async function listaEnriquecida(clienteId: string): Promise<ResultadoLista> {
+  const lista = await listarColaboradoresPortal(clienteId);
+  try {
+    const { enriquecerColaboradoresComCadastro } = await import(
+      "@/services/riscos-lista-colaboradores.server"
+    );
+    return {
+      colaboradores: await enriquecerColaboradoresComCadastro(
+        clienteId,
+        lista.colaboradores
+      ),
+      resumo: lista.resumo,
+    };
+  } catch (error) {
+    console.error("[colaborador-cadastro] nascimento", error);
+    return lista;
+  }
+}
 
 function cadastroIndisponivel(error: { code?: string; message?: string }): boolean {
   return (
@@ -210,7 +230,7 @@ async function gravarColaboradorManual(params: {
   id?: string | null;
   conferirCpfExistente?: boolean;
 }): Promise<
-  | { ok: true; repetido: boolean }
+  | { ok: true; repetido: boolean; id: string }
   | { ok: false; error: string; status: number }
 > {
   const clienteId = params.clienteId.trim();
@@ -259,7 +279,7 @@ async function gravarColaboradorManual(params: {
   if (insert.error) {
     const message = String(insert.error.message ?? "");
     if (insert.error.code === "23505" && /pkey|primary key/i.test(message)) {
-      return { ok: true, repetido: true };
+      return { ok: true, repetido: true, id };
     }
     if (insert.error.code === "23505") {
       return { ok: false, error: MENSAGEM_CPF_DUPLICADO, status: 409 };
@@ -284,7 +304,11 @@ async function gravarColaboradorManual(params: {
     if (!admissao.ok) return admissao;
   }
 
-  return { ok: true, repetido: false };
+  return {
+    ok: true,
+    repetido: false,
+    id: String(insert.data?.id ?? id),
+  };
 }
 
 /**
@@ -297,6 +321,7 @@ export async function criarColaboradorManual(params: {
   cpf: string | null;
   cargo: string | null;
   dataAdmissao: string | null;
+  dataNascimento?: string | null;
   actor: AuditoriaUsuarioContext;
 }): Promise<
   | ({ ok: true } & ResultadoLista)
@@ -312,7 +337,28 @@ export async function criarColaboradorManual(params: {
     conferirCpfExistente: true,
   });
   if (!gravado.ok) return gravado;
-  return { ok: true, ...(await listarColaboradoresPortal(clienteId)) };
+  const nascimento = String(params.dataNascimento ?? "").trim();
+  if (nascimento) {
+    const lista = await listarColaboradoresPortal(clienteId);
+    const cpf = cpfGravado(params.cpf);
+    const pessoa = cpf
+      ? lista.colaboradores.find((linha) => linha.cpfDigits === cpf)
+      : lista.colaboradores.find((linha) => linha.cadastroId === gravado.id);
+    if (pessoa) {
+      const { sincronizarFichaAposEdicao } = await import(
+        "@/services/riscos-lista-colaboradores.server"
+      );
+      await sincronizarFichaAposEdicao({
+        clienteId,
+        vinculoAnterior: pessoa.id,
+        dataNascimento: nascimento,
+        linhas: lista.colaboradores,
+        cadastroId: pessoa.cadastroId,
+        cpfNovo: pessoa.cpfDigits || null,
+      });
+    }
+  }
+  return { ok: true, ...(await listaEnriquecida(clienteId)) };
 }
 
 async function lerMarcadorImportacao(
@@ -408,7 +454,7 @@ export async function importarColaboradoresLote(params: {
       adicionados: jaConcluido.adicionados,
       jaCadastrados: jaConcluido.jaCadastrados,
       reenvio: true,
-      ...(await listarColaboradoresPortal(clienteId)),
+      ...(await listaEnriquecida(clienteId)),
     };
   }
   if (marcadorAtual && !marcadorAtual.cancelado_em) {
@@ -425,7 +471,7 @@ export async function importarColaboradoresLote(params: {
       adicionados: esperado.adicionados,
       jaCadastrados: esperado.jaCadastrados,
       reenvio: true,
-      ...(await listarColaboradoresPortal(clienteId)),
+      ...(await listaEnriquecida(clienteId)),
     };
   }
 
@@ -463,7 +509,7 @@ export async function importarColaboradoresLote(params: {
           adicionados: esperado.adicionados,
           jaCadastrados: esperado.jaCadastrados,
           reenvio: true,
-          ...(await listarColaboradoresPortal(clienteId)),
+          ...(await listaEnriquecida(clienteId)),
         };
       }
       return {
@@ -505,6 +551,28 @@ export async function importarColaboradoresLote(params: {
       }
       adicionados += 1;
     }
+    const listaNascimento = await listarColaboradoresPortal(clienteId);
+    const { sincronizarFichaAposEdicao } = await import(
+      "@/services/riscos-lista-colaboradores.server"
+    );
+    for (const linha of [...previa.novos, ...previa.existentes]) {
+      const iso = nascimentoImportadoGravavel(linha.dataNascimento);
+      if (!iso) continue;
+      const pessoa = linha.cpf
+        ? listaNascimento.colaboradores.find((item) => item.cpfDigits === linha.cpf)
+        : listaNascimento.colaboradores.find(
+            (item) => item.cadastroId === idLinhaImportacao(confirmacaoId, linha.linha)
+          );
+      if (!pessoa) continue;
+      await sincronizarFichaAposEdicao({
+        clienteId,
+        vinculoAnterior: pessoa.id,
+        dataNascimento: iso,
+        linhas: listaNascimento.colaboradores,
+        cadastroId: pessoa.cadastroId,
+        cpfNovo: pessoa.cpfDigits || null,
+      });
+    }
     const { error } = await admin
       .from("colaborador_movimentacoes")
       .update({
@@ -531,6 +599,6 @@ export async function importarColaboradoresLote(params: {
     adicionados,
     jaCadastrados,
     reenvio: false,
-    ...(await listarColaboradoresPortal(clienteId)),
+    ...(await listaEnriquecida(clienteId)),
   };
 }
