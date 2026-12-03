@@ -19,7 +19,8 @@ export function hojeCivilIso(now: Date = new Date()): string {
  * apenas como âncora de dia/mês/ano, sem deslocar o fuso.
  */
 export function parseDataNascimentoBr(
-  value: string | null | undefined
+  value: string | null | undefined,
+  opcoes?: { permitirFutura?: boolean }
 ): string | null {
   const raw = String(value ?? "").trim();
   if (!raw) return null;
@@ -68,7 +69,7 @@ export function parseDataNascimentoBr(
   const civil = `${year}-${mm}-${dd}`;
 
   // Não aceitar data futura (comparação civil local).
-  if (civil > hojeCivilIso()) return null;
+  if (!opcoes?.permitirFutura && civil > hojeCivilIso()) return null;
 
   return civil;
 }
