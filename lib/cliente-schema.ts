@@ -20,9 +20,9 @@
 export const CLIENTE_DB_COLUMNS =
   "id, nome, cnpj, procuracao, disponivel_agendamento, agendamento_bloqueio_manual, agendamento_bloqueio_motivo, agendamento_bloqueado_em, agendamento_bloqueado_por, contato, telefone, email, endereco, setor, created_at" as const;
 
-/** Colunas para busca normalizada (inclui contatos legados). */
+/** Colunas para busca normalizada (inclui contatos e endereço legados). */
 export const CLIENTE_LIST_COLUMNS =
-  "id, nome, cnpj, procuracao, disponivel_agendamento, agendamento_bloqueio_manual, email, telefone, contato, created_at" as const;
+  "id, nome, cnpj, procuracao, disponivel_agendamento, agendamento_bloqueio_manual, email, telefone, contato, endereco, setor, created_at" as const;
 
 /** Colunas mínimas para selects e autocompletes (carrega todos os clientes). */
 export const CLIENTE_SELECT_COLUMNS =
