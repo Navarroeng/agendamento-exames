@@ -18,7 +18,10 @@ import {
   resumirMensalidadesCobrancas,
   resumirPagarClinicas,
   resumirReceberExames,
+  prazoVencimentoCurto,
   saldoFaturaExameEmitida,
+  textoExibindoVencimentos,
+  vencimentoEmDestaque,
   vencimentosNaJanela,
 } from "../lib/dashboard-gerencial";
 import {
@@ -693,6 +696,60 @@ run("vencimentos começam hoje e mantêm renovação já registrada", () => {
   assert.ok(sessenta.total > trinta.total);
 });
 
+run("prazo curto, destaque e lista parcial dos vencimentos", () => {
+  const hoje = "2026-12-03";
+  assert.equal(prazoVencimentoCurto(hoje, hoje), "Vence hoje");
+  assert.equal(prazoVencimentoCurto(hoje, "2026-12-04"), "Em 1 dia");
+  assert.equal(prazoVencimentoCurto(hoje, "2026-12-05"), "Em 2 dias");
+  assert.equal(vencimentoEmDestaque(hoje, hoje), true);
+  assert.equal(vencimentoEmDestaque(hoje, "2026-12-10"), true);
+  assert.equal(vencimentoEmDestaque(hoje, "2026-12-11"), false);
+  assert.equal(textoExibindoVencimentos(5, 14), "Exibindo 5 de 14 contratos");
+  assert.equal(textoExibindoVencimentos(4, 4), null);
+
+  const contratos = Array.from({ length: 6 }, (_, indice) =>
+    contrato({
+      id: `parcial-${indice}`,
+      status: "ativo",
+      data_fim: `2026-12-${String(3 + indice).padStart(2, "0")}`,
+      cliente_id: `cli-${indice}`,
+      numero: `CTR-${indice}`,
+    })
+  );
+  const parcial = vencimentosNaJanela({ contratos, hojeIso: hoje, dias: 30 });
+  assert.equal(parcial.total, 6);
+  assert.deepEqual(
+    parcial.linhas.map((linha) => linha.contratoId),
+    ["parcial-0", "parcial-1", "parcial-2", "parcial-3", "parcial-4"]
+  );
+  assert.equal(
+    textoExibindoVencimentos(parcial.linhas.length, parcial.total),
+    "Exibindo 5 de 6 contratos"
+  );
+
+  const vazio = vencimentosNaJanela({ contratos: [], hojeIso: hoje, dias: 30 });
+  assert.equal(vazio.total, 0);
+  assert.equal(vazio.linhas.length, 0);
+
+  const distante = contrato({
+    id: "distante",
+    status: "ativo",
+    data_fim: "2027-02-20",
+  });
+  assert.equal(
+    vencimentosNaJanela({ contratos: [distante], hojeIso: hoje, dias: 30 }).total,
+    0
+  );
+  assert.equal(
+    vencimentosNaJanela({ contratos: [distante], hojeIso: hoje, dias: 60 }).total,
+    0
+  );
+  assert.equal(
+    vencimentosNaJanela({ contratos: [distante], hojeIso: hoje, dias: 90 }).total,
+    1
+  );
+});
+
 function parcelaCobranca(
   partial: Partial<CobrancaParcela> &
     Pick<CobrancaParcela, "id" | "vencimentoIso" | "valor">
@@ -836,6 +893,18 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
     gerencial,
     /grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5/
   );
+  assert.match(gerencial, /Ver lista completa/);
+  assert.match(gerencial, /A partir de \{formatDateBR\(hoje\)\}/);
+  assert.match(gerencial, /href=\{href\}/);
+  assert.match(gerencial, />Cliente</);
+  assert.match(gerencial, />Vencimento</);
+  assert.match(gerencial, />Situação</);
+  assert.match(gerencial, /line-clamp-2/);
+  assert.match(gerencial, /Renovação registrada/);
+  assert.match(gerencial, /prazoVencimentoCurto/);
+  assert.match(gerencial, /textoExibindoVencimentos/);
+  assert.match(gerencial, /sm:hidden/);
+  assert.equal(gerencial.includes("overflow-x-auto"), false);
   assert.match(api, /created_at/);
   assert.match(api, /orcamento_itens\(servico_nome, valor_total\)/);
   assert.match(api, /resumirCarteiraOrcamentos\(/);
