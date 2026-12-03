@@ -180,6 +180,7 @@ run("fechado e renovação usam a Gestão Comercial e o valor é parte do total"
   ];
   const resumo = resumirFechadoMes(rows, [], 2026, 8);
   assert.equal(resumo.fechado.valor, 2000);
+  assert.equal(resumo.fechado.mensalidades, 0);
   assert.equal(resumo.fechado.quantidade, 2);
   assert.equal(resumo.fechado.novos, 1);
   assert.equal(resumo.fechado.renovacoes, 1);
@@ -214,6 +215,7 @@ run("mês histórico traz valor e deixa quantidade indisponível", () => {
   assert.equal(resumo.fechado.valor, 800);
   assert.equal(resumo.fechado.origem, "historico_manual");
   assert.equal(resumo.fechado.quantidade, null);
+  assert.equal(resumo.fechado.mensalidades, null);
   assert.equal(resumo.renovados.quantidade, null);
   assert.equal(resumo.renovados.valor, null);
   const marco = resumo.evolucao.serie.find((item) => item.mes === 3);
@@ -298,7 +300,104 @@ run("orçamento revisado entra uma vez e os status finais ficam de fora", () => 
   assert.equal(novembro.valor, 870);
   assert.equal(janeiro.quantidade, 0);
   assert.equal(janeiro.valor, 0);
+  assert.equal(janeiro.mensalidades, 0);
   assert.equal(janeiro.rotulo, "Propostas criadas no mês");
+});
+
+run("mensalidades somam o valor mensal vigente de novos, renovações e propostas", () => {
+  const rows = [
+    fechamento({
+      aprovacaoId: "novo",
+      contratoId: "c-novo",
+      aprovadoEm: "2026-08-10",
+      origem: "google",
+      valorFechado: 1960,
+      valorMensalContratado: 130,
+    }),
+    fechamento({
+      aprovacaoId: "ren",
+      contratoId: "c-ren",
+      aprovadoEm: "2026-08-18",
+      origem: "renovacao",
+      valorFechado: 2800,
+      valorMensalContratado: 200,
+    }),
+    fechamento({
+      aprovacaoId: "avulso",
+      contratoId: "c-avulso",
+      aprovadoEm: "2026-08-20",
+      origem: "indicacao",
+      valorFechado: 450,
+      valorMensalContratado: null,
+    }),
+    fechamento({
+      aprovacaoId: "julho",
+      contratoId: "c-julho",
+      aprovadoEm: "2026-07-04",
+      origem: "google",
+      valorFechado: 1200,
+      valorMensalContratado: 90,
+    }),
+  ];
+  const agosto = resumirFechadoMes(rows, [], 2026, 8);
+  const julho = resumirFechadoMes(rows, [], 2026, 7);
+  const setembro = resumirFechadoMes(rows, [], 2026, 9);
+  assert.equal(agosto.fechado.valor, 5210);
+  assert.equal(agosto.fechado.novos, 2);
+  assert.equal(agosto.fechado.renovacoes, 1);
+  assert.equal(agosto.fechado.mensalidades, 330);
+  assert.equal(julho.fechado.mensalidades, 90);
+  assert.equal(julho.fechado.valor, 1200);
+  assert.equal(setembro.fechado.valor, 0);
+  assert.equal(setembro.fechado.mensalidades, 0);
+
+  const propostas = [
+    {
+      id: "aberta",
+      status: "em_negociacao",
+      valor_total: 530,
+      created_at: "2026-11-08T15:00:00.000Z",
+      data_proposta: "2026-12-03",
+      updated_at: "2026-12-03T12:00:00.000Z",
+      itens: [
+        { servico_nome: "Gestão SST - Mensal", valor_total: 180 },
+        { servico_nome: "PGR", valor_total: 350 },
+      ],
+    },
+    {
+      id: "aberta",
+      status: "enviado",
+      valor_total: 100,
+      created_at: "2026-12-01T12:00:00.000Z",
+      itens: [{ servico_nome: "Gestão SST - Mensal", valor_total: 100 }],
+    },
+    {
+      id: "pontual",
+      status: "em_elaboracao",
+      valor_total: 450,
+      created_at: "2026-11-12T12:00:00.000Z",
+      itens: [{ servico_nome: "LTCAT", valor_total: 450 }],
+    },
+    {
+      id: "dezembro",
+      status: "enviado",
+      valor_total: 130,
+      created_at: "2026-12-06T12:00:00.000Z",
+      itens: [{ servico_nome: "Gestão SST - Mensal", valor_total: 130 }],
+    },
+  ];
+  const novembro = resumirCarteiraOrcamentos(propostas, 2026, 11);
+  const dezembro = resumirCarteiraOrcamentos(propostas, 2026, 12);
+  const janeiro = resumirCarteiraOrcamentos(propostas, 2026, 1);
+  assert.equal(novembro.quantidade, 2);
+  assert.equal(novembro.valor, 980);
+  assert.equal(novembro.mensalidades, 180);
+  assert.equal(dezembro.quantidade, 1);
+  assert.equal(dezembro.valor, 130);
+  assert.equal(dezembro.mensalidades, 130);
+  assert.equal(janeiro.quantidade, 0);
+  assert.equal(janeiro.valor, 0);
+  assert.equal(janeiro.mensalidades, 0);
 });
 
 run("fatura revisada, paga, cancelada e vencida seguem o saldo de exames", () => {
@@ -472,7 +571,8 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /listarFechamentosGestaoComercial/);
   assert.match(api, /buildResumoClinicasMes|resumirPagarClinicas/);
   assert.match(api, /created_at/);
-  assert.match(api, /resumirCarteiraOrcamentos\(orcamentos, ano, mes\)/);
+  assert.match(api, /orcamento_itens\(servico_nome, valor_total\)/);
+  assert.match(api, /resumirCarteiraOrcamentos\(/);
 });
 
 console.log("dashboard gerencial ok");

@@ -160,7 +160,9 @@ export async function carregarDashboardGerencial(
       lerTodosOsLotes(async (from, to) => {
         const { data, error } = await supabase
           .from("orcamentos")
-          .select("id, status, valor_total, created_at")
+          .select(
+            "id, status, valor_total, created_at, orcamento_itens(servico_nome, valor_total)"
+          )
           .order("id", { ascending: true })
           .range(from, to);
         if (error) throw error;
@@ -169,6 +171,10 @@ export async function carregarDashboardGerencial(
           status: string;
           valor_total: number | string | null;
           created_at: string | null;
+          orcamento_itens: {
+            servico_nome: string | null;
+            valor_total: number | string | null;
+          }[] | null;
         }[];
       }),
       lerTodosOsLotes(async (from, to) => {
@@ -253,7 +259,17 @@ export async function carregarDashboardGerencial(
     mes,
     hoje,
     fechado: comercial.fechado,
-    orcamentos: resumirCarteiraOrcamentos(orcamentos, ano, mes),
+    orcamentos: resumirCarteiraOrcamentos(
+      orcamentos.map((orcamento) => ({
+        id: orcamento.id,
+        status: orcamento.status,
+        valor_total: orcamento.valor_total,
+        created_at: orcamento.created_at,
+        itens: orcamento.orcamento_itens ?? [],
+      })),
+      ano,
+      mes
+    ),
     pagar: resumirPagarClinicas({
       ano,
       mes,
