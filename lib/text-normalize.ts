@@ -59,7 +59,7 @@ export function isUppercaseField(
 
 export const UPPERCASE_FIELDS_BY_MODULE = {
   agendamento: ["colaborador"],
-  cliente: ["nome"],
+  cliente: ["nome", "setor", "contato"],
   cargo: ["nome"],
   clinica: [
     "razao_social",

@@ -18,6 +18,13 @@ import { useClienteEdit } from "@/hooks/useClienteEdit";
 import { useClienteServicosPontuais } from "@/hooks/useClienteServicosPontuais";
 import { AUDITORIA_ACOES, AUDITORIA_MODULOS } from "@/lib/auditoria";
 import { resolveClienteCnpjError } from "@/lib/cliente-cnpj";
+import {
+  CLIENTE_DADO_NAO_INFORMADO,
+  CLIENTE_SETOR_MAX_LENGTH,
+  completarDadosCadastraisCliente,
+  textoCadastral,
+  type OrcamentoDadosCadastraisFonte,
+} from "@/lib/cliente-dados-cadastrais";
 import { formatVigenciaContrato } from "@/lib/cliente-contrato-mappers";
 import { normalizeClienteProcuracao } from "@/lib/cliente-procuracao";
 import {
@@ -40,6 +47,7 @@ import {
   registrarDisponivelAgendamentoClienteAlterada,
   registrarProcuracaoClienteAlterada,
 } from "@/services/cliente-procuracao-audit.service";
+import { listarFontesCadastraisDeOrcamentosAprovados } from "@/services/cliente-dados-cadastrais.service";
 import { atualizarCliente } from "@/services/cliente.service";
 
 interface ClienteViewModalProps {
@@ -52,8 +60,18 @@ interface ClienteViewModalProps {
   secaoInicial?: "colaboradores" | null;
 }
 
-const VALIDATION_MESSAGE =
-  "Preencha Nome da empresa e CNPJ antes de salvar.";
+function leituraCadastral(
+  valor: string,
+  cadastro: string | null | undefined,
+  carregando: boolean,
+  formatar?: (valor: string) => string
+): string {
+  if (textoCadastral(valor)) {
+    return formatar ? formatar(valor) : valor;
+  }
+  if (carregando && !textoCadastral(cadastro)) return "…";
+  return CLIENTE_DADO_NAO_INFORMADO;
+}
 
 function InfoItem({
   label,
@@ -96,9 +114,16 @@ export function ClienteViewModal({
     cancelEditing,
     buildPayload: buildClientePayload,
     validate: validateCliente,
+    erros: errosCliente,
+    reportarErroSalvar,
     saving: savingCliente,
     setSaving: setSavingCliente,
   } = useClienteEdit(cliente);
+  const [fontesOrcamento, setFontesOrcamento] = useState<
+    OrcamentoDadosCadastraisFonte[]
+  >([]);
+  const [fontesLoading, setFontesLoading] = useState(false);
+  const [fontesErro, setFontesErro] = useState<string | null>(null);
 
   const {
     contratos,
@@ -214,13 +239,51 @@ export function ClienteViewModal({
     contratoSectionRef.current?.scrollIntoView({ block: "start" });
   }, [cliente, scrollToContratoSst, loading]);
 
-  if (!cliente) return null;
-
-  const handleSaveCliente = async () => {
-    if (!validateCliente()) {
-      toast.error(VALIDATION_MESSAGE);
+  useEffect(() => {
+    if (!cliente?.id) {
+      setFontesOrcamento([]);
+      setFontesLoading(false);
+      setFontesErro(null);
       return;
     }
+
+    let cancelado = false;
+    setFontesLoading(true);
+    setFontesErro(null);
+    void listarFontesCadastraisDeOrcamentosAprovados(cliente.id)
+      .then((fontes) => {
+        if (!cancelado) setFontesOrcamento(fontes);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelado) {
+          setFontesOrcamento([]);
+          setFontesErro(
+            "Não foi possível consultar os orçamentos vinculados."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelado) setFontesLoading(false);
+      });
+
+    return () => {
+      cancelado = true;
+    };
+  }, [cliente?.id]);
+
+  const dadosEfetivos = useMemo(
+    () =>
+      cliente
+        ? completarDadosCadastraisCliente(cliente, fontesOrcamento)
+        : null,
+    [cliente, fontesOrcamento]
+  );
+
+  if (!cliente || !dadosEfetivos) return null;
+
+  const handleSaveCliente = async () => {
+    if (!validateCliente()) return;
 
     setSavingCliente(true);
     try {
@@ -264,26 +327,28 @@ export function ClienteViewModal({
     } catch (err) {
       console.error(err);
       const cnpjMessage = resolveClienteCnpjError(err);
-      if (cnpjMessage) {
-        toast.error(cnpjMessage);
-        return;
-      }
       const message =
-        err && typeof err === "object" && "message" in err
+        cnpjMessage ||
+        (err && typeof err === "object" && "message" in err
           ? String((err as { message: unknown }).message)
-          : "";
-      toast.error(message || "Erro ao atualizar cliente");
+          : "");
+      reportarErroSalvar(message || "Erro ao atualizar cliente");
     } finally {
       setSavingCliente(false);
     }
   };
 
   const displayNome = formatClienteNomeDisplay(
-    editingCliente ? clienteForm.nome : cliente.nome
+    editingCliente ? clienteForm.nome : dadosEfetivos.nome
   );
   const displayCnpj = editingCliente
     ? clienteForm.cnpj
-    : formatCNPJ(cliente.cnpj);
+    : leituraCadastral(
+        dadosEfetivos.cnpj,
+        cliente.cnpj,
+        fontesLoading,
+        formatCNPJ
+      );
 
   return (
     <>
@@ -340,7 +405,8 @@ export function ClienteViewModal({
                     <button
                       type="button"
                       className="btn !px-4 !py-2 text-xs"
-                      onClick={startEditing}
+                      onClick={() => startEditing(dadosEfetivos)}
+                      disabled={fontesLoading}
                     >
                       Editar cliente
                     </button>
@@ -376,14 +442,33 @@ export function ClienteViewModal({
                 )}
               </div>
 
+              {fontesErro ? (
+                <p className="mb-3 text-xs font-medium text-brand-red" role="alert">
+                  {fontesErro}
+                </p>
+              ) : null}
+
               {editingCliente ? (
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Field label={<>Nome da empresa <RequiredMark /></>}>
+                  {errosCliente.form ? (
+                    <p
+                      className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-sm font-semibold text-[#b91c1c] md:col-span-2"
+                      role="alert"
+                    >
+                      {errosCliente.form}
+                    </p>
+                  ) : null}
+                  <Field label={<>Nome / Razão social <RequiredMark /></>}>
                     <input
                       className="field-input uppercase"
                       value={clienteForm.nome}
                       onChange={(e) => setClienteField("nome", e.target.value)}
                     />
+                    {errosCliente.nome ? (
+                      <p className="text-xs font-medium text-brand-red">
+                        {errosCliente.nome}
+                      </p>
+                    ) : null}
                   </Field>
                   <Field label={<>CNPJ <RequiredMark /></>}>
                     <input
@@ -391,6 +476,77 @@ export function ClienteViewModal({
                       value={clienteForm.cnpj}
                       onChange={(e) =>
                         setClienteField("cnpj", maskCNPJInput(e.target.value))
+                      }
+                    />
+                    {errosCliente.cnpj ? (
+                      <p className="text-xs font-medium text-brand-red">
+                        {errosCliente.cnpj}
+                      </p>
+                    ) : null}
+                  </Field>
+                  <Field label="Setor / atividade">
+                    <div className="relative">
+                      <input
+                        className="field-input pr-14 uppercase"
+                        maxLength={CLIENTE_SETOR_MAX_LENGTH}
+                        value={clienteForm.setor}
+                        onChange={(e) =>
+                          setClienteField(
+                            "setor",
+                            e.target.value.slice(0, CLIENTE_SETOR_MAX_LENGTH)
+                          )
+                        }
+                      />
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute bottom-1.5 right-2.5 text-[10px] tabular-nums text-[#94a3b8]"
+                      >
+                        {clienteForm.setor.length} / {CLIENTE_SETOR_MAX_LENGTH}
+                      </span>
+                    </div>
+                    {errosCliente.setor ? (
+                      <p className="text-xs font-medium text-brand-red">
+                        {errosCliente.setor}
+                      </p>
+                    ) : null}
+                  </Field>
+                  <Field label="Nome do contato">
+                    <input
+                      className="field-input uppercase"
+                      value={clienteForm.contato}
+                      onChange={(e) =>
+                        setClienteField("contato", e.target.value)
+                      }
+                    />
+                  </Field>
+                  <Field label="Endereço completo" className="md:col-span-2">
+                    <input
+                      className="field-input"
+                      value={clienteForm.endereco}
+                      onChange={(e) =>
+                        setClienteField("endereco", e.target.value)
+                      }
+                    />
+                  </Field>
+                  <Field label="E-mail">
+                    <input
+                      type="email"
+                      className="field-input"
+                      value={clienteForm.email}
+                      onChange={(e) => setClienteField("email", e.target.value)}
+                    />
+                    {errosCliente.email ? (
+                      <p className="text-xs font-medium text-brand-red">
+                        {errosCliente.email}
+                      </p>
+                    ) : null}
+                  </Field>
+                  <Field label="Telefone">
+                    <input
+                      className="field-input"
+                      value={clienteForm.telefone}
+                      onChange={(e) =>
+                        setClienteField("telefone", e.target.value)
                       }
                     />
                   </Field>
@@ -412,12 +568,68 @@ export function ClienteViewModal({
                   </Field>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <InfoItem
-                    label="Nome"
-                    value={formatClienteNomeDisplay(cliente.nome)}
+                    label="Nome / Razão social"
+                    value={leituraCadastral(
+                      dadosEfetivos.nome,
+                      cliente.nome,
+                      fontesLoading,
+                      formatClienteNomeDisplay
+                    )}
                   />
-                  <InfoItem label="CNPJ" value={formatCNPJ(cliente.cnpj)} />
+                  <InfoItem
+                    label="CNPJ"
+                    value={leituraCadastral(
+                      dadosEfetivos.cnpj,
+                      cliente.cnpj,
+                      fontesLoading,
+                      formatCNPJ
+                    )}
+                  />
+                  <InfoItem
+                    label="Setor / atividade"
+                    value={leituraCadastral(
+                      dadosEfetivos.setor,
+                      cliente.setor,
+                      fontesLoading,
+                      formatClienteNomeDisplay
+                    )}
+                  />
+                  <InfoItem
+                    label="Nome do contato"
+                    value={leituraCadastral(
+                      dadosEfetivos.contato,
+                      cliente.contato,
+                      fontesLoading,
+                      formatClienteNomeDisplay
+                    )}
+                  />
+                  <InfoItem
+                    label="Endereço completo"
+                    className="md:col-span-2"
+                    value={leituraCadastral(
+                      dadosEfetivos.endereco,
+                      cliente.endereco,
+                      fontesLoading
+                    )}
+                  />
+                  <InfoItem
+                    label="E-mail"
+                    value={leituraCadastral(
+                      dadosEfetivos.email,
+                      cliente.email,
+                      fontesLoading
+                    )}
+                  />
+                  <InfoItem
+                    label="Telefone"
+                    value={leituraCadastral(
+                      dadosEfetivos.telefone,
+                      cliente.telefone,
+                      fontesLoading
+                    )}
+                  />
                   <InfoItem label="Procuração" value={procuracaoLabel} />
                   <InfoItem
                     label="Disponível para agendamento"
