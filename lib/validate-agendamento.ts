@@ -10,6 +10,7 @@ import {
   isAsoRetornoAoTrabalho,
 } from "@/lib/agendamento-aso-retorno-trabalho";
 import { isValidCPF } from "@/lib/cpf";
+import { parseDataNascimentoBr } from "@/lib/date-br";
 import { SIM_NAO } from "@/lib/constants";
 import {
   isValidDateBR,
@@ -33,6 +34,9 @@ export const VALIDATION_TOAST_MESSAGE =
 
 export const CPF_COLABORADOR_TOAST =
   "Informe um CPF válido do colaborador.";
+
+export const NASCIMENTO_COLABORADOR_TOAST =
+  "Informe a data de nascimento no formato DD/MM/AAAA ou deixe o campo em branco.";
 
 export const ESOCIAL_RECIBO_TOAST =
   "Informe o Nº Recibo completo do e-Social.";
@@ -131,6 +135,13 @@ export function getAgendamentoValidationMessage(
     return CPF_COLABORADOR_TOAST;
   }
 
+  if (
+    isFilled(form.data_nascimento ?? "") &&
+    !parseDataNascimentoBr(form.data_nascimento)
+  ) {
+    return NASCIMENTO_COLABORADOR_TOAST;
+  }
+
   const examesValidos = getExamesValidosAgendamento(exams);
   for (const exam of examesValidos) {
     if (
@@ -166,6 +177,8 @@ export function isAgendamentoCompleto(
     isFilled(form.colaborador) &&
     isFilled(form.colaborador_cpf) &&
     isValidCPF(form.colaborador_cpf) &&
+    (!isFilled(form.data_nascimento ?? "") ||
+      Boolean(parseDataNascimentoBr(form.data_nascimento))) &&
     isFilled(form.aso) &&
     isFilled(form.clinica_nome) &&
     isFilled(form.responsavel) &&

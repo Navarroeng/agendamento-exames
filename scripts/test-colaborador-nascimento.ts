@@ -28,6 +28,7 @@ const EXAME_SEM = "33333333-3333-4333-8333-333333333333";
 const cadastroVence = resolverNascimentoColaborador({
   cadastroIso: "1980-01-02",
   cpf: CPF_A,
+  clienteId: "cliente-a",
   exames: [
     {
       id: EXAME_NOVO,
@@ -36,8 +37,12 @@ const cadastroVence = resolverNascimentoColaborador({
       data_nascimento: "1999-09-09",
     },
   ],
+  participantes: [
+    { cliente_id: "cliente-a", cpf: CPF_A, data_nascimento: "1977-07-07" },
+    { cliente_id: "cliente-a", cpf: CPF_A, data_nascimento: "1966-06-06" },
+  ],
 });
-assert.equal(cadastroVence, "1980-01-02");
+assert.deepEqual(cadastroVence, { iso: "1980-01-02", conflito: false });
 
 const doExameRecente = resolverNascimentoColaborador({
   cadastroIso: null,
@@ -63,7 +68,56 @@ const doExameRecente = resolverNascimentoColaborador({
     },
   ],
 });
-assert.equal(doExameRecente, "1982-05-06");
+assert.deepEqual(doExameRecente, { iso: "1982-05-06", conflito: false });
+
+const daCampanha = resolverNascimentoColaborador({
+  cadastroIso: null,
+  cpf: "390.533.447-05",
+  clienteId: "cliente-a",
+  exames: [],
+  participantes: [
+    { cliente_id: "cliente-a", cpf: CPF_A, data_nascimento: "1984-04-04" },
+    { cliente_id: "cliente-b", cpf: CPF_A, data_nascimento: "1971-01-01" },
+    { cliente_id: "cliente-a", cpf: CPF_B, data_nascimento: "1960-01-01" },
+  ],
+});
+assert.deepEqual(daCampanha, { iso: "1984-04-04", conflito: false });
+
+const campanhasDivergentes = resolverNascimentoColaborador({
+  cadastroIso: "",
+  cpf: CPF_A,
+  clienteId: "cliente-a",
+  exames: [
+    {
+      id: EXAME_ANTIGO,
+      colaborador_cpf: CPF_A,
+      data_agendamento: "2024-01-01",
+      data_nascimento: "1984-04-04",
+    },
+  ],
+  participantes: [
+    { cliente_id: "cliente-a", cpf: CPF_A, data_nascimento: "1984-04-04" },
+    { cliente_id: "cliente-a", cpf: "390.533.447-05", data_nascimento: "1985-05-05" },
+  ],
+});
+assert.deepEqual(campanhasDivergentes, { iso: null, conflito: true });
+
+const exameDivergeDaCampanha = resolverNascimentoColaborador({
+  cpf: CPF_A,
+  clienteId: "cliente-a",
+  exames: [
+    {
+      id: EXAME_NOVO,
+      colaborador_cpf: CPF_A,
+      data_agendamento: "2025-02-02",
+      data_nascimento: "1990-01-01",
+    },
+  ],
+  participantes: [
+    { cliente_id: "cliente-a", cpf: CPF_A, data_nascimento: "1984-04-04" },
+  ],
+});
+assert.deepEqual(exameDivergeDaCampanha, { iso: null, conflito: true });
 
 const outroClienteNaoEntra = nascimentosRecuperadosPorLinha(
   [{ id: CPF_A, cpfDigits: CPF_A, historicoAgendamentoId: null }],
@@ -106,8 +160,8 @@ const semCpfSoOVinculado = nascimentosRecuperadosPorLinha(
     },
   ]
 );
-assert.equal(semCpfSoOVinculado.get(`semcpf:ag:${EXAME_SEM}`), "1991-07-07");
-assert.equal(semCpfSoOVinculado.get(`semcpf:ag:${EXAME_ANTIGO}`), "1992-08-08");
+assert.equal(semCpfSoOVinculado.get(`semcpf:ag:${EXAME_SEM}`)?.iso, "1991-07-07");
+assert.equal(semCpfSoOVinculado.get(`semcpf:ag:${EXAME_ANTIGO}`)?.iso, "1992-08-08");
 
 const semVinculo = resolverNascimentoColaborador({
   cpf: "",
@@ -121,7 +175,7 @@ const semVinculo = resolverNascimentoColaborador({
     },
   ],
 });
-assert.equal(semVinculo, null);
+assert.deepEqual(semVinculo, { iso: null, conflito: false });
 
 assert.equal(nascimentoImportadoGravavel(""), null);
 assert.equal(nascimentoImportadoGravavel(null), null);
@@ -246,6 +300,25 @@ const consulta = readFileSync(
 );
 assert.match(consulta, /\.eq\("cliente_id", id\)/);
 assert.match(consulta, /aso_retido/);
+assert.match(consulta, /riscos_campanha_participantes/);
+assert.match(consulta, /removido_em/);
+
+const formulario = readFileSync(
+  join(process.cwd(), "components/agendamentos/AgendamentoForm.tsx"),
+  "utf8"
+);
+const payload = readFileSync(
+  join(process.cwd(), "hooks/useAgendamentoForm.ts"),
+  "utf8"
+);
+const pagina = readFileSync(
+  join(process.cwd(), "hooks/useAgendamentosPage.ts"),
+  "utf8"
+);
+assert.match(formulario, /Data de nascimento/);
+assert.match(payload, /data_nascimento: parseDataNascimentoBr/);
+assert.match(pagina, /cliente_colaboradores/);
+assert.match(pagina, /setFieldIfEmpty\("data_nascimento"/);
 
 const lista = readFileSync(
   join(process.cwd(), "lib/lista-colaboradores-contrato.ts"),

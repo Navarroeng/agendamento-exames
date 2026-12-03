@@ -39,6 +39,7 @@ function formDoc(
     data_envio_esocial: "",
     esocial_recibo: "",
     ...overrides,
+    data_nascimento: overrides.data_nascimento ?? "",
   };
 }
 

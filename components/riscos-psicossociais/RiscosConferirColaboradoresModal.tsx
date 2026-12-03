@@ -341,12 +341,21 @@ export function RiscosConferirColaboradoresModal({
                     )}
                   </td>
                   <td className="px-2 py-2">
-                    {celula(
-                      linha,
-                      "data_nascimento",
-                      linha.dataNascimento
-                        ? formatDateIsoToBR(linha.dataNascimento.slice(0, 10))
-                        : ""
+                    {linha.nascimentoConflito && !linha.dataNascimento ? (
+                      <span
+                        className="font-semibold text-[#b45309]"
+                        title="Datas de nascimento diferentes entre campanhas. Edite o cadastro."
+                      >
+                        Conferir
+                      </span>
+                    ) : (
+                      celula(
+                        linha,
+                        "data_nascimento",
+                        linha.dataNascimento
+                          ? formatDateIsoToBR(linha.dataNascimento.slice(0, 10))
+                          : ""
+                      )
                     )}
                   </td>
                   <td className="px-2 py-2">

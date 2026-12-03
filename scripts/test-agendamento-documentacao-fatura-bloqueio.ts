@@ -32,6 +32,7 @@ function formDoc(overrides: Partial<AgendamentoFormValues> = {}): AgendamentoFor
     data_envio_esocial: "",
     esocial_recibo: "",
     ...overrides,
+    data_nascimento: overrides.data_nascimento ?? "",
   };
 }
 

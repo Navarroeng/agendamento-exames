@@ -11,6 +11,7 @@ import {
   podeDesfazerDesligamentoAdmin,
 } from "@/lib/colaborador-movimentacoes";
 import { formatCPF, isValidCPF, maskCPFInput } from "@/lib/cpf";
+import { ROTULO_NASCIMENTO_CONFERIR } from "@/lib/colaborador-nascimento";
 import {
   formatDataNascimentoBr,
   maskDataNascimentoInput,
@@ -390,7 +391,7 @@ export function ClienteColaboradoresSection({
                               />
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-[#475569]">
-                              {formatDataNascimentoBr(row.dataNascimento) || "—"}
+                              <NascimentoCelula row={row} />
                             </td>
                             <td className="px-3 py-3 text-[#475569]">
                               <span className="line-clamp-2">
@@ -444,7 +445,7 @@ export function ClienteColaboradoresSection({
                           <div className="flex justify-between gap-2">
                             <dt className="text-[#94a3b8]">Nascimento</dt>
                             <dd className="text-right text-[#475569]">
-                              {formatDataNascimentoBr(row.dataNascimento) || "—"}
+                              <NascimentoCelula row={row} />
                             </dd>
                           </div>
                           <div className="flex justify-between gap-2">
@@ -581,6 +582,22 @@ function IconeLapis() {
       <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
     </svg>
   );
+}
+
+function NascimentoCelula({ row }: { row: ClienteColaboradorLinha }) {
+  const data = formatDataNascimentoBr(row.dataNascimento);
+  if (data) return <>{data}</>;
+  if (row.nascimentoConflito) {
+    return (
+      <span
+        className="font-semibold text-[#b45309]"
+        title="Datas de nascimento diferentes entre campanhas. Preencha no cadastro."
+      >
+        {ROTULO_NASCIMENTO_CONFERIR}
+      </span>
+    );
+  }
+  return <>—</>;
 }
 
 function AdmissaoCelula({
@@ -1704,6 +1721,11 @@ export function EditarColaboradorDialog({
           {erroNascimento ? (
             <p className="-mt-1 text-xs text-[#9f1239]" role="alert">
               {erroNascimento}
+            </p>
+          ) : null}
+          {row.nascimentoConflito && !nascimento.trim() ? (
+            <p className="-mt-1 text-xs font-semibold text-[#b45309]">
+              As campanhas desta pessoa têm datas de nascimento diferentes. Confira e salve a data correta.
             </p>
           ) : null}
           <Field label="Data de admissão">
