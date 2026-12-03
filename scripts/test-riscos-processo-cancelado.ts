@@ -414,7 +414,7 @@ run("12. LEGRAND-like: automático antigo, sem pacote, sem campanha", () => {
   assert.equal(antes.campanha, null);
   assert.equal(
     RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[antes.etapaAtual],
-    "Lista de presença solicitada"
+    "Conferir colaboradores"
   );
   assert.equal(
     filterRiscosPsicossociaisProcessosPorStatus([antes], ["aberto"]).length,

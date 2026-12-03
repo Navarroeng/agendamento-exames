@@ -58,6 +58,7 @@ interface ClienteViewModalProps {
   scrollToContratoSst?: boolean;
   /** Abre a seção Colaboradores já expandida. */
   secaoInicial?: "colaboradores" | null;
+  colaboradorFocoId?: string | null;
 }
 
 function leituraCadastral(
@@ -100,6 +101,7 @@ export function ClienteViewModal({
   onUpdated,
   scrollToContratoSst = false,
   secaoInicial = null,
+  colaboradorFocoId = null,
 }: ClienteViewModalProps) {
   const auditContext = useAuditoriaUsuario();
   const [incluirRiscosOpen, setIncluirRiscosOpen] = useState(false);
@@ -714,6 +716,7 @@ export function ClienteViewModal({
             <ClienteColaboradoresSection
               clienteId={cliente.id}
               abertoInicial={secaoInicial === "colaboradores"}
+              colaboradorFocoId={colaboradorFocoId}
             />
 
             <ClienteServicosPontuaisSection

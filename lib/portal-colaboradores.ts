@@ -61,6 +61,10 @@ export type ClienteColaboradorLinha = PortalColaboradorLinha & {
   vinculoVagaId: string | null;
   /** Cadastro manual que identifica o colaborador, com ou sem CPF. */
   cadastroId: string | null;
+  /** Ficha estável usada pela pesquisa. Não muda quando o CPF é corrigido. */
+  colaboradorId?: string | null;
+  /** Data de nascimento do cadastro. Pode ficar em branco até a pesquisa. */
+  dataNascimento?: string | null;
 };
 
 export const COLABORADOR_CAMPOS_ADMIN_PRIVADOS = [

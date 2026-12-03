@@ -47,6 +47,7 @@ export function RiscosPsicossociaisPage() {
     handleSalvarRecebimentoLista,
     handleRemoverAnexoLista,
     handleVisualizarAnexoLista,
+    handleListaColaboradoresAlterada,
     handleUploadLogoCampanha,
     handleRemoverLogoCampanha,
     handleCriarCampanha,
@@ -190,6 +191,7 @@ export function RiscosPsicossociaisPage() {
         onSalvarRecebimentoLista={handleSalvarRecebimentoLista}
         onRemoverAnexoLista={handleRemoverAnexoLista}
         onVisualizarAnexoLista={handleVisualizarAnexoLista}
+        onListaColaboradoresAlterada={handleListaColaboradoresAlterada}
         onUploadLogoCampanha={handleUploadLogoCampanha}
         onRemoverLogoCampanha={handleRemoverLogoCampanha}
         onCriarCampanha={handleCriarCampanha}

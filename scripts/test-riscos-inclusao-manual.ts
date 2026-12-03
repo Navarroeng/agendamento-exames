@@ -102,14 +102,14 @@ run("TESTE 2/3/5 processo manual sem Laudos SST no total", () => {
   });
   assert.equal(p.origem, "manual_cliente");
   assert.equal(p.exigeLaudosSst, false);
-  assert.equal(p.totalEtapas, 5);
-  assert.equal(getTotalEtapasRiscosPorOrigem(p.origem), 5);
+  assert.equal(p.totalEtapas, 6);
+  assert.equal(getTotalEtapasRiscosPorOrigem(p.origem), 6);
   assert.equal(getEtapasRiscosPorOrigem(p.origem).some((e) => e.id === "laudos_sst"), false);
   assert.equal(p.campanha?.orcamento_id, null);
   assert.equal(p.implantacao.numeroContrato, null);
-  assert.equal(p.etapaAtual, "solicitar_lista_presenca");
-  assert.ok(!p.progressoLabel.includes("de 6"));
-  assert.ok(p.progressoLabel.includes("de 5"));
+  assert.equal(p.etapaAtual, "conferir_colaboradores");
+  assert.ok(p.progressoLabel.includes("de 6"));
+  assert.ok(!p.progressoLabel.includes("de 7"));
 });
 
 run("TESTE 4 Laudos não bloqueia fluxo manual", () => {
@@ -140,11 +140,11 @@ run("TESTE 4 Laudos não bloqueia fluxo manual", () => {
   });
   assert.equal(isRiscosEtapaLiberadaByFluxo(comLista, "cadastro_colaboradores"), true);
   assert.equal(comLista.etapaAtual, "abrir_pesquisa");
-  assert.equal(comLista.progressoLabel, "1 de 5");
+  assert.equal(comLista.progressoLabel, "1 de 6");
 });
 
 run("TESTE 8 fluxo normal ainda tem 6 etapas e Laudos", () => {
-  assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS.length, 6);
+  assert.equal(RISCOS_PSICOSSOCIAIS_ETAPAS.length, 7);
   assert.equal(exigeLaudosSstPorOrigem("orcamento"), true);
   assert.equal(isOrigemManualCliente("orcamento"), false);
 
@@ -223,7 +223,7 @@ run("TESTE 8 fluxo normal ainda tem 6 etapas e Laudos", () => {
 
   const normal = buildRiscosPsicossociaisProcesso(laudos, null, null);
   assert.equal(normal.exigeLaudosSst, true);
-  assert.equal(normal.totalEtapas, 6);
+  assert.equal(normal.totalEtapas, 7);
   assert.equal(normal.implantacao.numeroContrato, "C-1");
 });
 
@@ -288,13 +288,13 @@ run("manual 5 etapas: 100% respostas sem relatório = Gerar Relatório", () => {
     ],
     relatorioGerado: false,
   });
-  assert.equal(semRelatorio.totalEtapas, 5);
+  assert.equal(semRelatorio.totalEtapas, 6);
   assert.equal(semRelatorio.etapaAtual, "gerar_relatorio");
   assert.equal(
     RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[semRelatorio.etapaAtual],
     "Gerar Relatório"
   );
-  assert.equal(semRelatorio.progressoLabel, "4 de 5");
+  assert.equal(semRelatorio.progressoLabel, "4 de 6");
   assert.equal(semRelatorio.status, "em_andamento");
 
   const comRelatorio = buildRiscosProcessoManualCliente({
@@ -307,10 +307,10 @@ run("manual 5 etapas: 100% respostas sem relatório = Gerar Relatório", () => {
     ],
     relatorioGerado: true,
   });
-  assert.equal(comRelatorio.etapaAtual, "finalizado");
-  assert.equal(comRelatorio.progressoLabel, "5 de 5");
-  assert.equal(comRelatorio.progressoPercentual, 100);
-  assert.equal(comRelatorio.status, "concluido");
+  assert.equal(comRelatorio.etapaAtual, "relatorio_gerado");
+  assert.equal(comRelatorio.progressoLabel, "5 de 6");
+  assert.equal(comRelatorio.progressoPercentual, 83);
+  assert.equal(comRelatorio.status, "em_andamento");
 });
 
 console.log("\nTodos os testes de inclusão manual passaram.");

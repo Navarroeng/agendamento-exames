@@ -56,6 +56,7 @@ interface RiscosPainelCardsProps {
   onSalvarRecebimentoLista: (file: File) => Promise<void>;
   onRemoverAnexoLista: () => Promise<void>;
   onVisualizarAnexoLista: () => Promise<void>;
+  onListaColaboradoresAlterada?: () => Promise<void> | void;
   onUploadLogoCampanha: (file: File) => Promise<void>;
   onRemoverLogoCampanha: () => Promise<void>;
   onCriarCampanha: (input: {
@@ -169,6 +170,7 @@ export function RiscosPainelCards({
   onSalvarRecebimentoLista,
   onRemoverAnexoLista,
   onVisualizarAnexoLista,
+  onListaColaboradoresAlterada,
   onUploadLogoCampanha,
   onRemoverLogoCampanha,
   onCriarCampanha,
@@ -362,6 +364,7 @@ export function RiscosPainelCards({
             onSalvarRecebimentoLista={onSalvarRecebimentoLista}
             onRemoverAnexoLista={onRemoverAnexoLista}
             onVisualizarAnexoLista={onVisualizarAnexoLista}
+            onListaColaboradoresAlterada={onListaColaboradoresAlterada}
             onUploadLogoCampanha={onUploadLogoCampanha}
             onRemoverLogoCampanha={onRemoverLogoCampanha}
           />
@@ -1454,7 +1457,7 @@ function buildHistorico(
   items.push(
     {
       id: "lista",
-      label: "Lista de presença concluída",
+      label: "Conferir colaboradores",
       detail: processo.listaPresencaConcluida
         ? [
             lista.lista_solicitada_em

@@ -17,7 +17,7 @@ function deriveProximaAcao(params: {
   const campanha = processo.campanha;
 
   if (!processo.listaPresencaConcluida) {
-    return "Concluir a lista de presença";
+    return "Conferir colaboradores";
   }
   if (!campanha) {
     return "Criar a pesquisa psicossocial";
@@ -50,7 +50,7 @@ export function RiscosPainelSituacaoAtual({
 
   const itens = [
     {
-      label: "Lista de presença",
+      label: "Colaboradores da pesquisa",
       value: processo.listaPresencaConcluida ? "Concluída" : "Pendente",
     },
     {

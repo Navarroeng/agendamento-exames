@@ -52,7 +52,11 @@ export function deveAvancarParaIniciado(statusAtual: string): boolean {
   return statusAtual === "pendente";
 }
 
-export const RISCOS_PARTICIPANTE_ORIGENS = ["manual", "importacao"] as const;
+export const RISCOS_PARTICIPANTE_ORIGENS = [
+  "manual",
+  "importacao",
+  "cadastro_cliente",
+] as const;
 
 export type RiscosParticipanteOrigem =
   (typeof RISCOS_PARTICIPANTE_ORIGENS)[number];
@@ -62,6 +66,7 @@ export type RiscosCampanhaParticipanteRecord = {
   campanha_id: string;
   orcamento_id: string | null;
   cliente_id: string | null;
+  colaborador_id?: string | null;
   nome_completo: string;
   cpf: string;
   /** YYYY-MM-DD */

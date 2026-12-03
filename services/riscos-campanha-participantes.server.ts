@@ -33,7 +33,7 @@ import { registrarAuditoriaServer } from "@/services/auditoria.server";
 import { assertProcessoRiscosNaoCanceladoNoServidor } from "@/services/riscos-campanha-cancelar.server";
 
 const PARTICIPANTE_SELECT =
-  "id, campanha_id, orcamento_id, cliente_id, nome_completo, cpf, data_nascimento, cargo, setor, email, status, codigo_acesso, origem, criado_por, created_at, updated_at, removido_em";
+  "id, campanha_id, orcamento_id, cliente_id, colaborador_id, nome_completo, cpf, data_nascimento, cargo, setor, email, status, codigo_acesso, origem, criado_por, created_at, updated_at, removido_em";
 
 function mapParticipante(
   row: Record<string, unknown>
@@ -44,13 +44,18 @@ function mapParticipante(
     : "pendente";
   const origemRaw = String(row.origem ?? "manual");
   const origem: RiscosParticipanteOrigem =
-    origemRaw === "importacao" ? "importacao" : "manual";
+    origemRaw === "importacao"
+      ? "importacao"
+      : origemRaw === "cadastro_cliente"
+        ? "cadastro_cliente"
+        : "manual";
 
   return {
     id: String(row.id),
     campanha_id: String(row.campanha_id),
     orcamento_id: row.orcamento_id ? String(row.orcamento_id) : null,
     cliente_id: row.cliente_id ? String(row.cliente_id) : null,
+    colaborador_id: row.colaborador_id ? String(row.colaborador_id) : null,
     nome_completo: String(row.nome_completo ?? ""),
     cpf: String(row.cpf ?? ""),
     data_nascimento: row.data_nascimento

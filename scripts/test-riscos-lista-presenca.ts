@@ -94,7 +94,7 @@ assert.equal(
   false
 );
 assert.equal(soSolicitacao.etapasConcluidas, 1); // só Laudo SST automático
-assert.equal(soSolicitacao.etapaAtual, "lista_presenca_solicitada");
+assert.equal(soSolicitacao.etapaAtual, "conferir_colaboradores");
 assert.equal(isRiscosEtapaLiberadaByFluxo(soSolicitacao, "lista_presenca"), true);
 assert.equal(
   isRiscosEtapaLiberadaByFluxo(soSolicitacao, "cadastro_colaboradores"),
@@ -167,14 +167,14 @@ assert.equal(
 );
 assert.equal(isRiscosEtapaLiberada(semAnexo, "cadastro_colaboradores"), false);
 
-assert.equal(solicitacaoSemData.etapaAtual, "solicitar_lista_presenca");
+assert.equal(solicitacaoSemData.etapaAtual, "conferir_colaboradores");
 assert.equal(
   resolverEtapaAtualListaPresenca(solicitacaoSemData.listaPresenca),
-  "solicitar_lista_presenca"
+  "conferir_colaboradores"
 );
 assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[soSolicitacao.etapaAtual],
-  "Lista de presença solicitada"
+  "Conferir colaboradores"
 );
 
 const campanhaManual: RiscosCampanhaRecord = {
@@ -206,10 +206,10 @@ const manualSemSolicitacao = buildRiscosProcessoManualCliente({
   campanha: campanhaManual,
   tracking: null,
 });
-assert.equal(manualSemSolicitacao.etapaAtual, "solicitar_lista_presenca");
+assert.equal(manualSemSolicitacao.etapaAtual, "conferir_colaboradores");
 assert.equal(
   RISCOS_PSICOSSOCIAIS_ETAPA_LABELS[manualSemSolicitacao.etapaAtual],
-  "Solicitar lista de presença"
+  "Conferir colaboradores"
 );
 
 const manualSolicitada = buildRiscosProcessoManualCliente({
@@ -223,7 +223,7 @@ const manualSolicitada = buildRiscosProcessoManualCliente({
     lista_recebida: false,
   },
 });
-assert.equal(manualSolicitada.etapaAtual, "lista_presenca_solicitada");
+assert.equal(manualSolicitada.etapaAtual, "conferir_colaboradores");
 assert.equal(manualSolicitada.listaPresencaConcluida, false);
 
 console.log("test-riscos-lista-presenca: OK");

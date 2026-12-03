@@ -173,6 +173,21 @@ export async function criarCampanhaRiscosNoServidor(
   if (!data) throw new Error("Não foi possível criar a campanha.");
 
   const record = mapRiscosCampanhaRow(data as Record<string, unknown>);
+  try {
+    const { preencherParticipantesDaListaConfirmada } = await import(
+      "@/services/riscos-lista-colaboradores.server"
+    );
+    await preencherParticipantesDaListaConfirmada({
+      orcamentoId: input.orcamentoId,
+      campanhaId: record.id,
+      clienteId: record.cliente_id,
+      empresaNome: record.empresa_nome,
+      actor: auditOptions?.auditContext,
+    });
+  } catch (err) {
+    await admin.from("riscos_campanhas").delete().eq("id", record.id);
+    throw err;
+  }
   const nome = usuarioNome ?? "Sistema";
   await registrarAuditoriaServer({
     contexto: {

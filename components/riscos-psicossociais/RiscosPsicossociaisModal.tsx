@@ -25,6 +25,7 @@ interface RiscosPsicossociaisModalProps {
   onSalvarRecebimentoLista?: (file: File) => Promise<void>;
   onRemoverAnexoLista?: () => Promise<void>;
   onVisualizarAnexoLista?: () => Promise<void>;
+  onListaColaboradoresAlterada?: () => Promise<void> | void;
   onUploadLogoCampanha?: (file: File) => Promise<void>;
   onRemoverLogoCampanha?: () => Promise<void>;
   onCriarCampanha?: (input: {
@@ -87,6 +88,7 @@ export function RiscosPsicossociaisModal({
   onSalvarRecebimentoLista,
   onRemoverAnexoLista,
   onVisualizarAnexoLista,
+  onListaColaboradoresAlterada,
   onUploadLogoCampanha,
   onRemoverLogoCampanha,
   onCriarCampanha,
@@ -162,6 +164,7 @@ export function RiscosPsicossociaisModal({
         onVisualizarAnexoLista={async () => {
           await onVisualizarAnexoLista?.();
         }}
+        onListaColaboradoresAlterada={onListaColaboradoresAlterada}
         onUploadLogoCampanha={async (file) => {
           await onUploadLogoCampanha?.(file);
         }}

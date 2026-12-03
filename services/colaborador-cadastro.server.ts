@@ -40,6 +40,9 @@ export async function salvarCadastroColaborador(params: {
   cpf: string | null;
   cargo: string | null;
   dataAdmissao: string | null;
+  dataNascimento?: string | null;
+  vinculoAnterior?: string | null;
+  colaboradorFichaId?: string | null;
   dataDesligamento: string | null;
   desligamentoMovimentacaoId: string | null;
   actor: AuditoriaUsuarioContext;
@@ -151,7 +154,33 @@ export async function salvarCadastroColaborador(params: {
     }
   }
 
-  return { ok: true, ...(await listarColaboradoresPortal(clienteId)) };
+  const lista = await listarColaboradoresPortal(clienteId);
+  if (params.dataNascimento !== undefined) {
+    const { sincronizarFichaAposEdicao, enriquecerColaboradoresComCadastro } =
+      await import("@/services/riscos-lista-colaboradores.server");
+    const vinculoAnterior =
+      String(params.vinculoAnterior ?? "").trim() ||
+      String(params.identidade.cpf ?? "").replace(/\D/g, "");
+    await sincronizarFichaAposEdicao({
+      clienteId,
+      vinculoAnterior,
+      colaboradorId: params.colaboradorFichaId,
+      dataNascimento: params.dataNascimento,
+      linhas: lista.colaboradores,
+      cadastroId: params.identidade.cadastroId,
+      cpfNovo: params.cpf,
+    });
+    try {
+      const colaboradores = await enriquecerColaboradoresComCadastro(
+        clienteId,
+        lista.colaboradores
+      );
+      return { ok: true, colaboradores, resumo: lista.resumo };
+    } catch (enrichErr) {
+      console.error("[colaborador-cadastro] ficha", enrichErr);
+    }
+  }
+  return { ok: true, ...lista };
 }
 
 type ResultadoLista = {

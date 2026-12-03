@@ -21,8 +21,12 @@ import { buscarFluxoCampanha } from "@/services/riscos-lista-presenca.service";
 import { listarProcessosImplantacao } from "@/services/implantacao-clientes.service";
 import { buscarTrackingLaudosSst } from "@/services/laudos-sst.service";
 
-const RISCOS_TRACKING_SELECT =
+const RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO =
   "orcamento_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento, pausa_situacao, pausa_em, pausa_por, pausa_observacao";
+
+const RISCOS_TRACKING_SELECT =
+  RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO +
+  ", lista_confirmada, lista_confirmada_em, lista_confirmada_por, lista_confirmacao_hash";
 
 const RISCOS_TRACKING_SELECT_SEM_PAUSA =
   "orcamento_id, etapa_atual, etapas_concluidas, status, entrada_em, concluido_em, created_at, updated_at, lista_solicitada, lista_solicitada_em, lista_solicitada_email, lista_solicitada_por, lista_solicitada_registrado_em, lista_recebida, lista_anexo_path, lista_anexo_nome, lista_anexo_tipo, lista_anexo_tamanho, lista_recebida_em, lista_recebida_por, cancelado_em, cancelado_por, motivo_cancelamento";
@@ -273,7 +277,11 @@ async function garantirTrackingRiscosPsicossociais(
         ? String((error as { message?: string }).message ?? "")
         : "";
     try {
-      if (/pausa_situacao|pausa_em|pausa_por|pausa_observacao/i.test(message)) {
+      if (/lista_confirmada/i.test(message)) {
+        rows = (await ler(RISCOS_TRACKING_SELECT_SEM_CONFIRMACAO)) as unknown as Array<
+          Record<string, unknown>
+        >;
+      } else if (/pausa_situacao|pausa_em|pausa_por|pausa_observacao/i.test(message)) {
         rows = (await ler(RISCOS_TRACKING_SELECT_SEM_PAUSA)) as unknown as Array<
           Record<string, unknown>
         >;
@@ -345,7 +353,10 @@ async function garantirTrackingRiscosPsicossociais(
     }
 
     if (inserted) {
-      map.set(orcamentoId, inserted as OrcamentoRiscosPsicossociaisRecord);
+      map.set(
+        orcamentoId,
+        inserted as unknown as OrcamentoRiscosPsicossociaisRecord
+      );
     } else {
       map.set(orcamentoId, {
         orcamento_id: orcamentoId,

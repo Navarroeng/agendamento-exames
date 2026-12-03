@@ -937,8 +937,8 @@ export function useRiscosPsicossociaisPage() {
               : p
           )
         );
-        setModalParticipantes([]);
         await refresh();
+        await carregarParticipantes(campanha.id);
         toast.success("Campanha criada com sucesso.");
       } catch (err) {
         console.error(err);
@@ -956,7 +956,7 @@ export function useRiscosPsicossociaisPage() {
         setSavingCampanha(false);
       }
     },
-    [modalProcesso, auditContext, refresh, atualizarCampanhaNoEstado]
+    [modalProcesso, auditContext, refresh, atualizarCampanhaNoEstado, carregarParticipantes]
   );
 
   const handleAbrirCampanha = useCallback(async () => {
@@ -1632,6 +1632,12 @@ export function useRiscosPsicossociaisPage() {
     [modalProcesso]
   );
 
+  const handleListaColaboradoresAlterada = useCallback(async () => {
+    await refresh();
+    const campanhaId = modalProcesso?.campanha?.id;
+    if (campanhaId) await carregarParticipantes(campanhaId);
+  }, [refresh, modalProcesso?.campanha?.id, carregarParticipantes]);
+
   return {
     processos: filtrados,
     loading,
@@ -1665,6 +1671,7 @@ export function useRiscosPsicossociaisPage() {
     handleSalvarRecebimentoLista,
     handleRemoverAnexoLista,
     handleVisualizarAnexoLista,
+    handleListaColaboradoresAlterada,
     handleUploadLogoCampanha,
     handleRemoverLogoCampanha,
     handleCriarCampanha,

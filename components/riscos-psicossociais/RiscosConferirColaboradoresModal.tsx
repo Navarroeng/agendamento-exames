@@ -1,0 +1,274 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Modal } from "@/components/ui/Modal";
+import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { formatCPF } from "@/lib/cpf";
+import {
+  CAMPO_LISTA_PESQUISA_LABEL,
+  MSG_LISTA_CONGELADA,
+  MSG_SEM_COLABORADORES_ATIVOS,
+  type CampoListaPesquisa,
+  type LinhaConferenciaPesquisa,
+} from "@/lib/riscos-lista-colaboradores";
+import type { RiscosPsicossociaisProcesso } from "@/lib/riscos-psicossociais";
+
+type Conferencia = {
+  clienteId: string;
+  totalAtivos: number;
+  linhas: LinhaConferenciaPesquisa[];
+  confirmada: boolean;
+  reconfirmacaoNecessaria: boolean;
+  congelada: boolean;
+  mensagem: string | null;
+};
+
+function clienteDoProcesso(processo: RiscosPsicossociaisProcesso): {
+  orcamentoId: string | null;
+  campanhaId: string | null;
+} {
+  if (processo.origem === "manual_cliente") {
+    return { orcamentoId: null, campanhaId: processo.campanha?.id ?? processo.processoKey };
+  }
+  return {
+    orcamentoId: processo.implantacao.orcamento.id,
+    campanhaId: processo.campanha?.id ?? null,
+  };
+}
+
+function celula(
+  linha: LinhaConferenciaPesquisa,
+  campo: CampoListaPesquisa,
+  texto: string
+) {
+  const falta = linha.camposFaltantes.includes(campo);
+  return (
+    <span
+      className={
+        falta
+          ? "rounded bg-[#fef3c7] px-1.5 py-0.5 font-semibold text-[#92400e]"
+          : "text-[#334155]"
+      }
+    >
+      {falta ? texto || "Pendente" : texto}
+    </span>
+  );
+}
+
+export function RiscosConferirColaboradoresModal({
+  open,
+  processo,
+  onClose,
+  onAlterada,
+}: {
+  open: boolean;
+  processo: RiscosPsicossociaisProcesso;
+  onClose: () => void;
+  onAlterada?: () => Promise<void> | void;
+}) {
+  const [dados, setDados] = useState<Conferencia | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const alvo = clienteDoProcesso(processo);
+
+  const aplicar = useCallback((json: Conferencia & { error?: string }) => {
+    setDados(json);
+    setErro(json.mensagem);
+  }, []);
+
+  const pedir = useCallback(
+    async (acao: "conferencia" | "atualizar" | "confirmar" | "selecionar", extra?: {
+      colaboradorId?: string;
+      selecionado?: boolean;
+    }) => {
+      setCarregando(true);
+      try {
+        const res =
+          acao === "conferencia"
+            ? await fetch(
+                `/api/riscos/lista-colaboradores?orcamentoId=${encodeURIComponent(
+                  alvo.orcamentoId ?? ""
+                )}&campanhaId=${encodeURIComponent(alvo.campanhaId ?? "")}`,
+                { cache: "no-store" }
+              )
+            : await fetch("/api/riscos/lista-colaboradores", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ acao, ...alvo, ...extra }),
+              });
+        const json = (await res.json().catch(() => ({}))) as Conferencia & {
+          error?: string;
+        };
+        if (!res.ok) {
+          setErro(json.error ?? "Não foi possível atualizar a lista.");
+          if (json.linhas) aplicar(json);
+          return;
+        }
+        aplicar(json);
+        if (acao === "confirmar") {
+          toast.success("Lista de colaboradores confirmada.");
+          await onAlterada?.();
+        } else if (json.reconfirmacaoNecessaria) {
+          toast.message("A lista mudou. Confirme novamente.");
+          await onAlterada?.();
+        } else if (acao === "selecionar") {
+          await onAlterada?.();
+        }
+      } catch {
+        setErro("Não foi possível atualizar a lista.");
+      } finally {
+        setCarregando(false);
+      }
+    },
+    [alvo, aplicar, onAlterada]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    void pedir("conferencia");
+  }, [open, pedir]);
+
+  const selecionados = dados?.linhas.filter((linha) => linha.selecionado).length ?? 0;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Colaboradores da pesquisa"
+      subtitle={
+        dados
+          ? `${dados.totalAtivos} ativo${dados.totalAtivos === 1 ? "" : "s"} no cliente · ${selecionados} na pesquisa`
+          : "Carregando colaboradores ativos"
+      }
+      size="xl"
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            className="rounded-xl border border-[#e2e8f0] bg-white px-4 py-2 text-sm font-bold text-navy"
+            onClick={onClose}
+          >
+            Fechar
+          </button>
+          {dados && !dados.congelada ? (
+            <>
+              <button
+                type="button"
+                className="rounded-xl border border-[#cbd5e1] bg-white px-4 py-2 text-sm font-bold text-navy disabled:opacity-60"
+                disabled={carregando}
+                onClick={() => void pedir("atualizar")}
+              >
+                Atualizar lista
+              </button>
+              <button
+                type="button"
+                className="rounded-xl bg-[#082b63] px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
+                disabled={carregando || dados.totalAtivos === 0}
+                onClick={() => void pedir("confirmar")}
+              >
+                Confirmar lista
+              </button>
+            </>
+          ) : null}
+        </div>
+      }
+    >
+      {carregando && !dados ? (
+        <p className="text-sm text-[#64748b]">Carregando colaboradores ativos...</p>
+      ) : null}
+      {dados?.congelada ? (
+        <p className="mb-3 text-sm font-semibold text-[#1d4ed8]">{MSG_LISTA_CONGELADA}</p>
+      ) : null}
+      {dados?.reconfirmacaoNecessaria ? (
+        <p className="mb-3 text-sm font-semibold text-[#b45309]">
+          A composição ou os dados dos selecionados mudaram. Confirme a lista novamente.
+        </p>
+      ) : null}
+      {erro && !dados?.congelada ? (
+        <p className="mb-3 text-sm font-semibold text-[#b45309]">{erro}</p>
+      ) : null}
+      {dados && dados.linhas.length === 0 ? (
+        <p className="text-sm text-[#334155]">{MSG_SEM_COLABORADORES_ATIVOS}</p>
+      ) : null}
+      {dados && dados.linhas.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="text-[11px] uppercase tracking-wide text-[#94a3b8]">
+              <tr>
+                <th className="px-2 py-2">Na pesquisa</th>
+                <th className="px-2 py-2">Nome completo</th>
+                <th className="px-2 py-2">CPF</th>
+                <th className="px-2 py-2">Data de nascimento</th>
+                <th className="px-2 py-2">Cargo</th>
+                <th className="px-2 py-2">Cadastro</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dados.linhas.map((linha) => (
+                <tr key={linha.colaboradorId} className="border-t border-[#eef2f7]">
+                  <td className="px-2 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Incluir ${linha.nome || "colaborador"} na pesquisa`}
+                      checked={linha.selecionado}
+                      disabled={carregando || dados.congelada}
+                      onChange={(event) =>
+                        void pedir("selecionar", {
+                          colaboradorId: linha.colaboradorId,
+                          selecionado: event.target.checked,
+                        })
+                      }
+                    />
+                  </td>
+                  <td className="px-2 py-2">
+                    {celula(linha, "nome_completo", linha.nome)}
+                  </td>
+                  <td className="px-2 py-2 font-mono text-xs">
+                    {celula(
+                      linha,
+                      "cpf",
+                      linha.cpf ? formatCPF(linha.cpf) : ""
+                    )}
+                  </td>
+                  <td className="px-2 py-2">
+                    {celula(
+                      linha,
+                      "data_nascimento",
+                      linha.dataNascimento
+                        ? formatDateIsoToBR(linha.dataNascimento.slice(0, 10))
+                        : ""
+                    )}
+                  </td>
+                  <td className="px-2 py-2">
+                    {celula(linha, "cargo", linha.cargo)}
+                  </td>
+                  <td className="px-2 py-2">
+                    {linha.camposFaltantes.length > 0 && !dados.congelada ? (
+                      <a
+                        className="text-[11px] font-bold text-[#0b1f4d] underline-offset-2 hover:underline"
+                        href={`/clientes?cliente=${encodeURIComponent(
+                          dados.clienteId
+                        )}&colaborador=${encodeURIComponent(linha.colaboradorId)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Editar em Clientes
+                      </a>
+                    ) : (
+                      <span className="text-[11px] text-[#94a3b8]">
+                        {linha.camposFaltantes
+                          .map((campo) => CAMPO_LISTA_PESQUISA_LABEL[campo])
+                          .join(", ") || "—"}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Modal>
+  );
+}

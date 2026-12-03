@@ -523,7 +523,7 @@ export function validatePreRequisitosAbrirCampanha(input: {
     return "Conclua o processo de Laudos SST antes de abrir a pesquisa.";
   }
   if (!input.listaPresencaConcluida) {
-    return "Conclua a Lista de Presença antes de abrir a pesquisa.";
+    return "Conclua a conferência dos colaboradores antes de abrir a pesquisa.";
   }
   if (input.participantesCadastrados < 1) {
     return "Cadastre ao menos um participante antes de abrir a pesquisa.";

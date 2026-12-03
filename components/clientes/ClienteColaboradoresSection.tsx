@@ -69,10 +69,13 @@ function rotuloResumoCompacto(ativos: number, desligados: number): string {
 export function ClienteColaboradoresSection({
   clienteId,
   abertoInicial = false,
+  colaboradorFocoId = null,
 }: {
   clienteId: string;
   /** Abre a seção já expandida, como na entrada pela Lista de funcionários. */
   abertoInicial?: boolean;
+  /** Abre o cadastro do colaborador indicado pela pesquisa. */
+  colaboradorFocoId?: string | null;
 }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
   const [aberto, setAberto] = useState(abertoInicial);
@@ -89,6 +92,7 @@ export function ClienteColaboradoresSection({
   const [editarAlvo, setEditarAlvo] =
     useState<ClienteColaboradorLinha | null>(null);
   const [adicionarAberto, setAdicionarAberto] = useState(false);
+  const focoAplicado = useRef<string | null>(null);
   const arquivoImportacaoRef = useRef<HTMLInputElement>(null);
   const [importacao, setImportacao] = useState<{
     confirmacaoId: string;
@@ -138,6 +142,21 @@ export function ClienteColaboradoresSection({
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  useEffect(() => {
+    if (!colaboradorFocoId || estado.fase !== "ok") return;
+    if (focoAplicado.current === colaboradorFocoId) return;
+    const alvo = estado.colaboradores.find(
+      (linha) =>
+        linha.colaboradorId === colaboradorFocoId ||
+        linha.id === colaboradorFocoId ||
+        linha.cadastroId === colaboradorFocoId
+    );
+    if (!alvo) return;
+    focoAplicado.current = colaboradorFocoId;
+    setAberto(true);
+    setEditarAlvo(alvo);
+  }, [colaboradorFocoId, estado]);
 
   const filtrados = useMemo(() => {
     if (estado.fase !== "ok") return [];
@@ -1467,6 +1486,7 @@ export function EditarColaboradorDialog({
   );
   const [cargo, setCargo] = useState(row.cargo === "—" ? "" : row.cargo);
   const [admissao, setAdmissao] = useState(row.dataAdmissaoIso ?? "");
+  const [nascimento, setNascimento] = useState(row.dataNascimento ?? "");
   const [desligamento, setDesligamento] = useState(row.dataDesligamentoIso ?? "");
   const [saving, setSaving] = useState(false);
   const desligamentoEditavel =
@@ -1490,6 +1510,9 @@ export function EditarColaboradorDialog({
             cpf,
             cargo,
             dataAdmissao: admissao || null,
+            dataNascimento: nascimento,
+            vinculoId: row.id,
+            colaboradorId: row.colaboradorId ?? null,
             dataDesligamento: desligamentoEditavel ? desligamento || null : null,
             desligamentoMovimentacaoId: desligamentoEditavel
               ? row.desligamentoMovimentacaoId
@@ -1571,6 +1594,17 @@ export function EditarColaboradorDialog({
               onChange={(event) => setCargo(event.target.value)}
             />
           </Field>
+          <Field label="Data de nascimento">
+            <input
+              type="date"
+              className="h-10 rounded-lg border border-[#e2e8f0] px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#0b1f4d]"
+              value={nascimento}
+              onChange={(event) => setNascimento(event.target.value)}
+            />
+          </Field>
+          <p className="-mt-1 text-xs text-[#8b95a8]">
+            Pode ficar em branco. A pesquisa só exige a data na confirmação da lista.
+          </p>
           <Field label="Data de admissão">
             <input
               type="date"
