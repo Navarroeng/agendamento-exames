@@ -14,8 +14,11 @@ import {
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
   previstoPagarClinicas,
+  montarResultadoPrevistoMes,
   previstoReceberExames,
   resumirMensalidadesCobrancas,
+  resumirPagamentosAvista,
+  type PagamentoAvistaFonte,
   resumirJanelasVencimento,
   type DashboardGerencialPayload,
   type RelacionadoRenovacao,
@@ -159,7 +162,7 @@ export async function carregarDashboardGerencial(
   const hoje = todayIsoSaoPaulo();
   const fimJanela = addCalendarDaysIso(hoje, 90);
 
-  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos, parcelasMensalidade] =
+  const [fechamentos, historico, orcamentos, faturas, clinicas, clientes, periodos, parcelasMensalidade, pagamentosAvista] =
     await Promise.all([
       listarFechamentosGestaoComercial(supabase),
       listarHistoricoMensalGestaoComercial(supabase),
@@ -218,6 +221,7 @@ export async function carregarDashboardGerencial(
       }),
       listarPeriodos(supabase),
       listarCobrancasMensalidades(supabase),
+      listarPagamentosAvista(supabase),
     ]);
 
   const faturasUnicas = dedupe(faturas);
@@ -285,6 +289,32 @@ export async function carregarDashboardGerencial(
     enriquecidos.map((contrato) => contrato.cliente_id)
   );
 
+  const pagar = previstoPagarClinicas({
+    ano,
+    mes,
+    agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
+    faturas: faturasUnicas,
+    clinicas: ciclos,
+    periodosRegistrados: periodos,
+    itensPorFatura: itens,
+  });
+  const receber = previstoReceberExames({
+    ano,
+    mes,
+    agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
+    faturas: faturasUnicas,
+    clientes: clientes.map((cliente) => ({
+      id: String(cliente.id),
+      nome: cliente.nome ?? "",
+      cnpj: cliente.cnpj ?? "",
+    })),
+  });
+  const receberMensalidades = resumirMensalidadesCobrancas({
+    parcelas: parcelasMensalidade,
+    ano,
+    mes,
+    hojeIso: hoje,
+  });
   const renovacoes = renovacoesDoMes(fechamentos, historico, ano, mes);
   const relacionados = relacionadosRenovacao(renovacoes, enriquecidos, origem);
 
@@ -304,31 +334,23 @@ export async function carregarDashboardGerencial(
       ano,
       mes
     ),
-    pagar: previstoPagarClinicas({
+    pagar,
+    receber,
+    receberMensalidades,
+    resultado: montarResultadoPrevistoMes({
       ano,
       mes,
-      agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
-      faturas: faturasUnicas,
-      clinicas: ciclos,
-      periodosRegistrados: periodos,
-      itensPorFatura: itens,
-    }),
-    receber: previstoReceberExames({
-      ano,
-      mes,
-      agendamentos: filterAgendamentosElegiveisFatura(agendamentos),
-      faturas: faturasUnicas,
-      clientes: clientes.map((cliente) => ({
-        id: String(cliente.id),
-        nome: cliente.nome ?? "",
-        cnpj: cliente.cnpj ?? "",
-      })),
-    }),
-    receberMensalidades: resumirMensalidadesCobrancas({
-      parcelas: parcelasMensalidade,
-      ano,
-      mes,
-      hojeIso: hoje,
+      exames: receber.valor,
+      mensalidades: receberMensalidades.valor,
+      custos: pagar.valor,
+      avista: resumirPagamentosAvista({
+        pagamentos: pagamentosAvista,
+        aprovacoesEmCobrancas: new Set(
+          parcelasMensalidade.map((parcela) => parcela.aprovacaoId)
+        ),
+        ano,
+        mes,
+      }),
     }),
     renovados: {
       ...comercial.renovados,
@@ -343,6 +365,101 @@ export async function carregarDashboardGerencial(
     }),
     hrefs: hrefsDashboardGerencial(ano, mes),
   };
+}
+
+const SELECT_PAGAMENTO_AVISTA = `
+  id,
+  boleto_pago,
+  boleto_pago_em,
+  valor_final,
+  valor_avista,
+  valor_parcela,
+  quantidade_parcelas,
+  condicao_pagamento,
+  mensalidade_pagamento,
+  mensalidade_valor_mensal,
+  mensalidade_meses,
+  mensalidade_valor_bruto,
+  mensalidade_valor_pontual,
+  mensalidade_desconto_valor,
+  revertida_em,
+  orcamentos!inner (
+    modalidade,
+    valor_total
+  )
+`;
+
+type OrcamentoAvistaJoin = {
+  modalidade: string | null;
+  valor_total: number | string | null;
+};
+
+function orcamentoDoJoin(
+  valor: OrcamentoAvistaJoin | OrcamentoAvistaJoin[] | null
+): OrcamentoAvistaJoin | null {
+  if (Array.isArray(valor)) return valor[0] ?? null;
+  return valor;
+}
+
+function numeroOuNulo(valor: number | string | null | undefined): number | null {
+  if (valor == null || valor === "") return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : null;
+}
+
+async function listarPagamentosAvista(
+  supabase: SupabaseClient
+): Promise<PagamentoAvistaFonte[]> {
+  const rows = await lerTodosOsLotes(async (from, to) => {
+    const { data, error } = await supabase
+      .from("orcamento_aprovacoes")
+      .select(SELECT_PAGAMENTO_AVISTA)
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+    return (data ?? []) as {
+      id: string;
+      boleto_pago: boolean | null;
+      boleto_pago_em: string | null;
+      valor_final: number | string | null;
+      valor_avista: number | string | null;
+      valor_parcela: number | string | null;
+      quantidade_parcelas: number | null;
+      condicao_pagamento: string | null;
+      mensalidade_pagamento: string | null;
+      mensalidade_valor_mensal: number | string | null;
+      mensalidade_meses: number | null;
+      mensalidade_valor_bruto: number | string | null;
+      mensalidade_valor_pontual: number | string | null;
+      mensalidade_desconto_valor: number | string | null;
+      revertida_em: string | null;
+      orcamentos: OrcamentoAvistaJoin | OrcamentoAvistaJoin[] | null;
+    }[];
+  });
+  return rows.flatMap((row) => {
+    if (row.revertida_em) return [];
+    const orcamento = orcamentoDoJoin(row.orcamentos);
+    return [
+      {
+        aprovacaoId: row.id,
+        boletoPago: row.boleto_pago === true,
+        pagoEmIso: row.boleto_pago_em,
+        modalidade: orcamento?.modalidade ?? null,
+        mensalidadePagamento: row.mensalidade_pagamento,
+        valorMensal: numeroOuNulo(row.mensalidade_valor_mensal),
+        meses: row.mensalidade_meses,
+        condicaoPagamento: row.condicao_pagamento,
+        valorBruto: numeroOuNulo(row.mensalidade_valor_bruto),
+        valorPontual: numeroOuNulo(row.mensalidade_valor_pontual),
+        descontoValor: numeroOuNulo(row.mensalidade_desconto_valor),
+        valorAvista: numeroOuNulo(row.valor_avista),
+        valorFinal: numeroOuNulo(row.valor_final),
+        valorTotalOrcamento: numeroOuNulo(orcamento?.valor_total),
+        quantidadeParcelas: row.quantidade_parcelas,
+        valorParcela: numeroOuNulo(row.valor_parcela),
+      },
+    ];
+  });
 }
 
 function dedupe(faturas: FaturaRecord[]): FaturaRecord[] {

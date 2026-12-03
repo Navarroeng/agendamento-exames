@@ -28,8 +28,12 @@
  * - Contratos a vencer: consulta principal de Clientes > Vencimentos, da data
  *   de hoje até o fim da janela. Renovação já vinculada continua na lista.
  *   O prazo curto e o destaque âmbar usam essa mesma data de referência.
+ * - Resultado previsto: exames da competência anterior, mensalidades pelo
+ *   vencimento, custos do mês e pagamentos à vista pela data do Financeiro.
+ *   Valor já presente em Cobranças não entra de novo na linha à vista.
  */
 import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { resolverContratacaoComercial } from "@/lib/contratacao-comercial";
 import { isGestaoMensalSstNome } from "@/lib/orcamento-modalidade";
 import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
 import {
@@ -88,6 +92,8 @@ export const DASHBOARD_GERENCIAL_FONTES = {
     "Faturas Clientes: Previsto no mês da competência anterior, valor integral.",
   receberMensalidades:
     "Cobranças: Valor previsto pelo vencimento da parcela, situação Todas.",
+  resultado:
+    "Exames da competência anterior, mensalidades e custos previstos, à vista pela data do pagamento.",
   vencer:
     "Clientes > Vencimentos, consulta principal, janela a partir de hoje.",
   renovados:
@@ -146,6 +152,39 @@ export interface ResumoPrevistoMes {
 export interface ResumoMensalidadesReceber {
   valor: number;
   emAberto: number;
+}
+
+export interface ResultadoPrevistoMes {
+  periodo: string;
+  exames: number;
+  mensalidades: number;
+  /** Null quando o pagamento à vista não pode ser apurado. Zero é ausência confirmada. */
+  avista: number | null;
+  custos: number;
+  entradas: number;
+  entradasParcial: boolean;
+  resultadoExames: number;
+  resultado: number;
+  resultadoParcial: boolean;
+}
+
+export interface PagamentoAvistaFonte {
+  aprovacaoId: string;
+  boletoPago: boolean;
+  pagoEmIso: string | null;
+  modalidade?: string | null;
+  mensalidadePagamento?: string | null;
+  valorMensal?: number | null;
+  meses?: number | null;
+  condicaoPagamento?: string | null;
+  valorBruto?: number | null;
+  valorPontual?: number | null;
+  descontoValor?: number | null;
+  valorAvista?: number | null;
+  valorFinal?: number | null;
+  valorTotalOrcamento?: number | null;
+  quantidadeParcelas?: number | null;
+  valorParcela?: number | null;
 }
 
 export interface ResumoRenovadosMes {
@@ -714,6 +753,91 @@ export function resumirMensalidadesCobrancas(params: {
   };
 }
 
+function centavosDeReais(valor: number): number {
+  return Math.round(valor * 100);
+}
+
+function reaisDeCentavos(centavos: number): number {
+  return centavos / 100;
+}
+
+function dataEfetivaPagamento(valor: string | null): string | null {
+  return dataAgendamentoIsoSaoPaulo(valor);
+}
+
+/**
+ * Pagamentos à vista confirmados no Financeiro, pela data efetiva.
+ * Cada aprovação entra uma vez. Aprovação já lançada em Cobranças fica de fora.
+ * Data ou valor ausente torna a linha indisponível.
+ */
+export function resumirPagamentosAvista(params: {
+  pagamentos: PagamentoAvistaFonte[];
+  aprovacoesEmCobrancas: ReadonlySet<string>;
+  ano: number;
+  mes: number;
+}): number | null {
+  const competencia = `${params.ano}-${String(params.mes).padStart(2, "0")}`;
+  const vistos = new Set<string>();
+  let total = 0;
+  for (const pagamento of params.pagamentos) {
+    const id = pagamento.aprovacaoId.trim();
+    if (!id || vistos.has(id)) continue;
+    vistos.add(id);
+    if (!pagamento.boletoPago) continue;
+    const contratacao = resolverContratacaoComercial({
+      modalidade: pagamento.modalidade,
+      mensalidadePagamento: pagamento.mensalidadePagamento,
+      valorMensal: pagamento.valorMensal,
+      meses: pagamento.meses,
+      condicaoPagamento: pagamento.condicaoPagamento,
+      valorBruto: pagamento.valorBruto,
+      valorPontual: pagamento.valorPontual,
+      descontoValor: pagamento.descontoValor,
+      valorAvista: pagamento.valorAvista,
+      valorRegistrado: pagamento.valorFinal,
+      valorOriginalRegistrado: pagamento.valorTotalOrcamento,
+      quantidadeParcelas: pagamento.quantidadeParcelas,
+      valorParcela: pagamento.valorParcela,
+    });
+    if (contratacao.forma !== "avista") continue;
+    if (params.aprovacoesEmCobrancas.has(id)) continue;
+    const data = dataEfetivaPagamento(pagamento.pagoEmIso);
+    if (!data || contratacao.valorFinal == null) return null;
+    if (!data.startsWith(competencia)) continue;
+    total += centavosDeReais(contratacao.valorFinal);
+  }
+  return reaisDeCentavos(total);
+}
+
+export function montarResultadoPrevistoMes(params: {
+  ano: number;
+  mes: number;
+  exames: number;
+  mensalidades: number;
+  custos: number;
+  avista: number | null;
+}): ResultadoPrevistoMes {
+  const exames = centavosDeReais(params.exames);
+  const mensalidades = centavosDeReais(params.mensalidades);
+  const custos = centavosDeReais(params.custos);
+  const avista =
+    params.avista == null ? null : centavosDeReais(params.avista);
+  const entradas = exames + mensalidades + (avista ?? 0);
+  const parcial = avista == null;
+  return {
+    periodo: `${MESES_PT[params.mes - 1]}/${params.ano}`,
+    exames: reaisDeCentavos(exames),
+    mensalidades: reaisDeCentavos(mensalidades),
+    avista: avista == null ? null : reaisDeCentavos(avista),
+    custos: reaisDeCentavos(custos),
+    entradas: reaisDeCentavos(entradas),
+    entradasParcial: parcial,
+    resultadoExames: reaisDeCentavos(exames - custos),
+    resultado: reaisDeCentavos(entradas - custos),
+    resultadoParcial: parcial,
+  };
+}
+
 export function hrefsDashboardGerencial(ano: number, mes: number): {
   fechado: string;
   orcamentos: string;
@@ -773,6 +897,7 @@ export interface DashboardGerencialPayload {
   pagar: ResumoPrevistoMes;
   receber: ResumoPrevistoMes;
   receberMensalidades: ResumoMensalidadesReceber;
+  resultado: ResultadoPrevistoMes;
   renovados: ResumoRenovadosMes & { relacionados: RelacionadoRenovacao[] };
   evolucao: EvolucaoGerencial;
   vencimentos: JanelaVencimentosGerencial[];
