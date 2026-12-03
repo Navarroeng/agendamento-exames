@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Field, RequiredMark } from "@/components/ui/Field";
 import { IconUsers } from "@/components/ui/icons/OutlineIcons";
@@ -1491,6 +1492,22 @@ export function EditarColaboradorDialog({
   const [saving, setSaving] = useState(false);
   const desligamentoEditavel =
     row.situacao === "demitido" && row.desligamentoOrigem === "admin";
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || saving) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose, saving]);
 
   const salvar = async () => {
     if (saving) return;
@@ -1534,8 +1551,10 @@ export function EditarColaboradorDialog({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+  if (!mounted) return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
       <button
         type="button"
         className="absolute inset-0 bg-[#1a1333]/50 backdrop-blur-sm"
@@ -1550,18 +1569,29 @@ export function EditarColaboradorDialog({
         aria-modal="true"
         aria-labelledby="editar-colaborador-titulo"
       >
-        <div className="border-b border-[#e8edf5] px-6 py-5">
-          <h3
-            id="editar-colaborador-titulo"
-            className="text-lg font-extrabold text-[#2d2a4a]"
+        <div className="flex items-start justify-between gap-3 border-b border-[#e8edf5] px-6 py-5">
+          <div>
+            <h3
+              id="editar-colaborador-titulo"
+              className="text-lg font-extrabold text-[#2d2a4a]"
+            >
+              Editar colaborador
+            </h3>
+            <p className="mt-1 text-sm text-[#8b95a8]">
+              {empresaNome
+                ? `${empresaNome}. A alteração vale para esta empresa e para as listas em que ele já está vinculado.`
+                : "A alteração vale para esta empresa e para as listas em que ele já está vinculado."}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#e8edf5] text-lg text-[#8b95a8]"
+            aria-label="Fechar"
+            disabled={saving}
+            onClick={onClose}
           >
-            Editar colaborador
-          </h3>
-          <p className="mt-1 text-sm text-[#8b95a8]">
-            {empresaNome
-              ? `${empresaNome}. A alteração vale para esta empresa e para as listas em que ele já está vinculado.`
-              : "A alteração vale para esta empresa e para as listas em que ele já está vinculado."}
-          </p>
+            ×
+          </button>
         </div>
         <form
           className="flex flex-col gap-3 px-6 py-5"
@@ -1641,6 +1671,7 @@ export function EditarColaboradorDialog({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
