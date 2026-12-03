@@ -61,7 +61,6 @@ export function GestaoComercialPage() {
               <>
                 <GestaoComercialCards
                   dashboard={dashboard}
-                  statusFiltro={filters.statusContrato}
                   mensalidades={mensalidades}
                 />
                 <GestaoComercialEvolucaoChart
