@@ -261,19 +261,19 @@ function ResultadoPrevistoCard({
   resultado: ResultadoPrevistoMes;
 }) {
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
-      <header className="flex items-center justify-between gap-3 bg-navy px-4 py-3 text-white">
+    <section className="w-full min-w-0 max-w-[1100px] overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+      <header className="flex items-center justify-between gap-3 bg-navy px-3 py-2 text-white">
         <h3 className="min-w-0 text-sm font-extrabold leading-snug">
           Resultado previsto do mês
         </h3>
         <p className="shrink-0 text-xs font-semibold">{resultado.periodo}</p>
       </header>
-      <div className="space-y-3 px-4 py-3">
-        <div>
+      <div className="grid grid-cols-1 gap-2 px-3 py-2 md:grid-cols-2 md:gap-4">
+        <div className="min-w-0">
           <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#047857]">
             Entradas
           </p>
-          <div className="mt-1.5 space-y-1.5">
+          <div className="mt-1 space-y-1">
             <LinhaResultado label="Faturas de exames" valor={resultado.exames} />
             <LinhaResultado label="Mensalidades" valor={resultado.mensalidades} />
             <LinhaResultado
@@ -288,26 +288,26 @@ function ResultadoPrevistoCard({
             destaque
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#c2410c]">
             Saídas
           </p>
-          <div className="mt-1.5">
+          <div className="mt-1">
             <LinhaResultado
               label="Custos de clínicas"
               valor={resultado.custos}
             />
           </div>
-        </div>
-        <div className="rounded-xl bg-[#f5f3ff] px-3 py-2.5">
-          <LinhaResultado
-            label="Resultado de exames"
-            valor={resultado.resultadoExames}
-            lilas
-          />
+          <div className="mt-1.5 rounded-lg bg-[#f5f3ff] px-2 py-1.5">
+            <LinhaResultado
+              label="Resultado de exames"
+              valor={resultado.resultadoExames}
+              lilas
+            />
+          </div>
         </div>
       </div>
-      <footer className="flex flex-col gap-1 bg-navy-2 px-4 py-3 text-white sm:flex-row sm:items-center sm:justify-between">
+      <footer className="flex flex-col gap-0.5 bg-navy-2 px-3 py-2 text-white sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm font-bold leading-snug">
           Resultado previsto do mês
           {resultado.resultadoParcial ? (
@@ -316,7 +316,7 @@ function ResultadoPrevistoCard({
             </span>
           ) : null}
         </p>
-        <p className="text-2xl font-extrabold leading-none tracking-tight [overflow-wrap:anywhere]">
+        <p className="text-right text-xl font-extrabold leading-none tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
           {formatCurrency(resultado.resultado)}
         </p>
       </footer>
@@ -340,12 +340,12 @@ function LinhaResultado({
   const texto = valor == null ? "A apurar" : formatCurrency(valor);
   return (
     <div
-      className={`flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 ${
-        destaque ? "mt-2 border-t border-[#e8edf5] pt-2" : ""
+      className={`flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 ${
+        destaque ? "mt-1.5 border-t border-[#e8edf5] pt-1.5" : ""
       }`}
     >
       <p
-        className={`min-w-0 text-sm leading-snug ${
+        className={`min-w-0 text-[13px] leading-snug ${
           lilas
             ? "font-bold text-[#6d28d9]"
             : destaque
@@ -355,15 +355,15 @@ function LinhaResultado({
       >
         {label}
         {parcial ? (
-          <span className="ml-2 text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">
+          <span className="ml-1.5 text-[10px] font-extrabold uppercase tracking-wide text-[#b45309]">
             parcial
           </span>
         ) : null}
       </p>
       <p
-        className={`shrink-0 text-sm font-bold leading-snug [overflow-wrap:anywhere] sm:text-right ${
+        className={`ml-auto max-w-full text-right text-[13px] font-bold leading-snug [overflow-wrap:anywhere] ${
           lilas
-            ? "text-base font-extrabold text-[#6d28d9]"
+            ? "font-extrabold text-[#6d28d9]"
             : destaque
               ? "text-navy"
               : "text-[#1e293b]"
