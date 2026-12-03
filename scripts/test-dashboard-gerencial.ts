@@ -1117,13 +1117,16 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(rotaAntigos, /salvarContratosAntigosMes/);
   assert.match(gerencial, /Contratos antigos a receber/);
   assert.match(gerencial, /Editar/);
-  assert.match(gerencial, /max-w-\[1100px\]/);
+  assert.match(
+    gerencial,
+    /xl:grid-cols-\[minmax\(0,13fr\)_minmax\(0,7fr\)\]/
+  );
   assert.match(api, /exames: receber\.valor/);
   assert.match(gerencial, /Resultado previsto do mês/);
   assert.match(gerencial, /Faturas de exames/);
   assert.match(gerencial, /Contratos pagos à vista/);
   assert.match(gerencial, /Custos de clínicas/);
-  assert.match(gerencial, /Resultado de exames/);
+  assert.match(gerencial, /Lucro de exames/);
   assert.match(gerencial, /A apurar/);
   assert.match(gerencial, /Entradas/);
   assert.match(gerencial, /Saídas/);
