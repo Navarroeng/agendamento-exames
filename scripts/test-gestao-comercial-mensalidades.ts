@@ -386,6 +386,7 @@ const fechamento: GestaoComercialFechamentoRow = {
   valorOriginalOrcamento: 2000,
   valorFinalAprovado: 2000,
   valorFechado: 2000,
+  valorMensalContratado: null,
   usouValorOriginalFallback: false,
   formaPagamento: "parcelado",
   pagamentoLabel: "12x de R$ 250,00",

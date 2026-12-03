@@ -8,9 +8,14 @@ import {
 } from "@/lib/cliente-contrato-mappers";
 import {
   labelPagamentoFechamento,
+  mesesRegistradosContratacao,
   resolverContratacaoComercial,
   type FormaContratacaoComercial,
 } from "@/lib/contratacao-comercial";
+import {
+  isOrcamentoMensalidade,
+  ORCAMENTO_MODALIDADE_PONTUAL,
+} from "@/lib/orcamento-modalidade";
 import { formatCurrency } from "@/lib/money";
 import {
   formatOrcamentoOrigemCliente,
@@ -57,6 +62,11 @@ export interface GestaoComercialFechamentoRow {
   valorFinalAprovado: number | null;
   /** Valor usado nos totais (final ou fallback). */
   valorFechado: number;
+  /**
+   * Mensalidade efetivamente contratada. Null em pontual ou sem mensalidade.
+   * Não é o total da vigência dividido por 12.
+   */
+  valorMensalContratado: number | null;
   usouValorOriginalFallback: boolean;
   formaPagamento: GestaoComercialFormaPagamento;
   /** Condição exibida. Mensal não é abreviado para “À vista” nem “Parcelado”. */
@@ -186,6 +196,8 @@ export interface GestaoComercialDashboard {
   renovacoes: number;
   contratosEncerrados: number;
   contratosAtivos: number;
+  /** Soma das mensalidades dos contratos do card. Null sem detalhe do período. */
+  mensalidadesContratosFechados: number | null;
   comparacao: GestaoComercialComparacao;
   serieMensalAno: GestaoComercialSerieMes[];
   serieComparacaoAnual: GestaoComercialSerieAnualMes[];
@@ -355,6 +367,9 @@ export function montarFechamentoGestaoComercial(
     valorOriginalOrcamento: valorOriginal,
     valorFinalAprovado: valorFinal,
     valorFechado: valorFinal ?? valorOriginal,
+    valorMensalContratado: ehContratacaoRecorrente(fonte)
+      ? positivoMensal(resolvido.valorParcela)
+      : null,
     usouValorOriginalFallback: valorFinal == null && valorOriginal > 0,
     formaPagamento: formaPagamentoGestao(resolvido.forma),
     pagamentoLabel: labelPagamentoFechamento(resolvido),
@@ -434,6 +449,27 @@ export function isContratoAtivoStatus(
   });
 }
 
+function positivoMensal(valor: number | null | undefined): number | null {
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/** Recorrente: modalidade, forma gravada ou condição em mensalidades. Pontual fica de fora. */
+function ehContratacaoRecorrente(fonte: FechamentoGestaoComercialFonte): boolean {
+  if (fonte.modalidade === ORCAMENTO_MODALIDADE_PONTUAL) return false;
+  if (isOrcamentoMensalidade(fonte.modalidade)) return true;
+  if (
+    fonte.mensalidadePagamento === "mensal" ||
+    fonte.mensalidadePagamento === "avista"
+  ) {
+    return true;
+  }
+  return (
+    mesesRegistradosContratacao(fonte.condicaoPagamento, fonte.meses) != null
+  );
+}
+
 function toDateOnlyIso(iso: string): string {
   return iso.slice(0, 10);
 }
@@ -511,6 +547,33 @@ export function calcComparacaoMes(
 
 function sumValor(rows: GestaoComercialFechamentoRow[]): number {
   return rows.reduce((s, r) => s + r.valorFechado, 0);
+}
+
+/**
+ * Soma a mensalidade de cada contrato da seleção, uma vez.
+ * Usa o valor mensal gravado, não o total fechado dividido por 12.
+ */
+export function somarMensalidadesContratosFechados(
+  rows: GestaoComercialFechamentoRow[]
+): number {
+  const vistos = new Set<string>();
+  let centavos = 0;
+  const ordenadas = [...rows].sort((a, b) =>
+    b.aprovadoEm.localeCompare(a.aprovadoEm)
+  );
+  for (const row of ordenadas) {
+    const mensal = positivoMensal(row.valorMensalContratado);
+    if (mensal == null) continue;
+    const chave = row.contratoId?.trim() || `aprovacao:${row.aprovacaoId}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    centavos += Math.round(mensal * 100);
+  }
+  return centavos / 100;
+}
+
+export function formatMensalidadesContratosFechados(valor: number): string {
+  return `${formatCurrency(valor)}/mês`;
 }
 
 function ticket(rows: GestaoComercialFechamentoRow[]): number {
@@ -1255,6 +1318,9 @@ export function buildGestaoComercialDashboard(
     renovacoes: renovacoesRows.length,
     contratosEncerrados: encerrados,
     contratosAtivos: ativos,
+    mensalidadesContratosFechados: indicadoresDetalhadosDisponiveis
+      ? somarMensalidadesContratosFechados(rows)
+      : null,
     comparacao,
     serieMensalAno,
     serieComparacaoAnual,

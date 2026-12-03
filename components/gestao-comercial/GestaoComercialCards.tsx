@@ -5,6 +5,7 @@ import { GestaoComercialMensalidadesModal } from "@/components/gestao-comercial/
 import { formatCurrency } from "@/lib/money";
 import {
   formatComparacaoDiferenca,
+  formatMensalidadesContratosFechados,
   GESTAO_COMERCIAL_DISCLAIMER,
   labelOrigemGestaoComercial,
   MESES_PT,
@@ -18,12 +19,14 @@ function Card({
   hint,
   tone,
   count = false,
+  mensalidades,
 }: {
   label: string;
   value: string;
   hint?: string;
   tone?: "up" | "down" | "neutral" | "muted";
   count?: boolean;
+  mensalidades?: string | null;
 }) {
   const hintClass =
     tone === "up"
@@ -48,6 +51,12 @@ function Card({
       >
         {value}
       </p>
+      {mensalidades != null ? (
+        <p className="mt-1 text-xs font-semibold leading-snug text-[#5b6577]">
+          Mensalidades dos contratos fechados
+          <span className="mt-0.5 block font-extrabold text-navy">{mensalidades}</span>
+        </p>
+      ) : null}
       {hint ? (
         <p className={`mt-1 text-xs font-semibold leading-snug ${hintClass}`}>{hint}</p>
       ) : null}
@@ -143,6 +152,13 @@ export function GestaoComercialCards({
                 ? ` · ${formatComparacaoDiferenca(comparacao)}`
                 : ""
             }`}
+            mensalidades={
+              dashboard.mensalidadesContratosFechados == null
+                ? "Sem dados"
+                : formatMensalidadesContratosFechados(
+                    dashboard.mensalidadesContratosFechados
+                  )
+            }
             tone={tone}
           />
         </div>
