@@ -23,6 +23,7 @@ import {
   exibirDadosColaboradorPesquisa,
   hashListaSelecionada,
   listaPesquisaCongelada,
+  mesclarConferenciaPreservandoOrdem,
   montarLinhasConferencia,
   MSG_SEM_COLABORADORES_ATIVOS,
   planejarSincronizacaoParticipantes,
@@ -446,12 +447,76 @@ console.log("10. a tela usa o novo fluxo e mantém o anexo histórico");
   assert.match(modal, /Atualizar lista/);
   assert.match(modal, /Confirmar lista/);
   assert.match(modal, /Editar em Clientes/);
+  assert.match(modal, /EditarColaboradorDialog/);
+  assert.doesNotMatch(modal, /\/clientes\?cliente=/);
+  assert.match(modal, /closeOnEscape=\{!editor\}/);
+  assert.match(modal, /mesclarConferenciaPreservandoOrdem/);
   assert.match(modal, /\[open, orcamentoId, campanhaId, consultar\]/);
   assert.doesNotMatch(modal, /\[open, pedir\]/);
   assert.match(modal, /erro && !dados/);
   assert.doesNotMatch(modal, /\[alvo, aplicar, onAlterada\]/);
   assert.match(form, /Data de nascimento/);
   assert.match(form, /Pode ficar em branco/);
+  assert.match(form, /createPortal/);
+  assert.match(form, /event.key !== "Escape"/);
+  assert.match(form, /aria-label="Fechar"/);
+  assert.match(form, /toast.error\(json.error/);
+}
+
+console.log("11. edição preserva ordem, exclusão e o nascimento salvo");
+{
+  const antes = montarLinhasConferencia({
+    pessoas: [
+      pessoa({
+        colaboradorId: BRUNO,
+        nome: "Bruno Lima",
+        cpf: CPF_BRUNO,
+        dataNascimento: null,
+        cargo: "Auxiliar",
+      }),
+      pessoa({ colaboradorId: ANA, nome: "Ana Souza", dataNascimento: null }),
+    ],
+    selecao: [{ colaboradorId: BRUNO, selecionado: false, exclusaoManual: true }],
+  });
+  const atualizada = montarLinhasConferencia({
+    pessoas: [
+      pessoa({
+        colaboradorId: BRUNO,
+        nome: "Bruno Lima",
+        cpf: CPF_BRUNO,
+        dataNascimento: "1988-01-02",
+        cargo: "Auxiliar",
+      }),
+      pessoa({
+        colaboradorId: ANA,
+        nome: "Ana Souza",
+        dataNascimento: "1991-03-04",
+      }),
+    ],
+    selecao: [{ colaboradorId: BRUNO, selecionado: false, exclusaoManual: true }],
+  });
+  const mesclada = mesclarConferenciaPreservandoOrdem(antes, [...atualizada].reverse());
+  assert.deepEqual(
+    mesclada.map((linha) => linha.colaboradorId),
+    antes.map((linha) => linha.colaboradorId)
+  );
+  const ana = mesclada.find((linha) => linha.colaboradorId === ANA);
+  const bruno = mesclada.find((linha) => linha.colaboradorId === BRUNO);
+  assert.ok(ana);
+  assert.ok(bruno);
+  assert.equal(ana.dataNascimento, "1991-03-04");
+  assert.equal(ana.camposFaltantes.includes("data_nascimento"), false);
+  assert.equal(ana.selecionado, true);
+  assert.equal(bruno.selecionado, false);
+  assert.equal(bruno.exclusaoManual, true);
+  assert.equal(
+    confirmacaoFicouObsoleta({
+      confirmada: true,
+      hashConfirmado: hashListaSelecionada(antes),
+      hashAtual: hashListaSelecionada(mesclada),
+    }),
+    true
+  );
 }
 
 console.log("test-riscos-lista-colaboradores: OK");

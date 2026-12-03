@@ -26,6 +26,8 @@ interface ModalProps {
   headerActions?: ReactNode;
   /** Quando false, clique no overlay não fecha (útil com formulário dirty). */
   closeOnOverlayClick?: boolean;
+  /** Quando false, Esc não fecha este modal. Use com um diálogo aberto por cima. */
+  closeOnEscape?: boolean;
 }
 
 function resolveWidthClass(
@@ -53,6 +55,7 @@ export function Modal({
   size,
   headerActions,
   closeOnOverlayClick = true,
+  closeOnEscape = true,
 }: ModalProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -67,7 +70,7 @@ export function Modal({
     document.body.style.overflow = "hidden";
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && closeOnEscape) {
         event.preventDefault();
         onClose();
       }
@@ -78,7 +81,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, closeOnEscape]);
 
   if (!open || !mounted) return null;
 

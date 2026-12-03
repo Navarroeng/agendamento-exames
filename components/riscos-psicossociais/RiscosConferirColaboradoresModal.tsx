@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { EditarColaboradorDialog } from "@/components/clientes/ClienteColaboradoresSection";
 import { Modal } from "@/components/ui/Modal";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { formatCPF } from "@/lib/cpf";
+import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 import {
   CAMPO_LISTA_PESQUISA_LABEL,
   MSG_LISTA_CONGELADA,
   MSG_SEM_COLABORADORES_ATIVOS,
+  mesclarConferenciaPreservandoOrdem,
   type CampoListaPesquisa,
   type LinhaConferenciaPesquisa,
 } from "@/lib/riscos-lista-colaboradores";
@@ -76,6 +79,8 @@ export function RiscosConferirColaboradoresModal({
   const onAlteradaRef = useRef(onAlterada);
   onAlteradaRef.current = onAlterada;
   const pedidoRef = useRef(0);
+  const botoesEditar = useRef(new Map<string, HTMLButtonElement>());
+  const [editor, setEditor] = useState<ClienteColaboradorLinha | null>(null);
 
   const consultar = useCallback(
     async (
@@ -143,6 +148,77 @@ export function RiscosConferirColaboradoresModal({
     [orcamentoId, campanhaId]
   );
 
+  const atualizarLinhaEditada = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/riscos/lista-colaboradores?orcamentoId=${encodeURIComponent(
+          orcamentoId
+        )}&campanhaId=${encodeURIComponent(campanhaId)}`,
+        { cache: "no-store" }
+      );
+      const json = (await res.json().catch(() => ({}))) as Conferencia & {
+        error?: string;
+      };
+      if (!res.ok) {
+        setErro(json.error ?? "Não foi possível atualizar a lista.");
+        return;
+      }
+      setDados((atual) =>
+        atual
+          ? {
+              ...json,
+              linhas: mesclarConferenciaPreservandoOrdem(atual.linhas, json.linhas),
+            }
+          : json
+      );
+      setErro(json.mensagem);
+      if (json.reconfirmacaoNecessaria) await onAlteradaRef.current?.();
+    } catch {
+      setErro("Não foi possível atualizar a lista.");
+    }
+  }, [orcamentoId, campanhaId]);
+
+  const abrirEditor = useCallback(
+    async (clienteId: string, colaboradorId: string) => {
+      try {
+        const res = await fetch(
+          `/api/clientes/${encodeURIComponent(clienteId)}/colaboradores`,
+          { cache: "no-store" }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          colaboradores?: ClienteColaboradorLinha[];
+        };
+        if (!res.ok) {
+          toast.error(json.error ?? "Não foi possível abrir o cadastro.");
+          return;
+        }
+        const row = (json.colaboradores ?? []).find(
+          (linha) =>
+            linha.colaboradorId === colaboradorId ||
+            linha.id === colaboradorId ||
+            linha.cadastroId === colaboradorId
+        );
+        if (!row) {
+          toast.error("Colaborador não encontrado no cadastro de Clientes.");
+          return;
+        }
+        setEditor(row);
+      } catch {
+        toast.error("Não foi possível abrir o cadastro.");
+      }
+    },
+    []
+  );
+
+  const fecharEditor = useCallback((colaboradorId: string | null) => {
+    setEditor(null);
+    if (!colaboradorId) return;
+    requestAnimationFrame(() => {
+      botoesEditar.current.get(colaboradorId)?.focus();
+    });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     void consultar("conferencia");
@@ -153,9 +229,11 @@ export function RiscosConferirColaboradoresModal({
   const selecionados = dados?.linhas.filter((linha) => linha.selecionado).length ?? 0;
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
+      closeOnEscape={!editor}
       title="Colaboradores da pesquisa"
       subtitle={
         dados
@@ -276,16 +354,19 @@ export function RiscosConferirColaboradoresModal({
                   </td>
                   <td className="px-2 py-2">
                     {linha.camposFaltantes.length > 0 && !dados.congelada ? (
-                      <a
+                      <button
+                        type="button"
                         className="text-[11px] font-bold text-[#0b1f4d] underline-offset-2 hover:underline"
-                        href={`/clientes?cliente=${encodeURIComponent(
-                          dados.clienteId
-                        )}&colaborador=${encodeURIComponent(linha.colaboradorId)}`}
-                        target="_blank"
-                        rel="noreferrer"
+                        ref={(node) => {
+                          if (node) botoesEditar.current.set(linha.colaboradorId, node);
+                          else botoesEditar.current.delete(linha.colaboradorId);
+                        }}
+                        onClick={() =>
+                          void abrirEditor(dados.clienteId, linha.colaboradorId)
+                        }
                       >
                         Editar em Clientes
-                      </a>
+                      </button>
                     ) : (
                       <span className="text-[11px] text-[#94a3b8]">
                         {linha.camposFaltantes
@@ -301,5 +382,23 @@ export function RiscosConferirColaboradoresModal({
         </div>
       ) : null}
     </Modal>
+    {editor ? (
+      <EditarColaboradorDialog
+        clienteId={dados?.clienteId ?? ""}
+        row={editor}
+        onClose={() => fecharEditor(editor.colaboradorId ?? null)}
+        onDone={() => {
+          const colaboradorId = editor.colaboradorId ?? null;
+          setEditor(null);
+          void atualizarLinhaEditada().finally(() => {
+            if (!colaboradorId) return;
+            requestAnimationFrame(() => {
+              botoesEditar.current.get(colaboradorId)?.focus();
+            });
+          });
+        }}
+      />
+    ) : null}
+    </>
   );
 }

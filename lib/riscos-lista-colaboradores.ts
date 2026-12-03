@@ -184,6 +184,30 @@ export function montarLinhasConferencia(input: {
   return linhas.map((linha, index) => ({ ...linha, linha: index + 1 }));
 }
 
+/**
+ * Reaplica os dados novos sem reordenar a conferência.
+ * A seleção vem da lista atualizada; quem saiu da relação sai da posição.
+ */
+export function mesclarConferenciaPreservandoOrdem(
+  anterior: readonly LinhaConferenciaPesquisa[],
+  atualizada: readonly LinhaConferenciaPesquisa[]
+): LinhaConferenciaPesquisa[] {
+  const porId = new Map(atualizada.map((linha) => [linha.colaboradorId, linha]));
+  const usadas = new Set<string>();
+  const linhas: LinhaConferenciaPesquisa[] = [];
+  for (const linha of anterior) {
+    const nova = porId.get(linha.colaboradorId);
+    if (!nova) continue;
+    linhas.push(nova);
+    usadas.add(linha.colaboradorId);
+  }
+  for (const linha of atualizada) {
+    if (usadas.has(linha.colaboradorId)) continue;
+    linhas.push(linha);
+  }
+  return linhas.map((linha, index) => ({ ...linha, linha: index + 1 }));
+}
+
 /** Descarta seleção de quem deixou de estar ativo. Mantém exclusão de quem continua. */
 export function selecaoAposAtualizacao(input: {
   ativosIds: readonly string[];
