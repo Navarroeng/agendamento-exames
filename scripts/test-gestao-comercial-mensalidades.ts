@@ -407,6 +407,10 @@ const cards = readFileSync(
   join(root, "components/gestao-comercial/GestaoComercialCards.tsx"),
   "utf8"
 );
+const detalheCard = readFileSync(
+  join(root, "components/gestao-comercial/GestaoComercialCardDetalhe.tsx"),
+  "utf8"
+);
 const modal = readFileSync(
   join(root, "components/gestao-comercial/GestaoComercialMensalidadesModal.tsx"),
   "utf8"
@@ -427,12 +431,26 @@ assert.match(hook, /montarMensalidadesPrevistas\(fontesMensalidades/);
 assert.doesNotMatch(hook, /fontesMensalidades\.filter/);
 assert.match(cards, /Mensalidades previstas/);
 assert.match(cards, /Por vencimento da mensalidade/);
-assert.match(cards, /formatCurrency\(resumo\.valor\)/);
+assert.match(cards, /formatCurrency\(mensalidades\.valor\)/);
 assert.match(cards, /Mensalidades dos contratos fechados/);
 assert.match(cards, /Contratos Aprovados/);
 assert.doesNotMatch(cards, /Contratos fechados/);
 assert.doesNotMatch(cards, /Contabilizados \(ativos\)/);
 assert.doesNotMatch(cards, /Indicador separado/);
+assert.match(detalheCard, /Nenhum registro no período/);
+assert.match(detalheCard, /Sem orçamento vinculado/);
+assert.match(detalheCard, /\/orcamentos\?abrir=/);
+const ordem = [
+  "Valor fechado no mês",
+  "Mensalidades previstas",
+  "Ticket médio",
+  "Novos clientes",
+  "Renovações",
+  "Contratos Aprovados",
+  "Contratos encerrados",
+].map((titulo) => cards.indexOf(`label="${titulo}"`) >= 0 ? cards.indexOf(`label="${titulo}"`) : cards.indexOf(`label={\`${titulo}`));
+assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
+assert.ok(ordem.every((indice) => indice >= 0));
 assert.match(modal, /Total previsto/);
 assert.match(modal, /formatCurrency\(resumo\.valor\)/);
 assert.match(modal, />Cliente</);

@@ -531,6 +531,81 @@ const soAna = buildGestaoComercialDashboard(
 );
 assert.equal(soAna.mensalidadesContratosFechados, 130);
 assert.equal(soAna.valorFechado, mensalTarde.valorFechado);
+assert.equal(soAna.detalhesIndicadores.aprovados.length, 1);
+assert.equal(soAna.detalhesIndicadores.aprovados[0].aprovacaoId, "mensal-tarde");
+assert.equal(periodoCurto.detalhesIndicadores.aprovados.length, 1);
+assert.equal(periodoCurto.detalhesIndicadores.aprovados[0].aprovacaoId, "mensal-a");
+assert.equal(periodoCurto.detalhesIndicadores.ticket.length, 1);
+assert.deepEqual(
+  periodoCurto.detalhesIndicadores.valorFechado.map((row) => row.aprovacaoId).sort(),
+  ["mensal-a", "mensal-tarde"]
+);
+assert.equal(
+  periodoCurto.detalhesIndicadores.valorFechado.reduce(
+    (soma, row) => soma + row.valorFechado,
+    0
+  ),
+  periodoCurto.valorFechado
+);
+
+const encerradoOutubro = contratoOutubro({
+  aprovacaoId: "encerrado-outubro",
+  origem: "renovacao",
+  orcamentoId: "",
+  numeroOrcamento: "",
+  contrato: {
+    id: "ctr-encerrado",
+    numero: "CTR-ENC",
+    status: "encerrado",
+    dataInicio: "2026-10-05",
+    dataFim: "2027-10-05",
+    tipoContrato: "anual",
+    condicaoPagamento: "12 mensalidades",
+    contratoAssinadoEm: "2026-10-05",
+    boletoPago: false,
+  },
+});
+const renovadoOutubro = contratoOutubro({
+  aprovacaoId: "renovado-outubro",
+  origem: "renovacao",
+  orcamentoId: "orc-renovado",
+  numeroOrcamento: "ORC-REN",
+});
+const painelOutubro = buildGestaoComercialDashboard(
+  [mensalA, renovadoOutubro, encerradoOutubro],
+  filtrosOutubro,
+  []
+);
+assert.equal(painelOutubro.contratosFechados, 2);
+assert.equal(painelOutubro.novosClientes, 1);
+assert.equal(painelOutubro.renovacoes, 1);
+assert.equal(painelOutubro.contratosEncerrados, 1);
+assert.equal(painelOutubro.detalhesIndicadores.aprovados.length, 2);
+assert.equal(painelOutubro.detalhesIndicadores.novos.length, 1);
+assert.equal(painelOutubro.detalhesIndicadores.novos[0].aprovacaoId, "mensal-a");
+assert.equal(painelOutubro.detalhesIndicadores.renovacoes.length, 1);
+assert.equal(
+  painelOutubro.detalhesIndicadores.renovacoes[0].aprovacaoId,
+  "renovado-outubro"
+);
+assert.equal(painelOutubro.detalhesIndicadores.ticket.length, 2);
+assert.equal(painelOutubro.detalhesIndicadores.encerrados.length, 1);
+assert.equal(painelOutubro.detalhesIndicadores.encerrados[0].orcamentoId, "");
+assert.equal(
+  painelOutubro.detalhesIndicadores.valorFechado.reduce(
+    (soma, row) => soma + row.valorFechado,
+    0
+  ),
+  painelOutubro.valorFechado
+);
+const vazioNovembro = buildGestaoComercialDashboard(
+  [mensalA],
+  { ...filtrosOutubro, mes: 11 },
+  []
+);
+assert.equal(vazioNovembro.contratosFechados, 0);
+assert.equal(vazioNovembro.detalhesIndicadores.aprovados.length, 0);
+assert.equal(vazioNovembro.detalhesIndicadores.valorFechado.length, 0);
 
 const primeiraNoMesSeguinte = montarFechamentoGestaoComercial(
   fonte({
@@ -591,6 +666,37 @@ const previstasOutubro = montarMensalidadesPrevistas(
 );
 assert.equal(previstasOutubro.valor, 0);
 assert.equal(previstasOutubro.contratosComParcela, 0);
+const previstasNovembro = montarMensalidadesPrevistas(
+  [
+    {
+      aprovacaoId: "vence-novembro",
+      orcamentoId: "orc-vence",
+      clienteNome: "Cliente",
+      numeroOrcamento: "ORC-2026-0075",
+      modalidade: "mensalidade",
+      mensalidadePagamento: "mensal",
+      diaVencimento: 10,
+      valorMensal: 170,
+      valorFinal: 2040,
+      vigencias: [
+        {
+          inicio: "2026-10-14",
+          fim: "2027-10-14",
+          numeroContrato: "CTR-VENCE",
+        },
+      ],
+      parcelasRegistradas: [],
+    },
+  ],
+  { tipo: "mes", ano: 2026, mes: 11 },
+  "2026-11-01"
+);
+const parcelaNovembro = previstasNovembro.linhas.find((linha) => linha.compoeTotal);
+assert.equal(previstasNovembro.valor, 170);
+assert.equal(parcelaNovembro?.numeroOrcamento, "ORC-2026-0075");
+assert.equal(parcelaNovembro?.orcamentoId, "orc-vence");
+assert.equal(parcelaNovembro?.valor, 170);
+assert.ok(parcelaNovembro?.vencimentoIso);
 
 const jetSemCamposNovos = montarFechamentoGestaoComercial(
   fonte({

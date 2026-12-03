@@ -33,6 +33,7 @@ export type VigenciaMensalidadePrevista = {
 
 export type FonteMensalidadePrevista = {
   aprovacaoId: string;
+  orcamentoId?: string | null;
   clienteNome: string;
   numeroOrcamento: string;
   modalidade?: string | null;
@@ -64,6 +65,8 @@ export type SituacaoMensalidadePrevista = SituacaoParcelaMensalidade | "pendenci
 export type LinhaMensalidadePrevista = {
   chave: string;
   aprovacaoId: string;
+  orcamentoId: string | null;
+  numeroOrcamento: string;
   clienteNome: string;
   contrato: string;
   parcela: string;
@@ -307,6 +310,8 @@ function linhaParcela(params: {
   return {
     chave: `${params.fonte.aprovacaoId}:${params.vigenciaInicio}:${params.numero}`,
     aprovacaoId: params.fonte.aprovacaoId,
+    orcamentoId: params.fonte.orcamentoId?.trim() || null,
+    numeroOrcamento: params.fonte.numeroOrcamento.trim(),
     clienteNome: params.fonte.clienteNome.trim() || "—",
     contrato: contratoExibicao(params.numeroContrato, params.fonte.numeroOrcamento),
     parcela: `${params.numero}/${MENSALIDADE_PARCELAS_QUANTIDADE}`,
@@ -454,6 +459,8 @@ export function montarMensalidadesPrevistas(
       adicionar({
         chave: `${fonte.aprovacaoId}:pendencia`,
         aprovacaoId: fonte.aprovacaoId,
+        orcamentoId: fonte.orcamentoId?.trim() || null,
+        numeroOrcamento: fonte.numeroOrcamento.trim(),
         clienteNome: fonte.clienteNome.trim() || "—",
         contrato: contratoExibicao(numeroContratoFonte, fonte.numeroOrcamento),
         parcela: "—",
