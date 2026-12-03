@@ -18,7 +18,6 @@ import {
   JANELAS_VENCIMENTO_DIAS,
   type JanelaVencimentoDias,
   type ResumoFechadoMes,
-  type ResumoSaldoFinanceiro,
 } from "@/lib/dashboard-gerencial";
 
 function mesAtual(): { ano: number; mes: number } {
@@ -112,15 +111,15 @@ export function DashboardGerencialPage() {
                 <LinhaMensalidades valor={data.orcamentos.mensalidades} />
               </CardLink>
               <CardLink href={data.hrefs.pagar} label="A pagar a clínicas">
-                <FinanceiroCard
-                  saldo={data.pagar}
-                  detalhe="Saldo em aberto no mês de vencimento"
+                <PrevistoCard
+                  valor={data.pagar.valor}
+                  detalhe={data.pagar.detalhe}
                 />
               </CardLink>
               <CardLink href={data.hrefs.receber} label="A receber de exames">
-                <FinanceiroCard
-                  saldo={data.receber}
-                  detalhe="Faturas emitidas no mês de vencimento"
+                <PrevistoCard
+                  valor={data.receber.valor}
+                  detalhe={data.receber.detalhe}
                 />
               </CardLink>
             </div>
@@ -220,32 +219,20 @@ function LinhaMensalidades({ valor }: { valor: number | null }) {
   );
 }
 
-function FinanceiroCard({
-  saldo,
+function PrevistoCard({
+  valor,
   detalhe,
 }: {
-  saldo: ResumoSaldoFinanceiro;
+  valor: number;
   detalhe: string;
 }) {
   return (
     <>
       <p className="mt-1 text-2xl font-extrabold leading-tight tracking-tight text-navy [overflow-wrap:anywhere]">
-        {formatCurrency(saldo.valor)}
+        {formatCurrency(valor)}
       </p>
-      <p className="mt-1 text-xs font-semibold text-[#5b6577]">
-        {saldo.quantidade === 1 ? "1 em aberto" : `${saldo.quantidade} em aberto`}
-        {" · "}
+      <p className="mt-1 text-[11px] font-semibold leading-snug text-[#5b6577]">
         {detalhe}
-      </p>
-      <p
-        className={`mt-1 text-[11px] font-semibold leading-snug ${
-          saldo.atrasados > 0 ? "text-[#b45309]" : "text-app-muted"
-        }`}
-      >
-        Atrasados de meses anteriores: {formatCurrency(saldo.atrasados)}
-        {saldo.atrasadosQuantidade > 0
-          ? ` · ${saldo.atrasadosQuantidade}`
-          : ""}
       </p>
     </>
   );
