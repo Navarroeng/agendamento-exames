@@ -398,7 +398,7 @@ export function ClienteColaboradoresSection({
                             <td className="whitespace-nowrap py-3 pl-6 pr-2.5 align-middle font-sans text-sm font-normal text-[#334155]">
                               {row.situacao === "demitido" ? "Desligado" : "Ativo"}
                             </td>
-                            <td className="w-[1%] whitespace-nowrap px-2.5 py-3 align-middle">
+                            <td className="w-[1%] px-2.5 py-3 align-middle">
                               <AcoesColuna
                                 row={row}
                                 onEditar={setEditarAlvo}
@@ -702,10 +702,10 @@ function AcoesColuna({
   onDesfazer: (row: ClienteColaboradorLinha) => void;
 }) {
   return (
-    <div className="flex flex-nowrap items-center gap-2">
+    <div className="grid w-max grid-cols-1 gap-1">
       <button
         type="button"
-        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none btn-secondary-blue"
+        className="btn btn-compact !h-[26px] !w-full !justify-center !px-2 !py-0 !text-xs !font-semibold !leading-none btn-secondary-blue"
         onClick={() => onEditar(row)}
       >
         <IconLapis />
@@ -733,7 +733,7 @@ function AcoesColaborador({
     return (
       <button
         type="button"
-        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none btn-danger-quiet"
+        className="btn btn-compact !h-[26px] !w-full !justify-center !px-2 !py-0 !text-xs !font-semibold !leading-none btn-danger-quiet"
         onClick={() => onDemitir(row)}
       >
         Demitir
@@ -744,7 +744,7 @@ function AcoesColaborador({
     return (
       <button
         type="button"
-        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none"
+        className="btn btn-compact !h-[26px] !w-full !justify-center !px-2 !py-0 !text-xs !font-semibold !leading-none"
         onClick={() => onDesfazer(row)}
       >
         Desfazer desligamento
