@@ -368,7 +368,7 @@ export function ClienteColaboradoresSection({
                             <td className="px-2.5 py-3 align-middle">
                               <button
                                 type="button"
-                                className="block w-[7.25rem] whitespace-normal break-words text-left font-sans text-sm font-semibold leading-5 text-[#0b1f4d] underline-offset-2 hover:underline"
+                                className="block w-full min-w-[7.5rem] whitespace-normal break-words text-left font-sans text-sm font-semibold leading-5 text-[#0b1f4d] underline-offset-2 hover:underline"
                                 onClick={() => setHistoricoAlvo(row)}
                               >
                                 {apresentarNomeColaboradorPortal(row.nome)}
@@ -384,7 +384,7 @@ export function ClienteColaboradoresSection({
                               {formatDataNascimentoBr(row.dataNascimento) || "—"}
                             </td>
                             <td className="px-2.5 py-3 align-middle font-sans text-sm font-normal leading-5 text-[#334155]">
-                              <span className="block w-[8.5rem] whitespace-normal [overflow-wrap:normal] [word-break:normal]">
+                              <span className="block w-full min-w-[8.5rem] whitespace-normal [overflow-wrap:normal] [word-break:normal]">
                                 {apresentarCargoColaboradorPortal(row.cargo)}
                               </span>
                             </td>
@@ -398,7 +398,7 @@ export function ClienteColaboradoresSection({
                             <td className="whitespace-nowrap py-3 pl-6 pr-2.5 align-middle font-sans text-sm font-normal text-[#334155]">
                               {row.situacao === "demitido" ? "Desligado" : "Ativo"}
                             </td>
-                            <td className="whitespace-nowrap px-2.5 py-3 align-middle">
+                            <td className="w-[1%] whitespace-nowrap px-2.5 py-3 align-middle">
                               <AcoesColuna
                                 row={row}
                                 onEditar={setEditarAlvo}
