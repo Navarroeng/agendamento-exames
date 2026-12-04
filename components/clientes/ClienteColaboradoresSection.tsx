@@ -346,26 +346,17 @@ export function ClienteColaboradoresSection({
                 </p>
               ) : (
                 <>
-                  <div className="mt-4 hidden overflow-hidden rounded-2xl border border-[#e8edf5] bg-white md:block">
-                    <table className="w-full table-fixed text-left text-sm">
-                      <colgroup>
-                        <col className="w-[18%]" />
-                        <col className="w-[13%]" />
-                        <col className="w-[12%]" />
-                        <col className="w-[14%]" />
-                        <col className="w-[12%]" />
-                        <col className="w-[9%]" />
-                        <col className="w-[22%]" />
-                      </colgroup>
-                      <thead className="bg-[#f8fafc] text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94a3b8]">
+                  <div className="mt-4 overflow-x-auto rounded-2xl border border-[#e8edf5] bg-white">
+                    <table className="w-full border-collapse text-left font-sans text-sm font-normal leading-5 text-[#334155]">
+                      <thead className="bg-[#f8fafc] text-xs font-semibold text-[#64748b]">
                         <tr>
-                          <th className="px-3 py-3">Nome</th>
-                          <th className="px-3 py-3">CPF</th>
-                          <th className="px-3 py-3">Nascimento</th>
-                          <th className="px-3 py-3">Cargo</th>
-                          <th className="px-3 py-3">Admissão</th>
-                          <th className="px-3 py-3">Situação</th>
-                          <th className="px-3 py-3">Ações</th>
+                          <th className="px-2.5 py-3 font-semibold">Nome</th>
+                          <th className="whitespace-nowrap px-2.5 py-3 font-semibold">CPF</th>
+                          <th className="whitespace-nowrap px-2.5 py-3 font-semibold">Nascimento</th>
+                          <th className="px-2.5 py-3 font-semibold">Cargo</th>
+                          <th className="whitespace-nowrap px-2.5 py-3 pr-2 font-semibold">Admissão</th>
+                          <th className="whitespace-nowrap py-3 pl-6 pr-2.5 font-semibold">Situação</th>
+                          <th className="whitespace-nowrap px-2.5 py-3 font-semibold">Ações</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -374,40 +365,40 @@ export function ClienteColaboradoresSection({
                             key={row.id}
                             className="border-t border-[#eef2f7] odd:bg-white even:bg-[#fbfdff]"
                           >
-                            <td className="px-3 py-3">
+                            <td className="px-2.5 py-3 align-middle">
                               <button
                                 type="button"
-                                className="line-clamp-2 break-words text-left font-semibold text-[#0b1f4d] underline-offset-2 hover:underline"
+                                className="block w-[7.25rem] whitespace-normal break-words text-left font-sans text-sm font-semibold leading-5 text-[#0b1f4d] underline-offset-2 hover:underline"
                                 onClick={() => setHistoricoAlvo(row)}
                               >
                                 {apresentarNomeColaboradorPortal(row.nome)}
                               </button>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 font-mono text-xs text-[#475569]">
+                            <td className="whitespace-nowrap px-2.5 py-3 align-middle font-sans text-sm font-normal text-[#334155]">
                               <CpfCelula
                                 row={row}
                                 onCadastrar={() => setEditarAlvo(row)}
                               />
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-[#475569]">
+                            <td className="whitespace-nowrap px-2.5 py-3 align-middle font-sans text-sm font-normal text-[#334155]">
                               {formatDataNascimentoBr(row.dataNascimento) || "—"}
                             </td>
-                            <td className="px-3 py-3 text-[#475569]">
-                              <span className="line-clamp-2">
+                            <td className="px-2.5 py-3 align-middle font-sans text-sm font-normal leading-5 text-[#334155]">
+                              <span className="block w-[8.5rem] whitespace-normal [overflow-wrap:normal] [word-break:normal]">
                                 {apresentarCargoColaboradorPortal(row.cargo)}
                               </span>
                             </td>
-                            <td className="px-3 py-3 text-[#64748b]">
+                            <td className="whitespace-nowrap px-2.5 py-3 pr-2 align-middle font-sans text-sm font-normal text-[#334155]">
                               <AdmissaoCelula
                                 clienteId={clienteId}
                                 row={row}
                                 onAtualizado={aplicarLista}
                               />
                             </td>
-                            <td className="px-3 py-3 font-semibold text-[#0b1f4d]">
+                            <td className="whitespace-nowrap py-3 pl-6 pr-2.5 align-middle font-sans text-sm font-normal text-[#334155]">
                               {row.situacao === "demitido" ? "Desligado" : "Ativo"}
                             </td>
-                            <td className="px-3 py-3">
+                            <td className="whitespace-nowrap px-2.5 py-3 align-middle">
                               <AcoesColuna
                                 row={row}
                                 onEditar={setEditarAlvo}
@@ -419,70 +410,6 @@ export function ClienteColaboradoresSection({
                         ))}
                       </tbody>
                     </table>
-                  </div>
-
-                  <div className="mt-3 grid gap-3 md:hidden">
-                    {filtrados.map((row) => (
-                      <article
-                        key={row.id}
-                        className="rounded-2xl border border-[#e8edf5] bg-white px-4 py-3.5"
-                      >
-                        <button
-                          type="button"
-                          className="text-left text-[15px] font-semibold text-[#0b1f4d] underline-offset-2 hover:underline"
-                          onClick={() => setHistoricoAlvo(row)}
-                        >
-                          {apresentarNomeColaboradorPortal(row.nome)}
-                        </button>
-                        <p className="mt-0.5 font-mono text-xs text-[#64748b]">
-                          <CpfCelula
-                            row={row}
-                            onCadastrar={() => setEditarAlvo(row)}
-                          />
-                        </p>
-                        <dl className="mt-3 space-y-1 text-sm">
-                          <div className="flex justify-between gap-2">
-                            <dt className="text-[#94a3b8]">Nascimento</dt>
-                            <dd className="text-right text-[#475569]">
-                              {formatDataNascimentoBr(row.dataNascimento) || "—"}
-                            </dd>
-                          </div>
-                          <div className="flex justify-between gap-2">
-                            <dt className="text-[#94a3b8]">Cargo</dt>
-                            <dd className="text-right text-[#475569]">
-                              {apresentarCargoColaboradorPortal(row.cargo)}
-                            </dd>
-                          </div>
-                          <div className="flex items-start justify-between gap-2">
-                            <dt className="pt-1 text-[#94a3b8]">Admissão</dt>
-                            <dd className="text-right text-[#475569]">
-                              <AdmissaoCelula
-                                clienteId={clienteId}
-                                row={row}
-                                onAtualizado={aplicarLista}
-                              />
-                            </dd>
-                          </div>
-                          <div className="flex items-start justify-between gap-2">
-                            <dt className="pt-1 text-[#94a3b8]">Situação</dt>
-                            <dd className="text-right font-semibold text-[#0b1f4d]">
-                              {row.situacao === "demitido" ? "Desligado" : "Ativo"}
-                            </dd>
-                          </div>
-                          <div className="flex items-start justify-between gap-2">
-                            <dt className="pt-1 text-[#94a3b8]">Ações</dt>
-                            <dd className="text-right">
-                              <AcoesColuna
-                                row={row}
-                                onEditar={setEditarAlvo}
-                                onDemitir={setDemitirAlvo}
-                                onDesfazer={setDesfazerAlvo}
-                              />
-                            </dd>
-                          </div>
-                        </dl>
-                      </article>
-                    ))}
                   </div>
                 </>
               )}
@@ -659,10 +586,10 @@ function AdmissaoCelula({
 
   if (!aberto) {
     return (
-      <div className="flex items-center gap-1.5">
+      <div className="inline-flex items-center gap-1.5 whitespace-nowrap font-sans text-sm font-normal">
         {row.dataAdmissaoLabel ? (
           <>
-            <span className="whitespace-nowrap">{row.dataAdmissaoLabel}</span>
+            <span>{row.dataAdmissaoLabel}</span>
             <button
               type="button"
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#52617a] hover:bg-[#f4f6fb] hover:text-brand-blue"
@@ -675,7 +602,7 @@ function AdmissaoCelula({
         ) : (
           <button
             type="button"
-            className="text-[11px] font-bold text-brand-blue underline-offset-2 hover:underline"
+            className="font-sans text-sm font-normal text-brand-blue underline-offset-2 hover:underline"
             onClick={abrir}
           >
             Incluir data
@@ -734,12 +661,12 @@ function CpfCelula({
   onCadastrar: () => void;
 }) {
   if (isValidCPF(row.cpfDigits)) {
-    return <>{formatCPF(row.cpfDigits)}</>;
+    return <span className="whitespace-nowrap font-sans text-sm font-normal">{formatCPF(row.cpfDigits)}</span>;
   }
   return (
     <button
       type="button"
-      className="text-[11px] font-bold text-brand-blue underline-offset-2 hover:underline"
+      className="whitespace-nowrap font-sans text-sm font-normal text-brand-blue underline-offset-2 hover:underline"
       onClick={onCadastrar}
     >
       Cadastrar
@@ -775,10 +702,10 @@ function AcoesColuna({
   onDesfazer: (row: ClienteColaboradorLinha) => void;
 }) {
   return (
-    <div className="flex flex-col items-end gap-1.5 md:flex-row md:flex-wrap md:items-center md:justify-start">
+    <div className="flex flex-nowrap items-center gap-2">
       <button
         type="button"
-        className="btn btn-compact btn-secondary-blue"
+        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none btn-secondary-blue"
         onClick={() => onEditar(row)}
       >
         <IconLapis />
@@ -806,7 +733,7 @@ function AcoesColaborador({
     return (
       <button
         type="button"
-        className="btn btn-compact btn-danger-quiet"
+        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none btn-danger-quiet"
         onClick={() => onDemitir(row)}
       >
         Demitir
@@ -817,14 +744,14 @@ function AcoesColaborador({
     return (
       <button
         type="button"
-        className="btn btn-compact"
+        className="btn btn-compact !h-8 !px-2.5 !text-[13px] !font-semibold !leading-none"
         onClick={() => onDesfazer(row)}
       >
         Desfazer desligamento
       </button>
     );
   }
-  return <span className="text-[11px] text-[#94a3b8]">—</span>;
+  return <span className="font-sans text-sm font-normal text-[#94a3b8]">—</span>;
 }
 
 function Kpi({ label, valor }: { label: string; valor: string }) {
