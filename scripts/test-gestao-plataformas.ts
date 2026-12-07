@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { NAV_SECTIONS } from "../lib/constants";
 import {
   FILTRO_GESTAO_VAZIO,
@@ -17,7 +19,9 @@ import {
   examesRealizadosDoColaborador,
   filtrarObras,
   filtrarRequisitos,
+  completarObraGestao,
   idsParaVincular,
+  validarObraEntrada,
   liberacoesVigentes,
   obrasEmAtencao,
   plataformaDaObra,
@@ -378,5 +382,90 @@ assert.equal(comCertificado.find((item) => item.id === "req-a")?.situacao, "apro
 assert.equal(comCertificado.find((item) => item.id === "req-b")?.situacao, "pendente");
 assert.equal(comCertificado.find((item) => item.id === "req-a")?.certificadoId, certificado.id);
 assert.equal(comCertificado.find((item) => item.id === "req-b")?.certificadoId, null);
+
+assert.equal(
+  validarObraEntrada({ nome: "Obra Leste", inicioPrevisto: "2026-12-07" }),
+  null
+);
+assert.equal(
+  validarObraEntrada({ nome: "A", inicioPrevisto: "2026-12-07" }),
+  "Informe o nome da obra."
+);
+assert.equal(
+  validarObraEntrada({ nome: "Obra Leste", inicioPrevisto: "" }),
+  "Informe a data prevista de início."
+);
+assert.equal(
+  validarObraEntrada({
+    nome: "Obra Leste",
+    inicioPrevisto: "2026-12-07",
+  }),
+  null
+);
+
+const razao = "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA";
+const criada = completarObraGestao({
+  razaoSocialCliente: razao,
+  responsavelSessao: "Lígia Navarro",
+});
+assert.equal(criada.ok, true);
+if (criada.ok) {
+  assert.equal(criada.empresaResponsavel, razao);
+  assert.equal(criada.responsavelAcompanhamento, "Lígia Navarro");
+}
+
+const editada = completarObraGestao({
+  razaoSocialCliente: razao,
+  responsavelSessao: "Outra pessoa",
+  existente: {
+    empresaResponsavel: "Construtora Norte",
+    responsavelAcompanhamento: "Ana",
+  },
+});
+assert.equal(editada.ok, true);
+if (editada.ok) {
+  assert.equal(editada.empresaResponsavel, "Construtora Norte");
+  assert.equal(editada.responsavelAcompanhamento, "Ana");
+}
+
+const antigaVazia = completarObraGestao({
+  razaoSocialCliente: `  ${razao}  `,
+  responsavelSessao: "  Admin  ",
+  existente: { empresaResponsavel: " ", responsavelAcompanhamento: "" },
+});
+assert.equal(antigaVazia.ok, true);
+if (antigaVazia.ok) {
+  assert.equal(antigaVazia.empresaResponsavel, razao);
+  assert.equal(antigaVazia.responsavelAcompanhamento, "Admin");
+}
+
+const semRazao = completarObraGestao({
+  razaoSocialCliente: " ",
+  responsavelSessao: "Admin",
+});
+assert.equal(semRazao.ok, false);
+const semUsuario = completarObraGestao({
+  razaoSocialCliente: razao,
+  responsavelSessao: "A",
+});
+assert.equal(semUsuario.ok, false);
+
+const pagina = readFileSync(
+  join(process.cwd(), "components/gestao-plataformas/GestaoPlataformasPage.tsx"),
+  "utf8"
+);
+const servidor = readFileSync(
+  join(process.cwd(), "services/gestao-plataformas.server.ts"),
+  "utf8"
+);
+assert.doesNotMatch(pagina, /Empresa responsável pela obra/);
+assert.doesNotMatch(pagina, /Responsável pelo acompanhamento/);
+assert.doesNotMatch(pagina, /Informe a empresa responsável pela obra/);
+assert.match(pagina, /Nome da obra/);
+assert.match(pagina, /Início previsto/);
+assert.match(servidor, /completarObraGestao/);
+assert.match(servidor, /\.from\("clientes"\)/);
+assert.doesNotMatch(servidor, /acao\.empresaResponsavel/);
+assert.doesNotMatch(servidor, /acao\.responsavelAcompanhamento/);
 
 console.log("test-gestao-plataformas: OK");

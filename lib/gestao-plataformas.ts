@@ -467,21 +467,60 @@ export function validarPlataformaEntrada(input: {
 
 export function validarObraEntrada(input: {
   nome: string;
-  empresaResponsavel: string;
   inicioPrevisto: string;
-  responsavelAcompanhamento: string;
 }): string | null {
   if (input.nome.trim().length < 2) return "Informe o nome da obra.";
-  if (input.empresaResponsavel.trim().length < 2) {
-    return "Informe a empresa responsável pela obra.";
-  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.inicioPrevisto)) {
     return "Informe a data prevista de início.";
   }
-  if (input.responsavelAcompanhamento.trim().length < 2) {
-    return "Informe o responsável pelo acompanhamento.";
-  }
   return null;
+}
+
+/**
+ * A obra nasce no cliente já identificado pela gestão.
+ * O banco exige nome da empresa e responsável: na criação usamos a razão
+ * social do cadastro e o nome do usuário da sessão. Na edição, o que já
+ * foi gravado permanece. Texto vazio de registro antigo é completado para
+ * o salvamento passar na exigência do banco.
+ */
+export function completarObraGestao(params: {
+  razaoSocialCliente: string;
+  responsavelSessao: string;
+  existente?: {
+    empresaResponsavel?: string | null;
+    responsavelAcompanhamento?: string | null;
+  } | null;
+}):
+  | { ok: true; empresaResponsavel: string; responsavelAcompanhamento: string }
+  | { ok: false; erro: string } {
+  const razao = params.razaoSocialCliente.trim();
+  const sessao = params.responsavelSessao.trim();
+  const empresaGravada = (params.existente?.empresaResponsavel ?? "").trim();
+  const responsavelGravado = (
+    params.existente?.responsavelAcompanhamento ?? ""
+  ).trim();
+  const criacao = params.existente == null;
+  const empresa =
+    !criacao && empresaGravada.length >= 2 ? empresaGravada : razao;
+  const responsavel =
+    !criacao && responsavelGravado.length >= 2 ? responsavelGravado : sessao;
+  if (empresa.length < 2) {
+    return {
+      ok: false,
+      erro: "O cadastro do cliente não tem razão social para vincular a obra.",
+    };
+  }
+  if (responsavel.length < 2) {
+    return {
+      ok: false,
+      erro: "Não foi possível identificar o usuário autenticado.",
+    };
+  }
+  return {
+    ok: true,
+    empresaResponsavel: empresa,
+    responsavelAcompanhamento: responsavel,
+  };
 }
 
 export function validarRequisitoEntrada(input: {
@@ -534,9 +573,7 @@ export type AcaoGestaoPlataformas =
       id?: string;
       plataformaId: string;
       nome: string;
-      empresaResponsavel: string;
       inicioPrevisto: string;
-      responsavelAcompanhamento: string;
     }
   | { acao: "vincular"; colaboradorId: string; obraIds: string[] }
   | { acao: "encerrar_alocacao"; id: string }
