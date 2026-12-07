@@ -68,11 +68,14 @@ function PainelObra({
   eventos,
   colaboradores,
   salvando,
+  escBloqueado = false,
+  sobreModal = false,
   onFechar,
   onEnviar,
   onRecarregar,
   onEditarCadastro,
   onNovoRequisito,
+  onEditarRequisito,
 }: {
   hoje: string;
   responsavelSessao: string;
@@ -90,11 +93,14 @@ function PainelObra({
   eventos: Evento[];
   colaboradores: ClienteColaboradorLinha[];
   salvando: boolean;
+  escBloqueado?: boolean;
+  sobreModal?: boolean;
   onFechar: () => void;
   onEnviar: (acao: AcaoGestaoPlataformas) => void;
   onRecarregar: (painel: { escopo?: { clienteId: string } }) => void;
   onEditarCadastro: () => void;
   onNovoRequisito: (obraId: string) => void;
+  onEditarRequisito: (requisito: RequisitoRegistro) => void;
 }) {
   const [motivo, setMotivo] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>([]);
@@ -105,6 +111,17 @@ function PainelObra({
   const [exames, setExames] = useState<ExameRealizado[]>([]);
   const [examesEstado, setExamesEstado] = useState<"carregando" | "ok" | "falha">("ok");
   const [examesErro, setExamesErro] = useState("");
+
+  useEffect(() => {
+    function aoTeclar(event: KeyboardEvent) {
+      if (event.key !== "Escape" || escBloqueado) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      onFechar();
+    }
+    window.addEventListener("keydown", aoTeclar, true);
+    return () => window.removeEventListener("keydown", aoTeclar, true);
+  }, [escBloqueado, onFechar]);
 
   useEffect(() => {
     if (!colaborador) return;
@@ -189,7 +206,7 @@ function PainelObra({
   }
 
   return (
-    <aside className="fixed inset-0 z-40 flex flex-col bg-white sidebar:inset-y-4 sidebar:left-auto sidebar:right-4 sidebar:w-[440px] sidebar:rounded-2xl sidebar:border sidebar:border-[#e8edf5] sidebar:shadow-xl">
+    <aside className={`fixed inset-0 ${sobreModal ? "z-[70]" : "z-40"} flex flex-col bg-white sidebar:inset-y-4 sidebar:left-auto sidebar:right-4 sidebar:w-[440px] sidebar:rounded-2xl sidebar:border sidebar:border-[#e8edf5] sidebar:shadow-xl`}>
       <header className="flex items-start justify-between gap-3 border-b border-[#e8edf5] px-4 py-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-[#c9972b]">
@@ -430,7 +447,16 @@ function PainelObra({
             <ul className="space-y-2">
               {requisitosVisiveis.map((requisito) => (
                 <li key={requisito.id} className="rounded-xl border border-[#e8edf5] px-3 py-2">
-                  <p className="text-sm font-medium text-[#0b1f4d]">{requisito.titulo}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm font-medium text-[#0b1f4d]">{requisito.titulo}</p>
+                    <button
+                      type="button"
+                      className="btn shrink-0"
+                      onClick={() => onEditarRequisito(requisito)}
+                    >
+                      Editar requisito
+                    </button>
+                  </div>
                   <p className="text-xs text-slate-500">
                     {TIPO_REQUISITO_LABEL[requisito.tipo]} · {ABRANGENCIA_REQUISITO_LABEL[requisito.abrangencia]}
                     {requisito.validade ? ` · validade ${formatDateIsoToBR(requisito.validade)}` : ""}
@@ -558,6 +584,5 @@ export function GestaoFichaPainel(
       />
     );
   }
-  const { escBloqueado: _escBloqueado, ...obra } = props;
-  return <PainelObra {...obra} />;
+  return <PainelObra {...props} />;
 }

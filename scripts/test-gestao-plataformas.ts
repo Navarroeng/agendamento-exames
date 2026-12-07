@@ -13,6 +13,7 @@ import {
   caminhoAnexoGestaoPermitido,
   clientePermitidoGestaoPlataformas,
   colaboradoresSemObra,
+  contarFiltrosAtivosGestao,
   contarPlataformasAtivas,
   cursoAtivo,
   estadoListaColaboradores,
@@ -466,10 +467,40 @@ assert.doesNotMatch(pagina, /Responsável pelo acompanhamento/);
 assert.doesNotMatch(pagina, /Informe a empresa responsável pela obra/);
 assert.match(pagina, /Nome da obra/);
 assert.match(pagina, /Início previsto/);
-assert.match(pagina, /<details/);
-assert.match(pagina, />Plataformas</);
+assert.match(pagina, /Buscar e filtrar/);
+assert.match(pagina, /Limpar filtros/);
+assert.match(pagina, /Voltar aos cards/);
+assert.match(pagina, /Nova plataforma/);
+assert.match(pagina, /Nova obra/);
 assert.match(pagina, /Obras vinculadas/);
 assert.match(pagina, /Sem plataforma/);
+assert.match(pagina, /Editar requisito/);
+assert.match(pagina, /layer="front"/);
+assert.match(pagina, /Há alterações não salvas/);
+assert.equal(
+  contarFiltrosAtivosGestao(FILTRO_GESTAO_VAZIO),
+  0
+);
+assert.equal(
+  contarFiltrosAtivosGestao(
+    { ...FILTRO_GESTAO_VAZIO, busca: " obra ", plataformaId: FILTRO_SEM_PLATAFORMA },
+    { card: true, incluirColaborador: false }
+  ),
+  3
+);
+assert.equal(
+  contarFiltrosAtivosGestao(
+    { ...FILTRO_GESTAO_VAZIO, colaboradorId: "c1" },
+    { incluirColaborador: false }
+  ),
+  0
+);
+const ficha = readFileSync(
+  join(process.cwd(), "components/gestao-plataformas/GestaoFichaPainel.tsx"),
+  "utf8"
+);
+assert.match(ficha, /Editar requisito/);
+assert.match(ficha, /stopImmediatePropagation/);
 assert.match(servidor, /completarObraGestao/);
 assert.match(servidor, /\.from\("clientes"\)/);
 assert.doesNotMatch(servidor, /acao\.empresaResponsavel/);
