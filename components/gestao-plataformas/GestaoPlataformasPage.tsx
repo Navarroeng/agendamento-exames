@@ -26,12 +26,14 @@ import {
   contarPlataformasAtivas,
   estadoListaColaboradores,
   obrasEmAtencao,
+  FILTRO_SEM_PLATAFORMA,
   filtrarObras,
   filtrarRequisitos,
+  obraCabeNoFiltroPlataforma,
+  obrasDaPlataforma,
   liberacoesVigentes,
   obrasMobilizacaoProxima,
   pendenciasAbertasDaObra,
-  plataformaAtiva,
   plataformaDaObra,
   requisitosRecusados,
   requisitosVencendo,
@@ -204,8 +206,9 @@ function Selo({
 
 function nomePlataforma(
   plataformas: readonly PlataformaRegistro[],
-  id: string
+  id: string | null
 ): string {
+  if (!id) return "Sem plataforma";
   return plataformas.find((item) => item.id === id)?.nome ?? "Plataforma";
 }
 
@@ -363,7 +366,9 @@ export function GestaoPlataformasPage() {
       if (filtro.plataformaId) {
         const obrasDaPlataforma = new Set(
           obras
-            .filter((obra) => obra.plataformaId === filtro.plataformaId)
+            .filter((obra) =>
+              obraCabeNoFiltroPlataforma(obra.plataformaId, filtro.plataformaId)
+            )
             .map((obra) => obra.id)
         );
         if (!abertas.some((alocacao) => obrasDaPlataforma.has(alocacao.obraId))) {
@@ -389,7 +394,9 @@ export function GestaoPlataformasPage() {
   const liberadosLista = useMemo(() => {
     return liberados.filter((liberacao) => {
       const obra = obras.find((item) => item.id === liberacao.obraId);
-      if (filtro.plataformaId && obra?.plataformaId !== filtro.plataformaId) {
+      if (
+        !obraCabeNoFiltroPlataforma(obra?.plataformaId, filtro.plataformaId)
+      ) {
         return false;
       }
       if (filtro.obraId && liberacao.obraId !== filtro.obraId) return false;
@@ -568,6 +575,7 @@ export function GestaoPlataformasPage() {
             requisitos={requisitos}
             hoje={hoje}
             salvando={salvando}
+            obrasVinculadas={obras}
             somenteObras={card === "mobilizacao"}
             onNova={() =>
               setFormulario({ tipo: "plataforma", nome: "", linkAcesso: "" })
@@ -575,7 +583,7 @@ export function GestaoPlataformasPage() {
             onNovaObra={() =>
               setFormulario({
                 tipo: "obra",
-                plataformaId: plataformas.find(plataformaAtiva)?.id ?? "",
+                plataformaId: "",
                 nome: "",
                 inicioPrevisto: hoje,
               })
@@ -603,7 +611,7 @@ export function GestaoPlataformasPage() {
               setFormulario({
                 tipo: "obra",
                 id: obra.id,
-                plataformaId: obra.plataformaId,
+                plataformaId: obra.plataformaId ?? "",
                 nome: obra.nome,
                 inicioPrevisto: obra.inicioPrevisto ?? hoje,
               })
@@ -944,6 +952,7 @@ function Filtros({
           onChange={(event) => onChange({ plataformaId: event.target.value })}
         >
           <option value="">Todas as plataformas</option>
+          <option value={FILTRO_SEM_PLATAFORMA}>Sem plataforma</option>
           {plataformas.map((plataforma) => (
             <option key={plataforma.id} value={plataforma.id}>
               {plataforma.nome}
@@ -1042,6 +1051,7 @@ function ListaPlataformas({
   requisitos,
   hoje,
   salvando,
+  obrasVinculadas,
   somenteObras = false,
   onNova,
   onNovaObra,
@@ -1057,6 +1067,7 @@ function ListaPlataformas({
   requisitos: RequisitoRegistro[];
   hoje: string;
   salvando: boolean;
+  obrasVinculadas: ObraRegistro[];
   somenteObras?: boolean;
   onNova: () => void;
   onNovaObra: () => void;
@@ -1065,6 +1076,7 @@ function ListaPlataformas({
   onObra: (id: string) => void;
   onEditarObra: (obra: ObraRegistro) => void;
 }) {
+  const [plataformasAbertas, setPlataformasAbertas] = useState<string[]>([]);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -1078,7 +1090,10 @@ function ListaPlataformas({
       {somenteObras ? null : (
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
         <ul className="divide-y divide-[#e8edf5]">
-          {plataformas.map((plataforma) => (
+          {plataformas.map((plataforma) => {
+            const vinculadas = obrasDaPlataforma(obrasVinculadas, plataforma.id);
+            const aberta = plataformasAbertas.includes(plataforma.id);
+            return (
             <li key={plataforma.id} className="px-4 py-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -1102,6 +1117,19 @@ function ListaPlataformas({
                       </Selo>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    className="mt-2 text-xs font-semibold text-[#384393]"
+                    onClick={() =>
+                      setPlataformasAbertas((atual) =>
+                        atual.includes(plataforma.id)
+                          ? atual.filter((id) => id !== plataforma.id)
+                          : [...atual, plataforma.id]
+                      )
+                    }
+                  >
+                    {aberta ? "Ocultar obras" : `Ver obras (${vinculadas.length})`}
+                  </button>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" className="btn" onClick={() => onEditar(plataforma)}>
@@ -1117,8 +1145,30 @@ function ListaPlataformas({
                   </button>
                 </div>
               </div>
+              {aberta ? (
+                <ul className="mt-3 space-y-1 border-t border-[#e8edf5] pt-2">
+                  {vinculadas.length === 0 ? (
+                    <li className="px-1 py-2 text-xs text-slate-500">
+                      Nenhuma obra vinculada.
+                    </li>
+                  ) : (
+                    vinculadas.map((obra) => (
+                      <li key={obra.id}>
+                        <button
+                          type="button"
+                          className="w-full rounded-lg px-2 py-2 text-left text-sm text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                          onClick={() => onObra(obra.id)}
+                        >
+                          {obra.nome}
+                        </button>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              ) : null}
             </li>
-          ))}
+            );
+          })}
           {plataformas.length === 0 ? (
             <li className="px-4 py-6 text-sm text-slate-500">
               Nenhuma plataforma cadastrada. O limite é de {LIMITE_PLATAFORMAS_ATIVAS} ativas.
@@ -1488,7 +1538,7 @@ function FormularioPainel({
                 onChange({ ...formulario, plataformaId: event.target.value })
               }
             >
-              <option value="">Selecione</option>
+              <option value="">Sem plataforma</option>
               {painel.plataformas.map((plataforma) => (
                 <option key={plataforma.id} value={plataforma.id}>
                   {plataforma.nome}

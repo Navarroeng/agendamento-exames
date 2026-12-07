@@ -268,12 +268,25 @@ const consultaPlataformas = montarPlataformasPortal({
   requisitos: [requisito],
   nomeColaborador: () => "Ana",
 });
-assert.equal(consultaPlataformas.length, 1);
+assert.equal(consultaPlataformas.length, 2);
 assert.equal(consultaPlataformas[0]?.nome, "Plataforma Norte");
 assert.equal(consultaPlataformas[0]?.obras[0]?.pendencias, 1);
 assert.equal(consultaPlataformas[0]?.obras[0]?.documentos[0]?.situacao, "Pendente");
 assert.equal(consultaPlataformas[0]?.obras[0]?.vencimentos[0]?.validade, "2026-12-15");
 assert.equal(consultaPlataformas[0]?.obras[0]?.documentos[0]?.colaborador, "Ana");
 assert.equal("linkAcesso" in (consultaPlataformas[0] ?? {}), false);
+assert.equal(consultaPlataformas[1]?.nome, "Sem plataforma");
+assert.equal(consultaPlataformas[1]?.obras.length, 0);
+
+const comLivre = montarPlataformasPortal({
+  hoje: "2026-11-16",
+  plataformas: [plataforma],
+  obras: [obra, { ...obra, id: "livre", plataformaId: null, nome: "Obra livre" }],
+  requisitos: [requisito, { ...requisito, id: "req-livre", obraId: "livre", titulo: "PGR" }],
+  nomeColaborador: () => "Ana",
+});
+assert.equal(comLivre[0]?.obras.length, 1);
+assert.equal(comLivre[1]?.obras[0]?.nome, "Obra livre");
+assert.equal(comLivre[1]?.obras[0]?.documentos[0]?.titulo, "PGR");
 
 console.log("test-portal-agrovias-consulta: OK");

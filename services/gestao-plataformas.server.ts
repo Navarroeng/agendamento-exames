@@ -27,6 +27,7 @@ import {
   idsParaVincular,
   validarCursoEntrada,
   completarObraGestao,
+  plataformaIdParaGravar,
   validarObraEntrada,
   validarPlataformaEntrada,
   validarRequisitoEntrada,
@@ -182,7 +183,7 @@ function mapPlataforma(row: Record<string, unknown>): PlataformaRegistro {
 function mapObra(row: Record<string, unknown>): ObraRegistro {
   return {
     id: String(row.id),
-    plataformaId: String(row.plataforma_id),
+    plataformaId: row.plataforma_id ? String(row.plataforma_id) : null,
     nome: texto(row.nome),
     empresaResponsavel: texto(row.empresa_responsavel),
     inicioPrevisto: dataOuNull(row.inicio_previsto),
@@ -632,14 +633,17 @@ export async function executarGestaoPlataformas(params: {
   if (acao.acao === "salvar_obra") {
     const erroEntrada = validarObraEntrada(acao);
     if (erroEntrada) return { ok: false, status: 400, error: erroEntrada };
-    const { data: plataforma, error: plataformaErro } = await admin
-      .from("gestao_plataformas")
-      .select("id")
-      .eq("id", acao.plataformaId)
-      .eq("cliente_id", escopo.clienteId)
-      .maybeSingle();
-    if (plataformaErro || !plataforma) {
-      return { ok: false, status: 400, error: "Selecione uma plataforma da AGROVIAS." };
+    const plataformaId = plataformaIdParaGravar(acao.plataformaId);
+    if (plataformaId) {
+      const { data: plataforma, error: plataformaErro } = await admin
+        .from("gestao_plataformas")
+        .select("id")
+        .eq("id", plataformaId)
+        .eq("cliente_id", escopo.clienteId)
+        .maybeSingle();
+      if (plataformaErro || !plataforma) {
+        return { ok: false, status: 400, error: "Selecione uma plataforma da AGROVIAS." };
+      }
     }
     const { data: cliente, error: clienteErro } = await admin
       .from("clientes")
@@ -683,7 +687,7 @@ export async function executarGestaoPlataformas(params: {
     });
     if (!completos.ok) return { ok: false, status: 400, error: completos.erro };
     const payload = {
-      plataforma_id: acao.plataformaId,
+      plataforma_id: plataformaId,
       nome: acao.nome.trim(),
       empresa_responsavel: completos.empresaResponsavel,
       inicio_previsto: acao.inicioPrevisto,

@@ -413,7 +413,7 @@ export function GestaoFichaColaborador({
                         />
                         {obra.nome}
                         <span className="text-slate-500">
-                          · {plataformas.find((item) => item.id === obra.plataformaId)?.nome ?? "Plataforma"}
+                          · {obra.plataformaId ? plataformas.find((item) => item.id === obra.plataformaId)?.nome ?? "Plataforma" : "Sem plataforma"}
                         </span>
                       </label>
                     ))
@@ -445,7 +445,7 @@ export function GestaoFichaColaborador({
                           {obra?.nome ?? "Obra"}
                         </span>
                         <span className="block truncate text-sm text-slate-500">
-                          {plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma"}
+                          {plataformaId ? plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma" : "Sem plataforma"}
                         </span>
                       </span>
                       {liberado ? (

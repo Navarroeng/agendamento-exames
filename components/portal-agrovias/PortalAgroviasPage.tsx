@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { FILTRO_SEM_PLATAFORMA } from "@/lib/gestao-plataformas";
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
@@ -633,18 +634,15 @@ function PainelPlataformas({
   if (falhou || plataformas === null) {
     return <p className="text-sm text-rose-700">Não foi possível carregar as plataformas.</p>;
   }
-  if (plataformas.length === 0) {
-    return (
-      <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-        <h1 className="text-lg font-bold text-[#101D4A]">Plataformas</h1>
-        <p className="mt-3 text-sm text-slate-500">Nenhuma plataforma cadastrada</p>
-      </section>
-    );
-  }
+  const reais = plataformas.filter((plataforma) => plataforma.id !== FILTRO_SEM_PLATAFORMA);
+  const semPlataforma = plataformas.find((plataforma) => plataforma.id === FILTRO_SEM_PLATAFORMA);
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-bold text-[#101D4A]">Plataformas</h1>
-      {plataformas.map((plataforma) => (
+      {reais.length === 0 ? (
+        <p className="text-sm text-slate-500">Nenhuma plataforma cadastrada</p>
+      ) : null}
+      {reais.map((plataforma) => (
         <section key={plataforma.id} className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
           <h2 className="text-base font-bold text-[#101D4A]">{plataforma.nome}</h2>
           {plataforma.obras.length === 0 ? (
@@ -700,6 +698,60 @@ function PainelPlataformas({
           )}
         </section>
       ))}
+      <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
+        <h2 className="text-base font-bold text-[#101D4A]">Sem plataforma</h2>
+        {(semPlataforma?.obras.length ?? 0) === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">Nenhuma obra sem plataforma.</p>
+        ) : (
+          <ul className="mt-3 space-y-4">
+            {semPlataforma?.obras.map((obra) => (
+              <li key={obra.id} className="rounded-xl border border-[#E6EAF2] p-3">
+                <p className="font-semibold text-[#101D4A]">{obra.nome}</p>
+                <p className="mt-1 text-sm text-slate-600">
+                  {obra.pendencias === 0 ? "Nenhuma pendência." : `${obra.pendencias} pendência${obra.pendencias === 1 ? "" : "s"}`}
+                </p>
+                {obra.itensPendentes.length > 0 ? (
+                  <ul className="mt-1 list-disc pl-5 text-sm text-[#101D4A]">
+                    {obra.itensPendentes.map((item) => (
+                      <li key={item.id}>{item.titulo}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Situação dos documentos</h3>
+                {obra.documentos.length === 0 ? (
+                  <p className="mt-1 text-sm text-slate-500">Nenhum documento registrado.</p>
+                ) : (
+                  <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
+                    {obra.documentos.map((documento) => (
+                      <li key={documento.id}>
+                        <span className="font-medium">{documento.titulo}</span>
+                        <span className="text-slate-500">
+                          {" "}· {documento.tipo} · {documento.situacao}
+                          {documento.colaborador ? ` · ${documento.colaborador}` : ""}
+                          {documento.validade ? ` · validade ${labelDataPortal(documento.validade)}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Vencimentos</h3>
+                {obra.vencimentos.length === 0 ? (
+                  <p className="mt-1 text-sm text-slate-500">Nenhum vencimento registrado.</p>
+                ) : (
+                  <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
+                    {obra.vencimentos.map((vencimento) => (
+                      <li key={vencimento.id}>
+                        {vencimento.titulo} · {labelDataPortal(vencimento.validade)}
+                        {vencimento.vencido ? " · Vencido" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
