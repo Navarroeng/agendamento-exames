@@ -176,6 +176,15 @@ const SEM_EVENTOS: EventoRequisito[] = [];
 const INPUT =
   "h-10 w-full rounded-xl border border-[#e8edf5] bg-white px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#c9972b]";
 
+const FUNDO_LINHA = "relative cursor-pointer hover:bg-[#f8f6f1]";
+
+const ACESSO_LINHA =
+  "absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]";
+
+function rotuloQuantidade(total: number, singular: string, plural: string): string {
+  return `${total === 1 ? singular : plural} cadastrada${total === 1 ? "" : "s"}`;
+}
+
 const ABAS: { id: Aba; label: string }[] = [
   { id: "visao", label: "Visão geral" },
   { id: "plataformas", label: "Plataformas e obras" },
@@ -595,7 +604,7 @@ export function GestaoPlataformasPage() {
       faixa={<CabecalhoPortalAgrovias />}
       ocultarTitulo
     >
-      <div className="space-y-4">
+      <div className="space-y-3">
         {erro ? (
           <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {erro}
@@ -856,20 +865,25 @@ export function GestaoPlataformasPage() {
                   obrasDaAberta.map((obra) => (
                     <li
                       key={obra.id}
-                      className="flex items-center justify-between gap-3 px-3 py-3"
+                      className={`${FUNDO_LINHA} flex items-center justify-between gap-3 px-3 py-3`}
                     >
                       <button
                         type="button"
-                        className="min-w-0 text-left text-sm font-medium text-[#0b1f4d]"
-                        onClick={() => abrirObra(obra.id)}
-                      >
-                        {obra.nome}
-                      </button>
-                      <button
-                        type="button"
-                        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                        className={ACESSO_LINHA}
                         aria-label={`Ver detalhes de ${obra.nome}`}
                         onClick={() => abrirObra(obra.id)}
+                      />
+                      <span className="pointer-events-none relative min-w-0 text-sm font-medium text-[#0b1f4d]">
+                        {obra.nome}
+                      </span>
+                      <button
+                        type="button"
+                        className="pointer-events-auto relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] bg-white text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                        aria-label={`Ver detalhes de ${obra.nome}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          abrirObra(obra.id);
+                        }}
                       >
                         <IconEye size={18} />
                       </button>
@@ -1237,8 +1251,8 @@ function Filtros({
   );
   if (aba === "plataformas") {
     return (
-      <section className="rounded-2xl border border-[#e8edf5] bg-white">
-        <div className="flex items-center gap-2 px-3 py-2 sm:px-4">
+      <section className="rounded-2xl border border-[#e6eaf2] bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+        <div className="flex h-10 items-center gap-2 px-4">
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm font-semibold text-[#0b1f4d]"
@@ -1302,6 +1316,25 @@ function Filtros({
   );
 }
 
+function SetaAcesso() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      aria-hidden
+      className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover:translate-x-1"
+    >
+      <path
+        d="M4 10h12M12 6l4 4-4 4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function EntradaPlataformas({
   plataformas,
   obras,
@@ -1313,39 +1346,55 @@ function EntradaPlataformas({
   onPlataformas: () => void;
   onObras: () => void;
 }) {
-  const cards = [
-    {
-      id: "plataformas",
-      titulo: "Plataformas",
-      total: plataformas,
-      onClick: onPlataformas,
-      icone: <IconBuilding size={28} />,
-    },
-    {
-      id: "obras",
-      titulo: "Obras",
-      total: obras,
-      onClick: onObras,
-      icone: <IconBriefcase size={28} />,
-    },
-  ];
   return (
-    <div className="grid w-full grid-cols-2 gap-3 sm:max-w-3xl">
-      {cards.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={item.onClick}
-          className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-2xl border border-[#e8edf5] bg-white p-2 text-center shadow-sm transition hover:border-[#c9972b] sm:gap-3 sm:p-6"
-        >
-          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#f8f6f1] text-[#384393] sm:h-16 sm:w-16">
-            {item.icone}
+    <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-6">
+      <button
+        type="button"
+        onClick={onPlataformas}
+        className="group relative flex h-[188px] w-full flex-col items-start overflow-hidden rounded-2xl border border-[#16315f] bg-[#0b1f4d] p-4 text-left text-white shadow-[0_10px_28px_rgba(11,31,77,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#c9972b] hover:shadow-[0_16px_36px_rgba(11,31,77,0.22)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c9972b] sm:h-[236px] sm:p-7"
+      >
+        <span aria-hidden className="absolute inset-x-4 top-0 h-px bg-[#c9972b] sm:inset-x-7" />
+        <span className="grid h-10 w-10 place-items-center rounded-xl border border-[#c9972b]/45 bg-white/5 text-[#f3e2b8]">
+          <IconBuilding size={22} />
+        </span>
+        <span className="mt-2 text-base font-semibold tracking-[-0.2px] sm:mt-4 sm:text-lg">
+          Plataformas
+        </span>
+        <span className="mt-1 text-3xl font-semibold leading-none tracking-[-0.04em] sm:text-4xl">
+          {plataformas}
+        </span>
+        <span className="mt-1 text-xs text-white/75 sm:text-sm">
+          {rotuloQuantidade(plataformas, "plataforma", "plataformas")}
+        </span>
+        <span className="mt-auto flex w-full items-center justify-between pt-2 text-sm font-semibold text-[#f3e2b8] sm:pt-3">
+          Acessar plataformas
+          <SetaAcesso />
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onObras}
+        className="group flex h-[188px] w-full flex-col items-start rounded-2xl border border-[#e6eaf2] bg-white p-4 text-left text-[#0b1f4d] shadow-[0_8px_24px_rgba(15,23,42,0.05)] transition duration-200 hover:-translate-y-0.5 hover:border-[#c9972b] hover:shadow-[0_14px_32px_rgba(15,23,42,0.08)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c9972b] sm:h-[236px] sm:p-7"
+      >
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f6edd9] text-[#0b1f4d]">
+          <IconBriefcase size={22} />
+        </span>
+        <span className="mt-2 text-base font-semibold tracking-[-0.2px] sm:mt-4 sm:text-lg">
+          Obras
+        </span>
+        <span className="mt-1 text-3xl font-semibold leading-none tracking-[-0.04em] text-[#0b1f4d] sm:text-4xl">
+          {obras}
+        </span>
+        <span className="mt-1 text-xs text-slate-500 sm:text-sm">
+          {rotuloQuantidade(obras, "obra", "obras")}
+        </span>
+        <span className="mt-auto flex w-full items-center justify-between pt-2 text-sm font-semibold text-[#0b1f4d] sm:pt-3">
+          Acessar obras
+          <span className="text-[#c9972b]">
+            <SetaAcesso />
           </span>
-          <span className="text-sm font-semibold leading-tight text-[#0b1f4d] sm:text-lg">{item.titulo}</span>
-          <span className="text-xl font-semibold text-[#0b1f4d] sm:text-3xl">{item.total}</span>
-          <span className="text-xs text-slate-500">cadastradas</span>
-        </button>
-      ))}
+        </span>
+      </button>
     </div>
   );
 }
@@ -1399,35 +1448,28 @@ function ListaPlataformas({
         {plataformas.map((plataforma) => {
           const vinculadas = obrasDaPlataforma(obras, plataforma.id);
           return (
-            <li
-              key={plataforma.id}
-              className="cursor-pointer px-4 py-3 hover:bg-[#f8f6f1]"
-              onClick={() => onAbrir(plataforma.id)}
-            >
+            <li key={plataforma.id} className={`${FUNDO_LINHA} px-4 py-3`}>
               <button
                 type="button"
-                className="text-left font-medium text-[#0b1f4d]"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onAbrir(plataforma.id);
-                }}
-              >
-                {plataforma.nome}
-              </button>
+                className={ACESSO_LINHA}
+                aria-label={`Abrir ${plataforma.nome}`}
+                onClick={() => onAbrir(plataforma.id)}
+              />
+              <p className="pointer-events-none relative font-medium text-[#0b1f4d]">{plataforma.nome}</p>
               {plataforma.linkAcesso ? (
                 <a
                   href={plataforma.linkAcesso}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-1 block break-all text-xs text-[#384393] underline"
+                  className="relative z-10 mt-1 block break-all text-xs text-[#384393] underline"
                   onClick={(event) => event.stopPropagation()}
                 >
                   {plataforma.linkAcesso}
                 </a>
               ) : (
-                <p className="mt-1 text-xs text-slate-500">Sem endereço</p>
+                <p className="pointer-events-none mt-1 text-xs text-slate-500">Sem endereço</p>
               )}
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="pointer-events-none mt-1 text-xs text-slate-500">
                 {plataforma.arquivadaEm ? "Arquivada" : "Ativa"} · {vinculadas.length}{" "}
                 {vinculadas.length === 1 ? "obra vinculada" : "obras vinculadas"}
               </p>
@@ -1475,8 +1517,17 @@ function ListaObras({
           const equipe = contagemEquipeObra(alocacoes, liberacoes, obra.id);
           const pendencias = pendenciasAbertasDaObra(requisitos, obra.id, hoje);
           return (
-            <li key={obra.id} className="flex items-start gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
+            <li
+              key={obra.id}
+              className={`${FUNDO_LINHA} flex items-start gap-3 px-4 py-3`}
+            >
+              <button
+                type="button"
+                className={ACESSO_LINHA}
+                aria-label={`Ver detalhes de ${obra.nome}`}
+                onClick={() => onObra(obra.id)}
+              />
+              <div className="pointer-events-none relative min-w-0 flex-1">
                 <p className="font-medium text-[#0b1f4d]">{obra.nome}</p>
                 <p className="text-xs text-slate-500">
                   {nomePlataforma(plataformas, obra.plataformaId)} · início{" "}
@@ -1487,16 +1538,26 @@ function ListaObras({
                   pendências
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="pointer-events-auto relative z-10 flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  className="grid h-10 w-10 place-items-center rounded-xl border border-[#e8edf5] text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                  className="grid h-10 w-10 place-items-center rounded-xl border border-[#e8edf5] bg-white text-[#0b1f4d] hover:bg-[#f8f6f1]"
                   aria-label={`Ver detalhes de ${obra.nome}`}
-                  onClick={() => onObra(obra.id)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onObra(obra.id);
+                  }}
                 >
                   <IconEye size={18} />
                 </button>
-                <button type="button" className="btn" onClick={() => onEditar(obra)}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEditar(obra);
+                  }}
+                >
                   Editar obra
                 </button>
               </div>
