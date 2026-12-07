@@ -6,6 +6,7 @@ import { isPeriodicoCanceladoManualmente } from "@/lib/periodico-cancelamento";
 import { normalizeCpfDigits } from "@/lib/cpf";
 import { formatHorarioDisplay } from "@/lib/format-datetime";
 import {
+  FILTRO_SEM_PLATAFORMA,
   pendenciasAbertasDaObra,
   requisitoVencido,
   SITUACAO_REQUISITO_LABEL,
@@ -380,50 +381,59 @@ export function montarPlataformasPortal(params: {
   nomeColaborador?: (id: string) => string;
 }): PlataformaPortalConsulta[] {
   const nome = params.nomeColaborador ?? (() => "");
-  return params.plataformas
+  const paraObra = (obra: ObraRegistro): ObraPlataformaPortal => {
+    const daObra = params.requisitos.filter((requisito) => requisito.obraId === obra.id);
+    const pendentes = daObra.filter(
+      (requisito) =>
+        requisito.situacao === "pendente" ||
+        requisito.situacao === "pronto_para_postar" ||
+        requisito.situacao === "recusado" ||
+        requisitoVencido(requisito, params.hoje)
+    );
+    return {
+      id: obra.id,
+      nome: obra.nome,
+      pendencias: pendenciasAbertasDaObra(params.requisitos, obra.id, params.hoje),
+      itensPendentes: pendentes.map((requisito) => ({
+        id: requisito.id,
+        titulo: requisito.titulo,
+      })),
+      documentos: daObra.map((requisito) => ({
+        id: requisito.id,
+        titulo: requisito.titulo,
+        tipo: TIPO_REQUISITO_LABEL[requisito.tipo],
+        situacao: SITUACAO_REQUISITO_LABEL[requisito.situacao],
+        validade: requisito.validade,
+        colaborador: requisito.colaboradorId ? nome(requisito.colaboradorId) || null : null,
+      })),
+      vencimentos: daObra
+        .filter((requisito) => Boolean(requisito.validade))
+        .map((requisito) => ({
+          id: requisito.id,
+          titulo: requisito.titulo,
+          validade: requisito.validade as string,
+          vencido: requisitoVencido(requisito, params.hoje),
+        }))
+        .sort((a, b) => a.validade.localeCompare(b.validade)),
+    };
+  };
+  const ativas = params.plataformas
     .filter((plataforma) => !plataforma.arquivadaEm)
     .map((plataforma) => ({
       id: plataforma.id,
       nome: plataforma.nome,
       obras: params.obras
         .filter((obra) => obra.plataformaId === plataforma.id)
-        .map((obra) => {
-          const daObra = params.requisitos.filter((requisito) => requisito.obraId === obra.id);
-          const pendentes = daObra.filter(
-            (requisito) =>
-              requisito.situacao === "pendente" ||
-              requisito.situacao === "pronto_para_postar" ||
-              requisito.situacao === "recusado" ||
-              requisitoVencido(requisito, params.hoje)
-          );
-          return {
-            id: obra.id,
-            nome: obra.nome,
-            pendencias: pendenciasAbertasDaObra(params.requisitos, obra.id, params.hoje),
-            itensPendentes: pendentes.map((requisito) => ({
-              id: requisito.id,
-              titulo: requisito.titulo,
-            })),
-            documentos: daObra.map((requisito) => ({
-              id: requisito.id,
-              titulo: requisito.titulo,
-              tipo: TIPO_REQUISITO_LABEL[requisito.tipo],
-              situacao: SITUACAO_REQUISITO_LABEL[requisito.situacao],
-              validade: requisito.validade,
-              colaborador: requisito.colaboradorId ? nome(requisito.colaboradorId) || null : null,
-            })),
-            vencimentos: daObra
-              .filter((requisito) => Boolean(requisito.validade))
-              .map((requisito) => ({
-                id: requisito.id,
-                titulo: requisito.titulo,
-                validade: requisito.validade as string,
-                vencido: requisitoVencido(requisito, params.hoje),
-              }))
-              .sort((a, b) => a.validade.localeCompare(b.validade)),
-          };
-        }),
+        .map(paraObra),
     }));
+  return [
+    ...ativas,
+    {
+      id: FILTRO_SEM_PLATAFORMA,
+      nome: "Sem plataforma",
+      obras: params.obras.filter((obra) => !obra.plataformaId).map(paraObra),
+    },
+  ];
 }
 
 function csvCampo(valor: string): string {
@@ -453,7 +463,7 @@ export function csvControlesAgrovias(params: {
     const obra = obras.get(requisito.obraId);
     return [
       params.extraidoEm,
-      obra ? plataformas.get(obra.plataformaId) ?? "" : "",
+      obra?.plataformaId ? plataformas.get(obra.plataformaId) ?? "" : "",
       obra?.nome ?? "",
       requisito.colaboradorId ? params.nomeColaborador(requisito.colaboradorId) : "",
       TIPO_REQUISITO_LABEL[requisito.tipo],

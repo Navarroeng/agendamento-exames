@@ -200,7 +200,7 @@ function PainelObra({
           </h2>
           <p className="text-xs text-slate-500">
             {obra
-              ? `${plataformas.find((item) => item.id === obra.plataformaId)?.nome ?? "Plataforma"} · ${obra.empresaResponsavel}`
+              ? `${obra.plataformaId ? plataformas.find((item) => item.id === obra.plataformaId)?.nome ?? "Plataforma" : "Sem plataforma"} · ${obra.empresaResponsavel}`
               : `${colaborador?.cargo || "Sem função"} · ${colaborador?.situacaoLabel ?? ""}`}
           </p>
         </div>

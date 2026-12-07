@@ -68,12 +68,46 @@ export type PlataformaRegistro = {
 
 export type ObraRegistro = {
   id: string;
-  plataformaId: string;
+  plataformaId: string | null;
   nome: string;
   empresaResponsavel: string;
   inicioPrevisto: string | null;
   responsavelAcompanhamento: string;
 };
+
+/** Valor do filtro que lista só obras sem plataforma. Não é um id de registro. */
+export const FILTRO_SEM_PLATAFORMA = "sem-plataforma";
+
+export function plataformaIdParaGravar(
+  valor: string | null | undefined
+): string | null {
+  const id = String(valor ?? "").trim();
+  return id || null;
+}
+
+export function obraCabeNoFiltroPlataforma(
+  plataformaDaObra: string | null | undefined,
+  filtroPlataformaId: string
+): boolean {
+  if (!filtroPlataformaId) return true;
+  if (filtroPlataformaId === FILTRO_SEM_PLATAFORMA) return !plataformaDaObra;
+  return plataformaDaObra === filtroPlataformaId;
+}
+
+export function obrasDaPlataforma(
+  obras: readonly ObraRegistro[],
+  plataformaId: string
+): ObraRegistro[] {
+  return obras.filter((obra) => obra.plataformaId === plataformaId);
+}
+
+export function rotuloPlataformaObra(
+  plataformas: readonly { id: string; nome: string }[],
+  plataformaId: string | null | undefined
+): string {
+  if (!plataformaId) return "Sem plataforma";
+  return plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma";
+}
 
 export type AlocacaoRegistro = {
   id: string;
@@ -319,7 +353,9 @@ export function filtrarObras(params: {
     obrasMobilizacaoProxima(params.obras, params.hoje).map((obra) => obra.id)
   );
   return params.obras.filter((obra) => {
-    if (params.filtro.plataformaId && obra.plataformaId !== params.filtro.plataformaId) {
+    if (
+      !obraCabeNoFiltroPlataforma(obra.plataformaId, params.filtro.plataformaId)
+    ) {
       return false;
     }
     if (params.filtro.obraId && obra.id !== params.filtro.obraId) return false;
@@ -345,7 +381,12 @@ export function filtrarRequisitos(params: {
   const obrasPorId = new Map(params.obras.map((obra) => [obra.id, obra]));
   return params.requisitos.filter((requisito) => {
     const obra = obrasPorId.get(requisito.obraId);
-    if (params.filtro.plataformaId && obra?.plataformaId !== params.filtro.plataformaId) {
+    if (
+      !obraCabeNoFiltroPlataforma(
+        obra?.plataformaId,
+        params.filtro.plataformaId
+      )
+    ) {
       return false;
     }
     if (params.filtro.obraId && requisito.obraId !== params.filtro.obraId) {

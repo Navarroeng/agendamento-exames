@@ -155,7 +155,7 @@ export async function listarPortalAgrovias() {
         obras: ((obrasRes.data ?? []) as Record<string, unknown>[]).map(
           (row): ObraRegistro => ({
             id: String(row.id),
-            plataformaId: String(row.plataforma_id),
+            plataformaId: row.plataforma_id ? String(row.plataforma_id) : null,
             nome: String(row.nome ?? "Obra"),
             empresaResponsavel: String(row.empresa_responsavel ?? ""),
             inicioPrevisto: row.inicio_previsto ? String(row.inicio_previsto).slice(0, 10) : null,
@@ -288,7 +288,7 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
   const obras = (obrasRes.data ?? []).map((row) => ({
     id: String(row.id),
     nome: String(row.nome ?? "Obra"),
-    plataformaId: String(row.plataforma_id),
+    plataformaId: row.plataforma_id ? String(row.plataforma_id) : null,
   }));
   const plataformas = new Map((plataformasRes.data ?? []).map((row) => [String(row.id), String(row.nome)]));
   const exames = agendamentosVisiveisExternos({
@@ -323,7 +323,9 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
         return {
           id: alocacao.id,
           nome: obra?.nome ?? "Obra",
-          plataforma: plataformas.get(obra?.plataformaId ?? "") ?? "Plataforma",
+          plataforma: obra?.plataformaId
+            ? plataformas.get(obra.plataformaId) ?? "Plataforma"
+            : "Sem plataforma",
           liberado: vigentes.has(alocacao.obraId),
         };
       }),

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { NAV_SECTIONS } from "../lib/constants";
 import {
   FILTRO_GESTAO_VAZIO,
+  FILTRO_SEM_PLATAFORMA,
   GESTAO_PLATAFORMAS_PATH,
   LIMITE_PLATAFORMAS_ATIVAS,
   ORCAMENTO_GESTAO_PLATAFORMAS_NUMERO,
@@ -23,7 +24,9 @@ import {
   idsParaVincular,
   validarObraEntrada,
   liberacoesVigentes,
+  obrasDaPlataforma,
   obrasEmAtencao,
+  plataformaIdParaGravar,
   plataformaDaObra,
   podeAtivarPlataforma,
   resumoVisao,
@@ -467,5 +470,50 @@ assert.match(servidor, /completarObraGestao/);
 assert.match(servidor, /\.from\("clientes"\)/);
 assert.doesNotMatch(servidor, /acao\.empresaResponsavel/);
 assert.doesNotMatch(servidor, /acao\.responsavelAcompanhamento/);
+
+const semPlataforma: ObraRegistro = {
+  id: "obra-livre",
+  plataformaId: null,
+  nome: "Obra livre",
+  empresaResponsavel: "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA",
+  inicioPrevisto: "2026-12-07",
+  responsavelAcompanhamento: "Ana",
+};
+const todas = filtrarObras({
+  obras: [...obras, semPlataforma],
+  plataformas: base,
+  filtro: FILTRO_GESTAO_VAZIO,
+  hoje,
+});
+assert.equal(todas.some((obra) => obra.id === "obra-livre"), true);
+assert.deepEqual(
+  filtrarObras({
+    obras: [...obras, semPlataforma],
+    plataformas: base,
+    filtro: { ...FILTRO_GESTAO_VAZIO, plataformaId: FILTRO_SEM_PLATAFORMA },
+    hoje,
+  }).map((obra) => obra.id),
+  ["obra-livre"]
+);
+assert.deepEqual(
+  filtrarObras({
+    obras: [...obras, semPlataforma],
+    plataformas: base,
+    filtro: { ...FILTRO_GESTAO_VAZIO, plataformaId: "p1" },
+    hoje,
+  }).map((obra) => obra.id),
+  ["obra-a", "obra-b"]
+);
+assert.deepEqual(
+  obrasDaPlataforma([...obras, semPlataforma], "p1").map((obra) => obra.id),
+  ["obra-a", "obra-b"]
+);
+const depoisDoVinculo = { ...semPlataforma, plataformaId: "p2" };
+assert.equal(depoisDoVinculo.id, semPlataforma.id);
+assert.equal(depoisDoVinculo.plataformaId, "p2");
+assert.equal(plataformaIdParaGravar(""), null);
+assert.equal(plataformaIdParaGravar("  "), null);
+assert.equal(plataformaIdParaGravar("p1"), "p1");
+assert.equal(plataformaIdParaGravar(null), null);
 
 console.log("test-gestao-plataformas: OK");
