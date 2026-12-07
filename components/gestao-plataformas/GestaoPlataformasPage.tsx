@@ -128,9 +128,7 @@ type Formulario =
       id?: string;
       plataformaId: string;
       nome: string;
-      empresaResponsavel: string;
       inicioPrevisto: string;
-      responsavelAcompanhamento: string;
     }
   | { tipo: "vincular"; colaboradorId: string; obraIds: string[] }
   | {
@@ -579,9 +577,7 @@ export function GestaoPlataformasPage() {
                 tipo: "obra",
                 plataformaId: plataformas.find(plataformaAtiva)?.id ?? "",
                 nome: "",
-                empresaResponsavel: "",
                 inicioPrevisto: hoje,
-                responsavelAcompanhamento: painel.responsavelSessao,
               })
             }
             onEditar={(plataforma) =>
@@ -609,9 +605,7 @@ export function GestaoPlataformasPage() {
                 id: obra.id,
                 plataformaId: obra.plataformaId,
                 nome: obra.nome,
-                empresaResponsavel: obra.empresaResponsavel,
                 inicioPrevisto: obra.inicioPrevisto ?? hoje,
-                responsavelAcompanhamento: obra.responsavelAcompanhamento,
               })
             }
           />
@@ -1408,9 +1402,7 @@ function FormularioPainel({
             id: formulario.id,
             plataformaId: formulario.plataformaId,
             nome: formulario.nome,
-            empresaResponsavel: formulario.empresaResponsavel,
             inicioPrevisto: formulario.inicioPrevisto,
-            responsavelAcompanhamento: formulario.responsavelAcompanhamento,
           });
         } else if (formulario.tipo === "vincular") {
           onEnviar({
@@ -1486,57 +1478,46 @@ function FormularioPainel({
         </div>
       ) : null}
       {formulario.tipo === "obra" ? (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <select
-            className={INPUT}
-            value={formulario.plataformaId}
-            onChange={(event) =>
-              onChange({ ...formulario, plataformaId: event.target.value })
-            }
-          >
-            <option value="">Plataforma</option>
-            {painel.plataformas.map((plataforma) => (
-              <option key={plataforma.id} value={plataforma.id}>
-                {plataforma.nome}
-                {plataforma.arquivadaEm ? " (arquivada)" : ""}
-              </option>
-            ))}
-          </select>
-          <input
-            className={INPUT}
-            placeholder="Nome da obra"
-            value={formulario.nome}
-            onChange={(event) =>
-              onChange({ ...formulario, nome: event.target.value })
-            }
-          />
-          <input
-            className={INPUT}
-            placeholder="Empresa responsável pela obra"
-            value={formulario.empresaResponsavel}
-            onChange={(event) =>
-              onChange({ ...formulario, empresaResponsavel: event.target.value })
-            }
-          />
-          <input
-            className={INPUT}
-            type="date"
-            value={formulario.inicioPrevisto}
-            onChange={(event) =>
-              onChange({ ...formulario, inicioPrevisto: event.target.value })
-            }
-          />
-          <input
-            className={INPUT}
-            placeholder="Responsável pelo acompanhamento"
-            value={formulario.responsavelAcompanhamento}
-            onChange={(event) =>
-              onChange({
-                ...formulario,
-                responsavelAcompanhamento: event.target.value,
-              })
-            }
-          />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Plataforma
+            <select
+              className={`${INPUT} mt-1`}
+              value={formulario.plataformaId}
+              onChange={(event) =>
+                onChange({ ...formulario, plataformaId: event.target.value })
+              }
+            >
+              <option value="">Selecione</option>
+              {painel.plataformas.map((plataforma) => (
+                <option key={plataforma.id} value={plataforma.id}>
+                  {plataforma.nome}
+                  {plataforma.arquivadaEm ? " (arquivada)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Nome da obra
+            <input
+              className={`${INPUT} mt-1`}
+              value={formulario.nome}
+              onChange={(event) =>
+                onChange({ ...formulario, nome: event.target.value })
+              }
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600 sm:max-w-[220px]">
+            Início previsto
+            <input
+              className={`${INPUT} mt-1`}
+              type="date"
+              value={formulario.inicioPrevisto}
+              onChange={(event) =>
+                onChange({ ...formulario, inicioPrevisto: event.target.value })
+              }
+            />
+          </label>
         </div>
       ) : null}
       {formulario.tipo === "vincular" ? (

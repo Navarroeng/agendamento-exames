@@ -26,6 +26,7 @@ import {
   type TipoRequisito,
   idsParaVincular,
   validarCursoEntrada,
+  completarObraGestao,
   validarObraEntrada,
   validarPlataformaEntrada,
   validarRequisitoEntrada,
@@ -640,12 +641,53 @@ export async function executarGestaoPlataformas(params: {
     if (plataformaErro || !plataforma) {
       return { ok: false, status: 400, error: "Selecione uma plataforma da AGROVIAS." };
     }
+    const { data: cliente, error: clienteErro } = await admin
+      .from("clientes")
+      .select("nome")
+      .eq("id", escopo.clienteId)
+      .maybeSingle();
+    if (clienteErro) {
+      return {
+        ok: false,
+        status: 500,
+        error: "Não foi possível ler o cadastro do cliente.",
+      };
+    }
+    let existente: {
+      empresaResponsavel: string;
+      responsavelAcompanhamento: string;
+    } | null = null;
+    if (acao.id) {
+      const { data: atual, error: atualErro } = await admin
+        .from("gestao_plataforma_obras")
+        .select("id, empresa_responsavel, responsavel_acompanhamento")
+        .eq("id", acao.id)
+        .eq("cliente_id", escopo.clienteId)
+        .maybeSingle();
+      if (atualErro || !atual) {
+        return {
+          ok: false,
+          status: 400,
+          error: "Obra não encontrada na gestão da AGROVIAS.",
+        };
+      }
+      existente = {
+        empresaResponsavel: texto(atual.empresa_responsavel),
+        responsavelAcompanhamento: texto(atual.responsavel_acompanhamento),
+      };
+    }
+    const completos = completarObraGestao({
+      razaoSocialCliente: texto(cliente?.nome) || escopo.clienteNome,
+      responsavelSessao: params.actor.usuarioNome,
+      existente,
+    });
+    if (!completos.ok) return { ok: false, status: 400, error: completos.erro };
     const payload = {
       plataforma_id: acao.plataformaId,
       nome: acao.nome.trim(),
-      empresa_responsavel: acao.empresaResponsavel.trim(),
+      empresa_responsavel: completos.empresaResponsavel,
       inicio_previsto: acao.inicioPrevisto,
-      responsavel_acompanhamento: acao.responsavelAcompanhamento.trim(),
+      responsavel_acompanhamento: completos.responsavelAcompanhamento,
       atualizado_em: agora,
     };
     const { error } = acao.id
