@@ -28,6 +28,8 @@ interface ModalProps {
   closeOnOverlayClick?: boolean;
   /** Quando false, Esc não fecha este modal. Use com um diálogo aberto por cima. */
   closeOnEscape?: boolean;
+  /** `front` fica acima do painel lateral e dos outros modais, e o Esc atinge só esta janela. */
+  layer?: "base" | "front";
 }
 
 function resolveWidthClass(
@@ -56,6 +58,7 @@ export function Modal({
   headerActions,
   closeOnOverlayClick = true,
   closeOnEscape = true,
+  layer = "base",
 }: ModalProps) {
   const [mounted, setMounted] = useState(false);
 
@@ -70,18 +73,20 @@ export function Modal({
     document.body.style.overflow = "hidden";
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && closeOnEscape) {
-        event.preventDefault();
-        onClose();
-      }
+      if (event.key !== "Escape" || !closeOnEscape) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (layer === "front") event.stopImmediatePropagation();
+      onClose();
     };
 
-    window.addEventListener("keydown", onKeyDown);
+    const captura = layer === "front";
+    window.addEventListener("keydown", onKeyDown, captura);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, captura);
     };
-  }, [open, onClose, closeOnEscape]);
+  }, [open, onClose, closeOnEscape, layer]);
 
   if (!open || !mounted) return null;
 
@@ -92,7 +97,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-[60] flex items-center justify-center riscos-relatorio-print-shell ${isViewport ? "p-2 sm:p-3" : "p-3 sm:p-4"}`}
+      className={`fixed inset-0 ${layer === "front" ? "z-[80]" : "z-[60]"} flex items-center justify-center riscos-relatorio-print-shell ${isViewport ? "p-2 sm:p-3" : "p-3 sm:p-4"}`}
     >
       <button
         type="button"

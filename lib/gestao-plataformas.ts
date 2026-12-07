@@ -170,6 +170,21 @@ export const FILTRO_GESTAO_VAZIO: FiltroGestaoPlataformas = {
   vencimento: "",
 };
 
+export function contarFiltrosAtivosGestao(
+  filtro: FiltroGestaoPlataformas,
+  opcoes?: { card?: boolean; incluirColaborador?: boolean }
+): number {
+  const incluirColaborador = opcoes?.incluirColaborador ?? true;
+  let total = opcoes?.card ? 1 : 0;
+  if (filtro.busca.trim()) total += 1;
+  if (filtro.plataformaId) total += 1;
+  if (filtro.obraId) total += 1;
+  if (incluirColaborador && filtro.colaboradorId) total += 1;
+  if (filtro.situacao) total += 1;
+  if (filtro.vencimento) total += 1;
+  return total;
+}
+
 export function somarDiasIso(iso: string, dias: number): string {
   const [ano, mes, dia] = iso.split("-").map(Number);
   const data = new Date(Date.UTC(ano, (mes || 1) - 1, dia || 1));

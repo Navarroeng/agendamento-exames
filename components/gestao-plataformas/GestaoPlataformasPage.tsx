@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AdicionarColaboradorDialog,
   EditarColaboradorDialog,
@@ -11,6 +11,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { GestaoEntregaControles } from "@/components/gestao-plataformas/GestaoEntregaControles";
 import { Modal } from "@/components/ui/Modal";
+import { IconBriefcase, IconBuilding, IconEye, IconSearch } from "@/components/ui/icons/OutlineIcons";
 
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import {
@@ -24,6 +25,7 @@ import {
   alocacaoAberta,
   colaboradoresSemObra,
   contagemEquipeObra,
+  contarFiltrosAtivosGestao,
   contarPlataformasAtivas,
   estadoListaColaboradores,
   obrasEmAtencao,
@@ -60,6 +62,7 @@ import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 
 type Aba = "visao" | "plataformas" | "colaboradores" | "cursos";
 type CardAtivo = "mobilizacao" | "recusados" | "vencimentos" | "liberados" | null;
+type VistaPlataformas = "entrada" | "plataformas" | "obras";
 
 type EventoRequisito = {
   id: string;
@@ -230,11 +233,20 @@ export function GestaoPlataformasPage() {
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [aba, setAba] = useState<Aba>("visao");
+  const [vista, setVista] = useState<VistaPlataformas>("entrada");
   const [filtro, setFiltro] = useState<FiltroGestaoPlataformas>(FILTRO_GESTAO_VAZIO);
   const [card, setCard] = useState<CardAtivo>(null);
   const [selecionado, setSelecionado] = useState<Selecao>(null);
   const [plataformaAbertaId, setPlataformaAbertaId] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
+  const [formularioBase, setFormularioBase] = useState("");
+  const rolagemVista = useRef<Record<VistaPlataformas, number>>({
+    entrada: 0,
+    plataformas: 0,
+    obras: 0,
+  });
+  const rolagemCongelada = useRef<number | null>(null);
+  const focoFormulario = useRef<HTMLElement | null>(null);
   const [incluirColaborador, setIncluirColaborador] = useState(false);
   const [editarColaborador, setEditarColaborador] = useState(false);
   const [acessoAberto, setAcessoAberto] = useState(false);
@@ -288,7 +300,8 @@ export function GestaoPlataformasPage() {
         return false;
       }
       if (json.escopo) setPainel(json);
-      setFormulario(null);
+      if (formulario) concluirFormulario();
+      else setFormulario(null);
       return true;
     } catch {
       const mensagem = "Não foi possível concluir a operação.";
@@ -327,6 +340,23 @@ export function GestaoPlataformasPage() {
     () => colaboradoresSemObra({ colaboradores, alocacoes }),
     [colaboradores, alocacoes]
   );
+
+  const plataformasLista = useMemo(() => {
+    const busca = filtro.busca.trim().toLocaleLowerCase();
+    return plataformas.filter((plataforma) => {
+      if (
+        filtro.plataformaId &&
+        filtro.plataformaId !== FILTRO_SEM_PLATAFORMA &&
+        plataforma.id !== filtro.plataformaId
+      ) {
+        return false;
+      }
+      if (!busca) return true;
+      return `${plataforma.nome} ${plataforma.linkAcesso}`
+        .toLocaleLowerCase()
+        .includes(busca);
+    });
+  }, [plataformas, filtro.busca, filtro.plataformaId]);
 
   const obrasLista = useMemo(() => {
     if (!hoje) return [];
@@ -421,21 +451,93 @@ export function GestaoPlataformasPage() {
     setFormulario(null);
     if (proximo === "mobilizacao") {
       setAba("plataformas");
+      setVista("obras");
       setFiltro(FILTRO_GESTAO_VAZIO);
       return;
     }
     if (proximo === "recusados") {
       setAba("plataformas");
+      setVista("entrada");
       setFiltro({ ...FILTRO_GESTAO_VAZIO, situacao: "recusado" });
       return;
     }
     if (proximo === "vencimentos") {
       setAba("plataformas");
+      setVista("entrada");
       setFiltro({ ...FILTRO_GESTAO_VAZIO, vencimento: "30" });
       return;
     }
     setAba("colaboradores");
     setFiltro({ ...FILTRO_GESTAO_VAZIO, situacao: "liberado" });
+  }
+
+  function mudarVista(proxima: VistaPlataformas) {
+    rolagemVista.current[vista] = window.scrollY;
+    setVista(proxima);
+    const y = rolagemVista.current[proxima] ?? 0;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }
+
+  function congelarRolagem() {
+    if (rolagemCongelada.current === null) {
+      rolagemCongelada.current = window.scrollY;
+    }
+  }
+
+  function liberarRolagem() {
+    const y = rolagemCongelada.current;
+    rolagemCongelada.current = null;
+    if (y === null) return;
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }
+
+  function abrirFormulario(proximo: Formulario) {
+    congelarRolagem();
+    if (!formulario) {
+      focoFormulario.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    setFormulario(proximo);
+    setFormularioBase(JSON.stringify(proximo));
+  }
+
+  function formularioSujo(): boolean {
+    return Boolean(formulario) && JSON.stringify(formulario) !== formularioBase;
+  }
+
+  function concluirFormulario() {
+    const haviaContexto = Boolean(plataformaAbertaId || selecionado);
+    setFormulario(null);
+    const alvo = focoFormulario.current;
+    focoFormulario.current = null;
+    if (!haviaContexto) liberarRolagem();
+    requestAnimationFrame(() => alvo?.focus());
+  }
+
+  function fecharFormulario() {
+    if (salvando) return;
+    if (formularioSujo() && !window.confirm("Há alterações não salvas. Descartar o formulário?")) {
+      return;
+    }
+    concluirFormulario();
+  }
+
+  function abrirObra(id: string) {
+    congelarRolagem();
+    setSelecionado({ tipo: "obra", id });
+  }
+
+  function fecharSelecao() {
+    const id = selecionado?.tipo === "colaborador" ? selecionado.id : null;
+    const haviaModal = Boolean(plataformaAbertaId || formulario);
+    setSelecionado(null);
+    if (!haviaModal) liberarRolagem();
+    if (!id) return;
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-ficha-colaborador="${CSS.escape(id)}"]`)
+        ?.focus();
+    });
   }
 
   function mudarFiltro(parcial: Partial<FiltroGestaoPlataformas>) {
@@ -446,8 +548,7 @@ export function GestaoPlataformasPage() {
   }
 
   function editarPlataforma(plataforma: PlataformaRegistro) {
-    setPlataformaAbertaId(null);
-    setFormulario({
+    abrirFormulario({
       tipo: "plataforma",
       id: plataforma.id,
       nome: plataforma.nome,
@@ -512,7 +613,12 @@ export function GestaoPlataformasPage() {
                     ? "bg-[#0b1f4d] text-white"
                     : "bg-white text-[#0b1f4d] ring-1 ring-[#e8edf5]"
                 }`}
-                onClick={() => setAba(item.id)}
+                onClick={() => {
+                  if (item.id === "plataformas" && aba !== "plataformas") {
+                    setVista("entrada");
+                  }
+                  setAba(item.id);
+                }}
               >
                 {item.label}
               </button>
@@ -579,38 +685,55 @@ export function GestaoPlataformasPage() {
             colaboradores={colaboradores}
             aba={aba}
             onChange={mudarFiltro}
-            onLimparCard={() => {
+            onLimpar={() => {
               setCard(null);
               setFiltro(FILTRO_GESTAO_VAZIO);
             }}
           />
         ) : null}
 
-        {painel && aba === "plataformas" ? (
+        {painel && aba === "plataformas" && vista === "entrada" ? (
+          <EntradaPlataformas
+            plataformas={plataformas.length}
+            obras={obras.length}
+            onPlataformas={() => mudarVista("plataformas")}
+            onObras={() => mudarVista("obras")}
+          />
+        ) : null}
+
+        {painel && aba === "plataformas" && vista === "plataformas" ? (
           <ListaPlataformas
-            plataformas={plataformas}
+            plataformas={plataformasLista}
+            obras={obras}
+            onAbrir={(id) => {
+              congelarRolagem();
+              setPlataformaAbertaId(id);
+            }}
+            onVoltar={() => mudarVista("entrada")}
+            onNova={() => abrirFormulario({ tipo: "plataforma", nome: "", linkAcesso: "" })}
+          />
+        ) : null}
+
+        {painel && aba === "plataformas" && vista === "obras" ? (
+          <ListaObras
             obras={obrasLista}
+            plataformas={plataformas}
             alocacoes={alocacoes}
             liberacoes={liberacoes}
             requisitos={requisitos}
             hoje={hoje}
-            obrasVinculadas={obras}
-            somenteObras={card === "mobilizacao"}
-            onAbrirPlataforma={setPlataformaAbertaId}
+            onVoltar={() => mudarVista("entrada")}
             onNova={() =>
-              setFormulario({ tipo: "plataforma", nome: "", linkAcesso: "" })
-            }
-            onNovaObra={() =>
-              setFormulario({
+              abrirFormulario({
                 tipo: "obra",
                 plataformaId: "",
                 nome: "",
                 inicioPrevisto: hoje,
               })
             }
-            onObra={(id) => setSelecionado({ tipo: "obra", id })}
-            onEditarObra={(obra) =>
-              setFormulario({
+            onObra={abrirObra}
+            onEditar={(obra) =>
+              abrirFormulario({
                 tipo: "obra",
                 id: obra.id,
                 plataformaId: obra.plataformaId ?? "",
@@ -645,7 +768,7 @@ export function GestaoPlataformasPage() {
                   : colaboradoresLista.length,
             })}
             onVincular={() =>
-              setFormulario({
+              abrirFormulario({
                 tipo: "vincular",
                 colaboradorId: "",
                 obraIds: [],
@@ -662,25 +785,13 @@ export function GestaoPlataformasPage() {
             hoje={hoje}
             onAbrirObra={(id) => setSelecionado({ tipo: "obra", id })}
             onNovo={() =>
-              setFormulario({
-                tipo: "requisito",
-                obraId: filtro.obraId || obras[0]?.id || "",
-                abrangencia: "equipe",
-                cargo: "",
-                colaboradorId: "",
-                tipoItem: "documento_sst",
-                titulo: "",
-                recorrente: false,
-                competencia: hoje.slice(0, 7),
-                responsavel: painel.responsavelSessao,
-                prazo: "",
-                validade: "",
-                postadoEm: "",
-                situacao: "pendente",
-                motivoRecusa: "",
-                agendamentoId: "",
-                certificadoId: "",
-              })
+              abrirFormulario(
+                formularioRequisito(
+                  filtro.obraId || obras[0]?.id || "",
+                  painel.responsavelSessao,
+                  hoje
+                )
+              )
             }
           />
         ) : null}
@@ -697,9 +808,14 @@ export function GestaoPlataformasPage() {
       {plataformaAberta ? (
         <Modal
           open
-          onClose={() => setPlataformaAbertaId(null)}
+          onClose={() => {
+            setPlataformaAbertaId(null);
+            if (!formulario && !selecionado) liberarRolagem();
+          }}
           title={plataformaAberta.nome}
           subtitle={plataformaAberta.arquivadaEm ? "Arquivada" : "Ativa"}
+          closeOnEscape={!formulario && !obraSelecionada}
+          closeOnOverlayClick={!formulario && !obraSelecionada}
         >
           <div className="space-y-4">
             <a
@@ -738,16 +854,24 @@ export function GestaoPlataformasPage() {
                   </li>
                 ) : (
                   obrasDaAberta.map((obra) => (
-                    <li key={obra.id}>
+                    <li
+                      key={obra.id}
+                      className="flex items-center justify-between gap-3 px-3 py-3"
+                    >
                       <button
                         type="button"
-                        className="w-full px-3 py-3 text-left text-sm text-[#0b1f4d] hover:bg-[#f8f6f1]"
-                        onClick={() => {
-                          setPlataformaAbertaId(null);
-                          setSelecionado({ tipo: "obra", id: obra.id });
-                        }}
+                        className="min-w-0 text-left text-sm font-medium text-[#0b1f4d]"
+                        onClick={() => abrirObra(obra.id)}
                       >
                         {obra.nome}
+                      </button>
+                      <button
+                        type="button"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                        aria-label={`Ver detalhes de ${obra.nome}`}
+                        onClick={() => abrirObra(obra.id)}
+                      >
+                        <IconEye size={18} />
                       </button>
                     </li>
                   ))
@@ -761,16 +885,18 @@ export function GestaoPlataformasPage() {
       {painel && formulario ? (
         <Modal
           open
-          onClose={() => setFormulario(null)}
+          layer="front"
+          onClose={fecharFormulario}
           title={rotuloFormulario(formulario)}
           closeOnOverlayClick={!salvando}
+          closeOnEscape={!salvando}
         >
           <FormularioPainel
             formulario={formulario}
             painel={painel}
             salvando={salvando}
             onChange={setFormulario}
-            onCancelar={() => setFormulario(null)}
+            onCancelar={fecharFormulario}
             onEnviar={(acao) => void enviar(acao)}
           />
         </Modal>
@@ -797,47 +923,32 @@ export function GestaoPlataformasPage() {
           eventos={eventos}
           colaboradores={colaboradores}
           salvando={salvando}
+          sobreModal={Boolean(plataformaAberta)}
           escBloqueado={
             incluirColaborador ||
             editarColaborador ||
-            Boolean(formulario) ||
-            Boolean(plataformaAberta)
+            Boolean(formulario)
           }
-          onFechar={() => {
-            const id = selecionado?.tipo === "colaborador" ? selecionado.id : null;
-            setSelecionado(null);
-            if (!id) return;
-            requestAnimationFrame(() => {
-              document
-                .querySelector<HTMLElement>(`[data-ficha-colaborador="${CSS.escape(id)}"]`)
-                ?.focus();
-            });
-          }}
+          onFechar={fecharSelecao}
           onEnviar={(acao) => void enviar(acao)}
           onRecarregar={(json) => {
             if (json.escopo) setPainel(json as Painel);
           }}
           onEditarCadastro={() => setEditarColaborador(true)}
           onNovoRequisito={(obraId) =>
-            setFormulario({
-              tipo: "requisito",
-              obraId,
-              abrangencia: "equipe",
-              cargo: "",
-              colaboradorId: "",
-              tipoItem: "documento_sst",
-              titulo: "",
-              recorrente: false,
-              competencia: hoje.slice(0, 7),
-              responsavel: painel.responsavelSessao,
-              prazo: "",
-              validade: "",
-              postadoEm: "",
-              situacao: "pendente",
-              motivoRecusa: "",
-              agendamentoId: "",
-              certificadoId: "",
-            })
+            abrirFormulario(
+              formularioRequisito(obraId, painel.responsavelSessao, hoje)
+            )
+          }
+          onEditarRequisito={(requisito) =>
+            abrirFormulario(
+              formularioRequisito(
+                requisito.obraId,
+                painel.responsavelSessao,
+                hoje,
+                requisito
+              )
+            )
           }
         />
       ) : null}
@@ -1006,7 +1117,7 @@ function Filtros({
   colaboradores,
   aba,
   onChange,
-  onLimparCard,
+  onLimpar,
 }: {
   filtro: FiltroGestaoPlataformas;
   card: CardAtivo;
@@ -1015,32 +1126,14 @@ function Filtros({
   colaboradores: ColaboradorGestao[];
   aba: Aba;
   onChange: (parcial: Partial<FiltroGestaoPlataformas>) => void;
-  onLimparCard: () => void;
+  onLimpar: () => void;
 }) {
-  const filtrosAtivos = Boolean(
-    filtro.busca ||
-      filtro.plataformaId ||
-      filtro.obraId ||
-      filtro.colaboradorId ||
-      filtro.situacao ||
-      filtro.vencimento ||
-      card
-  );
-  return (
-    <details className="rounded-2xl border border-[#e8edf5] bg-white">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#0b1f4d]">
-        Filtros{filtrosAtivos ? " · em uso" : ""}
-      </summary>
-      <div className="space-y-2 border-t border-[#e8edf5] px-3 py-3">
-      {card ? (
-        <button
-          type="button"
-          className="rounded-full bg-[#0b1f4d] px-3 py-1 text-xs text-white"
-          onClick={onLimparCard}
-        >
-          Filtro do card ativo · limpar
-        </button>
-      ) : null}
+  const [aberto, setAberto] = useState(false);
+  const quantidade = contarFiltrosAtivosGestao(filtro, {
+    card: Boolean(card),
+    incluirColaborador: aba !== "plataformas",
+  });
+  const campos = (
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <input
           className={INPUT}
@@ -1141,129 +1234,280 @@ function Filtros({
           </>
         ) : null}
       </div>
+  );
+  if (aba === "plataformas") {
+    return (
+      <section className="rounded-2xl border border-[#e8edf5] bg-white">
+        <div className="flex items-center gap-2 px-3 py-2 sm:px-4">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm font-semibold text-[#0b1f4d]"
+            aria-expanded={aberto}
+            onClick={() => setAberto((atual) => !atual)}
+          >
+            <IconSearch size={18} />
+            <span>Buscar e filtrar</span>
+            {quantidade > 0 ? (
+              <span className="truncate text-xs font-medium text-slate-500">
+                {quantidade === 1 ? "1 filtro ativo" : `${quantidade} filtros ativos`}
+              </span>
+            ) : null}
+            <svg
+              viewBox="0 0 20 20"
+              aria-hidden
+              className={`ml-auto h-4 w-4 shrink-0 text-slate-500 transition-transform ${aberto ? "rotate-180" : ""}`}
+            >
+              <path
+                d="M5 7.5 10 12.5 15 7.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          {quantidade > 0 ? (
+            <button
+              type="button"
+              className="shrink-0 text-xs font-semibold text-[#384393] underline"
+              onClick={onLimpar}
+            >
+              Limpar filtros
+            </button>
+          ) : null}
+        </div>
+        {aberto ? <div className="border-t border-[#e8edf5] px-3 py-3">{campos}</div> : null}
+      </section>
+    );
+  }
+  return (
+    <details className="rounded-2xl border border-[#e8edf5] bg-white">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#0b1f4d]">
+        Filtros{quantidade > 0 ? " · em uso" : ""}
+      </summary>
+      <div className="space-y-2 border-t border-[#e8edf5] px-3 py-3">
+        {card ? (
+          <button
+            type="button"
+            className="rounded-full bg-[#0b1f4d] px-3 py-1 text-xs text-white"
+            onClick={onLimpar}
+          >
+            Filtro do card ativo · limpar
+          </button>
+        ) : null}
+        {campos}
       </div>
     </details>
+  );
+}
+
+function EntradaPlataformas({
+  plataformas,
+  obras,
+  onPlataformas,
+  onObras,
+}: {
+  plataformas: number;
+  obras: number;
+  onPlataformas: () => void;
+  onObras: () => void;
+}) {
+  const cards = [
+    {
+      id: "plataformas",
+      titulo: "Plataformas",
+      total: plataformas,
+      onClick: onPlataformas,
+      icone: <IconBuilding size={28} />,
+    },
+    {
+      id: "obras",
+      titulo: "Obras",
+      total: obras,
+      onClick: onObras,
+      icone: <IconBriefcase size={28} />,
+    },
+  ];
+  return (
+    <div className="grid w-full grid-cols-2 gap-3 sm:max-w-3xl">
+      {cards.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={item.onClick}
+          className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-2xl border border-[#e8edf5] bg-white p-2 text-center shadow-sm transition hover:border-[#c9972b] sm:gap-3 sm:p-6"
+        >
+          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-[#f8f6f1] text-[#384393] sm:h-16 sm:w-16">
+            {item.icone}
+          </span>
+          <span className="text-sm font-semibold leading-tight text-[#0b1f4d] sm:text-lg">{item.titulo}</span>
+          <span className="text-xl font-semibold text-[#0b1f4d] sm:text-3xl">{item.total}</span>
+          <span className="text-xs text-slate-500">cadastradas</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CabecalhoLista({
+  titulo,
+  rotuloAcao,
+  onVoltar,
+  onAcao,
+}: {
+  titulo: string;
+  rotuloAcao: string;
+  onVoltar: () => void;
+  onAcao: () => void;
+}) {
+  return (
+    <header className="flex flex-wrap items-center gap-2 border-b border-[#e8edf5] px-4 py-3">
+      <button type="button" className="btn" aria-label="Voltar aos cards" onClick={onVoltar}>
+        Voltar
+      </button>
+      <h2 className="text-sm font-semibold text-[#0b1f4d]">{titulo}</h2>
+      <button type="button" className="btn btn-primary sm:ml-auto" onClick={onAcao}>
+        {rotuloAcao}
+      </button>
+    </header>
   );
 }
 
 function ListaPlataformas({
   plataformas,
   obras,
+  onAbrir,
+  onVoltar,
+  onNova,
+}: {
+  plataformas: PlataformaRegistro[];
+  obras: ObraRegistro[];
+  onAbrir: (id: string) => void;
+  onVoltar: () => void;
+  onNova: () => void;
+}) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
+      <CabecalhoLista
+        titulo="Plataformas"
+        rotuloAcao="Nova plataforma"
+        onVoltar={onVoltar}
+        onAcao={onNova}
+      />
+      <ul className="divide-y divide-[#e8edf5]">
+        {plataformas.map((plataforma) => {
+          const vinculadas = obrasDaPlataforma(obras, plataforma.id);
+          return (
+            <li
+              key={plataforma.id}
+              className="cursor-pointer px-4 py-3 hover:bg-[#f8f6f1]"
+              onClick={() => onAbrir(plataforma.id)}
+            >
+              <button
+                type="button"
+                className="text-left font-medium text-[#0b1f4d]"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAbrir(plataforma.id);
+                }}
+              >
+                {plataforma.nome}
+              </button>
+              {plataforma.linkAcesso ? (
+                <a
+                  href={plataforma.linkAcesso}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 block break-all text-xs text-[#384393] underline"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {plataforma.linkAcesso}
+                </a>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Sem endereço</p>
+              )}
+              <p className="mt-1 text-xs text-slate-500">
+                {plataforma.arquivadaEm ? "Arquivada" : "Ativa"} · {vinculadas.length}{" "}
+                {vinculadas.length === 1 ? "obra vinculada" : "obras vinculadas"}
+              </p>
+            </li>
+          );
+        })}
+        {plataformas.length === 0 ? (
+          <li className="px-4 py-6 text-sm text-slate-500">
+            Nenhuma plataforma cadastrada. O limite é de {LIMITE_PLATAFORMAS_ATIVAS} ativas.
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
+function ListaObras({
+  obras,
+  plataformas,
   alocacoes,
   liberacoes,
   requisitos,
   hoje,
-  obrasVinculadas,
-  somenteObras = false,
+  onVoltar,
   onNova,
-  onNovaObra,
   onObra,
-  onEditarObra,
-  onAbrirPlataforma,
+  onEditar,
 }: {
-  plataformas: PlataformaRegistro[];
   obras: ObraRegistro[];
+  plataformas: PlataformaRegistro[];
   alocacoes: AlocacaoRegistro[];
   liberacoes: LiberacaoRegistro[];
   requisitos: RequisitoRegistro[];
   hoje: string;
-  obrasVinculadas: ObraRegistro[];
-  somenteObras?: boolean;
+  onVoltar: () => void;
   onNova: () => void;
-  onNovaObra: () => void;
   onObra: (id: string) => void;
-  onEditarObra: (obra: ObraRegistro) => void;
-  onAbrirPlataforma: (id: string) => void;
+  onEditar: (obra: ObraRegistro) => void;
 }) {
   return (
-    <div className={`grid gap-3 ${somenteObras ? "" : "lg:grid-cols-2"}`}>
-      {somenteObras ? null : (
-      <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8edf5] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-[#0b1f4d]">Plataformas</h2>
-            <p className="text-xs text-slate-500">
-              {plataformas.length} cadastradas · {contarPlataformasAtivas(plataformas)} ativas
-            </p>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={onNova}>
-            Nova plataforma
-          </button>
-        </header>
-        <ul className="divide-y divide-[#e8edf5]">
-          {plataformas.map((plataforma) => {
-            const vinculadas = obrasDaPlataforma(obrasVinculadas, plataforma.id);
-            return (
-            <li key={plataforma.id}>
-              <button
-                type="button"
-                className="w-full px-4 py-3 text-left hover:bg-[#f8f6f1]"
-                onClick={() => onAbrirPlataforma(plataforma.id)}
-              >
-                <p className="font-medium text-[#0b1f4d]">{plataforma.nome}</p>
+    <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
+      <CabecalhoLista titulo="Obras" rotuloAcao="Nova obra" onVoltar={onVoltar} onAcao={onNova} />
+      <ul className="divide-y divide-[#e8edf5]">
+        {obras.map((obra) => {
+          const equipe = contagemEquipeObra(alocacoes, liberacoes, obra.id);
+          const pendencias = pendenciasAbertasDaObra(requisitos, obra.id, hoje);
+          return (
+            <li key={obra.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-[#0b1f4d]">{obra.nome}</p>
                 <p className="text-xs text-slate-500">
-                  {plataforma.arquivadaEm ? "Arquivada" : "Ativa"} · {vinculadas.length}{" "}
-                  {vinculadas.length === 1 ? "obra" : "obras"}
+                  {nomePlataforma(plataformas, obra.plataformaId)} · início{" "}
+                  {formatDateIsoToBR(obra.inicioPrevisto)}
                 </p>
-              </button>
-            </li>
-            );
-          })}
-          {plataformas.length === 0 ? (
-            <li className="px-4 py-6 text-sm text-slate-500">
-              Nenhuma plataforma cadastrada. O limite é de {LIMITE_PLATAFORMAS_ATIVAS} ativas.
-            </li>
-          ) : null}
-        </ul>
-      </section>
-      )}
-      <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8edf5] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-[#0b1f4d]">Obras</h2>
-            <p className="text-xs text-slate-500">{obras.length} nesta lista</p>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={onNovaObra}>
-            Nova obra
-          </button>
-        </header>
-        <ul className="divide-y divide-[#e8edf5]">
-          {obras.map((obra) => {
-            const equipe = contagemEquipeObra(alocacoes, liberacoes, obra.id);
-            return (
-              <li key={obra.id} className="px-4 py-3">
+                <p className="text-xs text-slate-600">
+                  {equipe.vinculados} vinculados · {equipe.liberados} liberados · {pendencias}{" "}
+                  pendências
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  className="text-left"
+                  className="grid h-10 w-10 place-items-center rounded-xl border border-[#e8edf5] text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                  aria-label={`Ver detalhes de ${obra.nome}`}
                   onClick={() => onObra(obra.id)}
                 >
-                  <p className="font-medium text-[#0b1f4d]">{obra.nome}</p>
-                  <p className="text-xs text-slate-500">
-                    {nomePlataforma(plataformas, obra.plataformaId)} ·{" "}
-                    {obra.empresaResponsavel} · início{" "}
-                    {formatDateIsoToBR(obra.inicioPrevisto)} · {equipe.vinculados}{" "}
-                    vinculados · {equipe.liberados} liberados ·{" "}
-                    {pendenciasAbertasDaObra(requisitos, obra.id, hoje)} pendências
-                  </p>
+                  <IconEye size={18} />
                 </button>
-                <button
-                  type="button"
-                  className="btn mt-2"
-                  onClick={() => onEditarObra(obra)}
-                >
+                <button type="button" className="btn" onClick={() => onEditar(obra)}>
                   Editar obra
                 </button>
-              </li>
-            );
-          })}
-          {obras.length === 0 ? (
-            <li className="px-4 py-6 text-sm text-slate-500">
-              Nenhuma obra neste filtro.
+              </div>
             </li>
-          ) : null}
-        </ul>
-      </section>
-    </div>
+          );
+        })}
+        {obras.length === 0 ? (
+          <li className="px-4 py-6 text-sm text-slate-500">Nenhuma obra neste filtro.</li>
+        ) : null}
+      </ul>
+    </section>
   );
 }
 
@@ -1468,6 +1712,55 @@ function ListaDocumentos({
   );
 }
 
+function formularioRequisito(
+  obraId: string,
+  responsavel: string,
+  hoje: string,
+  requisito?: RequisitoRegistro
+): Formulario {
+  if (!requisito) {
+    return {
+      tipo: "requisito",
+      obraId,
+      abrangencia: "equipe",
+      cargo: "",
+      colaboradorId: "",
+      tipoItem: "documento_sst",
+      titulo: "",
+      recorrente: false,
+      competencia: hoje.slice(0, 7),
+      responsavel,
+      prazo: "",
+      validade: "",
+      postadoEm: "",
+      situacao: "pendente",
+      motivoRecusa: "",
+      agendamentoId: "",
+      certificadoId: "",
+    };
+  }
+  return {
+    tipo: "requisito",
+    id: requisito.id,
+    obraId: requisito.obraId,
+    abrangencia: requisito.abrangencia,
+    cargo: requisito.cargo ?? "",
+    colaboradorId: requisito.colaboradorId ?? "",
+    tipoItem: requisito.tipo,
+    titulo: requisito.titulo,
+    recorrente: requisito.recorrente,
+    competencia: requisito.competencia ?? hoje.slice(0, 7),
+    responsavel: requisito.responsavel ?? responsavel,
+    prazo: requisito.prazo ?? "",
+    validade: requisito.validade ?? "",
+    postadoEm: requisito.postadoEm ?? "",
+    situacao: requisito.situacao,
+    motivoRecusa: requisito.motivoRecusa ?? "",
+    agendamentoId: requisito.agendamentoId ?? "",
+    certificadoId: requisito.certificadoId ?? "",
+  };
+}
+
 function rotuloFormulario(formulario: Formulario): string {
   if (formulario.tipo === "plataforma") {
     return formulario.id ? "Editar plataforma" : "Nova plataforma";
@@ -1477,7 +1770,7 @@ function rotuloFormulario(formulario: Formulario): string {
   }
   if (formulario.tipo === "vincular") return "Vincular colaborador às obras";
   if (formulario.tipo === "liberar") return "Registrar liberação";
-  return "Requisito de SST";
+  return formulario.id ? "Editar requisito" : "Novo requisito";
 }
 
 function FormularioPainel({
@@ -1558,6 +1851,7 @@ function FormularioPainel({
           <input
             className={INPUT}
             placeholder="Nome"
+            autoFocus
             value={formulario.nome}
             onChange={(event) =>
               onChange({ ...formulario, nome: event.target.value })
@@ -1579,6 +1873,7 @@ function FormularioPainel({
             Plataforma
             <select
               className={`${INPUT} mt-1`}
+              autoFocus
               value={formulario.plataformaId}
               onChange={(event) =>
                 onChange({ ...formulario, plataformaId: event.target.value })
@@ -1620,6 +1915,7 @@ function FormularioPainel({
         <div className="space-y-2">
           <select
             className={INPUT}
+            autoFocus
             value={formulario.colaboradorId}
             onChange={(event) =>
               onChange({ ...formulario, colaboradorId: event.target.value })
@@ -1676,6 +1972,7 @@ function FormularioPainel({
           <input
             className={INPUT}
             type="date"
+            autoFocus
             value={formulario.liberadoEm}
             onChange={(event) =>
               onChange({ ...formulario, liberadoEm: event.target.value })
@@ -1716,6 +2013,7 @@ function RequisitoCampos({
     <div className="grid gap-2 sm:grid-cols-2">
       <select
         className={INPUT}
+        autoFocus
         value={formulario.obraId}
         onChange={(event) =>
           onChange({ ...formulario, obraId: event.target.value })
