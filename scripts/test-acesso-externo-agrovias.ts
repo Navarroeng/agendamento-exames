@@ -191,6 +191,10 @@ const portal = readFileSync(
   join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"),
   "utf8"
 );
+const listasPortal = readFileSync(
+  join(process.cwd(), "components/portal-agrovias/PortalListasAgrovias.tsx"),
+  "utf8"
+);
 const gestao = readFileSync(
   join(process.cwd(), "components/gestao-plataformas/GestaoPlataformasPage.tsx"),
   "utf8"
@@ -220,11 +224,14 @@ assert.ok(ordemMenu > 0);
 assert.ok(ordemMenu < menu.indexOf('label: "Documentos SST"'));
 assert.ok(menu.indexOf('label: "Documentos SST"') < menu.indexOf('label: "Periódicos futuros"'));
 assert.ok(menu.indexOf('label: "Periódicos futuros"') < menu.indexOf('label: "Plataformas"'));
+assert.ok(menu.indexOf('label: "Plataformas"') < menu.indexOf('label: "Obras"'));
 assert.match(menu, /href: "\/portal-agrovias\/plataformas"/);
+assert.match(menu, /href: "\/portal-agrovias\/obras"/);
 assert.match(menu, /onNavigate/);
 assert.doesNotMatch(portal, /Consulta da AGROVIAS/);
-assert.match(portal, /Nenhuma plataforma cadastrada/);
-assert.match(portal, /Não foi possível carregar as plataformas/);
+assert.match(listasPortal, /Nenhuma plataforma cadastrada/);
+assert.match(listasPortal, /Não foi possível carregar as plataformas/);
+assert.match(portal, /PortalListasAgrovias/);
 assert.match(portal, /<CabecalhoPortalAgrovias \/>/);
 assert.match(portal, /semTitulo/);
 assert.doesNotMatch(portal, /function CabecalhoPortalAgrovias/);

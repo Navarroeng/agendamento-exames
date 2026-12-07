@@ -96,6 +96,7 @@ function useNavSections() {
             { iconKey: "document" as const, label: "Documentos SST", href: "/portal-agrovias/documentos" },
             { iconKey: "clock" as const, label: "Periódicos futuros", href: "/portal-agrovias/periodicos" },
             { iconKey: "building" as const, label: "Plataformas", href: "/portal-agrovias/plataformas" },
+            { iconKey: "briefcase" as const, label: "Obras", href: "/portal-agrovias/obras" },
           ],
         },
       ];
