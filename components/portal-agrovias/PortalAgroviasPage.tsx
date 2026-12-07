@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
@@ -142,6 +143,7 @@ export function PortalAgroviasPage() {
   const [enviando, setEnviando] = useState(false);
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
+  const pedidoFicha = useRef(0);
   const tituloId = useId();
   const fecharRef = useRef<HTMLButtonElement>(null);
 
@@ -216,24 +218,32 @@ export function PortalAgroviasPage() {
   }, [fichaId, fechar]);
 
   async function abrir(id: string) {
+    const pedido = ++pedidoFicha.current;
     scrollRef.current = listaRef.current?.scrollTop ?? 0;
+    setFicha(null);
     setFichaId(id);
     setAba("obras");
     setErro("");
-    setFicha(null);
-    const resposta = await fetch(`/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}`, {
-      cache: "no-store",
-    });
-    const json = await lerJson<{ ficha?: Ficha; error?: string }>(
-      resposta,
-      "Não foi possível abrir a ficha."
-    );
-    if (!resposta.ok || !json.ficha) {
-      setErro(json.error || "Não foi possível abrir a ficha.");
+    try {
+      const resposta = await fetch(`/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}`, {
+        cache: "no-store",
+      });
+      const json = await lerJson<{ ficha?: Ficha; error?: string }>(
+        resposta,
+        "Não foi possível abrir a ficha."
+      );
+      if (pedido !== pedidoFicha.current) return;
+      if (!resposta.ok || !json.ficha || json.ficha.colaborador.id !== id) {
+        setErro(json.error || "Não foi possível abrir a ficha.");
+        setFichaId(null);
+        return;
+      }
+      setFicha(json.ficha);
+    } catch (falha: unknown) {
+      if (pedido !== pedidoFicha.current) return;
+      setErro(falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.");
       setFichaId(null);
-      return;
     }
-    setFicha(json.ficha);
   }
 
   async function enviar(documentoId: string, arquivo: File) {
@@ -278,6 +288,8 @@ export function PortalAgroviasPage() {
     window.open(json.url, "_blank", "noopener");
   }
 
+  const fichaVisivel = ficha?.colaborador.id === fichaId ? ficha : null;
+
   const periodicosVisiveis = filtrarPeriodicosPortal({
     linhas: periodicos,
     busca: buscaPeriodico,
@@ -318,7 +330,8 @@ export function PortalAgroviasPage() {
         {secao === "plataformas" || secao === "obras" ? (
           <FichaPortalColaborador
             aberta={Boolean(fichaId)}
-            ficha={ficha}
+            modal
+            ficha={fichaVisivel}
             tituloId={tituloId}
             fecharRef={fecharRef}
             fechar={fechar}
@@ -328,7 +341,7 @@ export function PortalAgroviasPage() {
             onAbrirArquivo={(id) => void abrirArquivo(id)}
             onEnviar={(id, arquivo) => void enviar(id, arquivo)}
             onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
-            className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-[#F4F7FB]"
+            className=""
           />
         ) : null}
         {secao === "colaboradores" ? (
@@ -344,7 +357,7 @@ export function PortalAgroviasPage() {
 
           <FichaPortalColaborador
             aberta={Boolean(fichaId)}
-            ficha={ficha}
+            ficha={fichaVisivel}
             tituloId={tituloId}
             fecharRef={fecharRef}
             fechar={fechar}
@@ -542,6 +555,7 @@ function PainelEsocial({ ficha }: { ficha: Ficha }) {
 
 function FichaPortalColaborador({
   aberta,
+  modal = false,
   ficha,
   tituloId,
   fecharRef,
@@ -555,6 +569,7 @@ function FichaPortalColaborador({
   className,
 }: {
   aberta: boolean;
+  modal?: boolean;
   ficha: Ficha | null;
   tituloId: string;
   fecharRef: Ref<HTMLButtonElement>;
@@ -567,10 +582,50 @@ function FichaPortalColaborador({
   onBaixarAso: (id: string) => void;
   className: string;
 }) {
+  const dialogRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!modal || !aberta) return;
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const raiz = dialogRef.current;
+    function conter(event: KeyboardEvent) {
+      if (event.key !== "Tab" || !raiz) return;
+      const itens = Array.from(raiz.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(
+        (item) => !item.hasAttribute("disabled")
+      );
+      if (itens.length === 0) return;
+      const primeiro = itens[0];
+      const ultimo = itens[itens.length - 1];
+      if (event.shiftKey && document.activeElement === primeiro) {
+        event.preventDefault();
+        ultimo.focus();
+      } else if (!event.shiftKey && document.activeElement === ultimo) {
+        event.preventDefault();
+        primeiro.focus();
+      }
+    }
+    raiz?.addEventListener("keydown", conter);
+    return () => {
+      document.body.style.overflow = anterior;
+      raiz?.removeEventListener("keydown", conter);
+    };
+  }, [modal, aberta, ficha, aba]);
+
   if (!aberta) return null;
-  return (
-    <section role="dialog" aria-modal="true" aria-labelledby={tituloId} className={className}>
-      <header className="px-4 py-4 sm:px-5">
+  const painel = (
+    <section
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={tituloId}
+      className={
+        modal
+          ? "relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#F4F7FB] shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-3xl sm:rounded-2xl"
+          : className
+      }
+    >
+      <header className="shrink-0 px-4 py-4 sm:px-5">
         <div className="flex items-center justify-between gap-3">
           <h2 id={tituloId} className="text-lg font-bold text-[#101D4A]">
             Ficha do colaborador
@@ -595,7 +650,7 @@ function FichaPortalColaborador({
           </div>
         </div>
       </header>
-      <div className="flex-1 space-y-4 px-4 pb-6 sm:px-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6 sm:px-5">
         {!ficha ? <p className="text-sm text-slate-500">Carregando ficha…</p> : null}
         {ficha ? (
           <>
@@ -629,6 +684,14 @@ function FichaPortalColaborador({
         ) : null}
       </div>
     </section>
+  );
+  if (!modal) return painel;
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center sm:p-4">
+      <button type="button" className="absolute inset-0 bg-black/45" aria-label="Fechar ficha" onClick={fechar} />
+      {painel}
+    </div>,
+    document.body
   );
 }
 

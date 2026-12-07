@@ -170,5 +170,20 @@ assert.match(listasFonte, /Nenhuma pendência/);
 assert.match(listasFonte, /Histórico de alocações/);
 assert.match(listasFonte, /focus-visible:ring-\[#c9972b\]/);
 assert.match(listasFonte, /closeOnEscape=\{!obraId && !fichaAberta\}/);
+assert.match(listasFonte, /cursor-pointer/);
+assert.match(listasFonte, /data-ficha-colaborador=\{periodo\.colaboradorId\}/);
+assert.match(listasFonte, /Equipe atual/);
+assert.match(listasFonte, /Histórico de alocações/);
+
+const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
+assert.match(pagina, /createPortal/);
+assert.match(pagina, /z-\[90\]/);
+assert.match(pagina, /bg-black\/45/);
+assert.match(pagina, /ficha\?\.colaborador\.id === fichaId/);
+assert.match(pagina, /pedidoFicha/);
+assert.match(pagina, /modal/);
+const fichaServidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
+assert.match(fichaServidor, /const colaborador = await colaboradorDoEscopo\(acesso\.acesso\.clienteId, colaboradorId\)/);
+assert.match(fichaServidor, /Colaborador não encontrado/);
 
 console.log("portal obras ok");
