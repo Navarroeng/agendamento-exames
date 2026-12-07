@@ -114,6 +114,8 @@ export type AlocacaoRegistro = {
   obraId: string;
   colaboradorId: string;
   encerradaEm: string | null;
+  inicioAtividades: string | null;
+  fimAtividades: string | null;
 };
 
 export type RequisitoRegistro = {
@@ -196,8 +198,127 @@ export function plataformaAtiva(plataforma: PlataformaRegistro): boolean {
   return !plataforma.arquivadaEm;
 }
 
-export function alocacaoAberta(alocacao: AlocacaoRegistro): boolean {
-  return !alocacao.encerradaEm;
+export function dataCalendario(valor: string | null | undefined): string | null {
+  const texto = String(valor ?? "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
+  const [ano, mes, dia] = texto.split("-").map(Number);
+  const data = new Date(Date.UTC(ano, mes - 1, dia));
+  if (
+    data.getUTCFullYear() !== ano ||
+    data.getUTCMonth() !== mes - 1 ||
+    data.getUTCDate() !== dia
+  ) {
+    return null;
+  }
+  return texto;
+}
+
+export function validarPeriodoAtividade(
+  inicio: string | null,
+  fim: string | null
+): string | null {
+  if (inicio && fim && fim < inicio) {
+    return "O fim das atividades não pode ser anterior ao início.";
+  }
+  return null;
+}
+
+export function alocacaoEmAndamento(
+  alocacao: Pick<AlocacaoRegistro, "encerradaEm" | "fimAtividades">,
+  hoje?: string
+): boolean {
+  if (alocacao.encerradaEm) return false;
+  if (hoje && alocacao.fimAtividades && alocacao.fimAtividades < hoje) return false;
+  return true;
+}
+
+export function alocacaoAberta(
+  alocacao: Pick<AlocacaoRegistro, "encerradaEm" | "fimAtividades">,
+  hoje?: string
+): boolean {
+  return alocacaoEmAndamento(alocacao, hoje);
+}
+
+export type SituacaoPeriodoAlocacao = "em_andamento" | "termino_previsto" | "encerrada";
+
+export function situacaoPeriodoAlocacao(
+  alocacao: Pick<AlocacaoRegistro, "encerradaEm" | "fimAtividades">,
+  hoje: string
+): SituacaoPeriodoAlocacao {
+  if (!alocacaoEmAndamento(alocacao, hoje)) return "encerrada";
+  if (alocacao.fimAtividades && alocacao.fimAtividades > hoje) return "termino_previsto";
+  return "em_andamento";
+}
+
+export function rotuloSituacaoPeriodo(situacao: SituacaoPeriodoAlocacao): string {
+  if (situacao === "termino_previsto") return "Término previsto";
+  if (situacao === "encerrada") return "Encerrada";
+  return "Em andamento";
+}
+
+export function prepararPeriodoNovo(params: {
+  inicio: string | null;
+  fim: string | null;
+  hoje: string;
+}):
+  | { ok: true; inicio: string; fim: string | null; encerrar: boolean }
+  | { ok: false; erro: string } {
+  const inicio = dataCalendario(params.inicio);
+  const fim = params.fim ? dataCalendario(params.fim) : null;
+  if (!inicio) return { ok: false, erro: "Informe o início das atividades." };
+  if (params.fim && !fim) return { ok: false, erro: "Informe o fim das atividades." };
+  const periodo = validarPeriodoAtividade(inicio, fim);
+  if (periodo) return { ok: false, erro: periodo };
+  return { ok: true, inicio, fim, encerrar: Boolean(fim && fim <= params.hoje) };
+}
+
+export function prepararPeriodoCorrecao(params: {
+  inicio: string | null;
+  fim: string | null;
+  hoje: string;
+  encerrada: boolean;
+}):
+  | { ok: true; inicio: string | null; fim: string | null; encerrar: boolean }
+  | { ok: false; erro: string } {
+  const inicio = params.inicio ? dataCalendario(params.inicio) : null;
+  const fim = params.fim ? dataCalendario(params.fim) : null;
+  if (params.inicio && !inicio) return { ok: false, erro: "Informe o início das atividades." };
+  if (params.fim && !fim) return { ok: false, erro: "Informe o fim das atividades." };
+  const periodo = validarPeriodoAtividade(inicio, fim);
+  if (periodo) return { ok: false, erro: periodo };
+  const encerrar = params.encerrada || Boolean(fim && fim <= params.hoje);
+  return { ok: true, inicio, fim, encerrar };
+}
+
+export function prepararEncerramento(params: {
+  inicioAtual: string | null;
+  fim: string | null;
+  hoje: string;
+}):
+  | { ok: true; fim: string; encerrar: boolean }
+  | { ok: false; erro: string } {
+  const fim = dataCalendario(params.fim);
+  if (!fim) return { ok: false, erro: "Informe o fim das atividades." };
+  const periodo = validarPeriodoAtividade(params.inicioAtual, fim);
+  if (periodo) return { ok: false, erro: periodo };
+  return { ok: true, fim, encerrar: fim <= params.hoje };
+}
+
+export function obrasAnterioresDoColaborador(params: {
+  colaboradorId: string;
+  alocacoes: readonly AlocacaoRegistro[];
+  hoje?: string;
+}): number {
+  const obras = new Set(
+    params.alocacoes
+      .filter(
+        (alocacao) =>
+          alocacao.colaboradorId === params.colaboradorId &&
+          !alocacaoEmAndamento(alocacao, params.hoje)
+      )
+      .map((alocacao) => alocacao.obraId)
+  );
+  return obras.size;
 }
 
 export function contarPlataformasAtivas(
@@ -287,7 +408,7 @@ export function liberacoesVigentes(params: {
   alocacoes: readonly AlocacaoRegistro[];
 }): LiberacaoRegistro[] {
   const abertas = new Set(
-    params.alocacoes.filter(alocacaoAberta).map(
+    params.alocacoes.filter((alocacao) => alocacaoAberta(alocacao)).map(
       (alocacao) => `${alocacao.obraId}:${alocacao.colaboradorId}`
     )
   );
@@ -306,9 +427,12 @@ export function liberacoesVigentes(params: {
 export function colaboradoresSemObra<T extends { id: string }>(params: {
   colaboradores: readonly T[];
   alocacoes: readonly AlocacaoRegistro[];
+  hoje?: string;
 }): T[] {
   const vinculados = new Set(
-    params.alocacoes.filter(alocacaoAberta).map((alocacao) => alocacao.colaboradorId)
+    params.alocacoes
+      .filter((alocacao) => alocacaoAberta(alocacao, params.hoje))
+      .map((alocacao) => alocacao.colaboradorId)
   );
   return params.colaboradores.filter(
     (colaborador) => !vinculados.has(colaborador.id)
@@ -631,8 +755,20 @@ export type AcaoGestaoPlataformas =
       nome: string;
       inicioPrevisto: string;
     }
-  | { acao: "vincular"; colaboradorId: string; obraIds: string[] }
-  | { acao: "encerrar_alocacao"; id: string }
+  | {
+      acao: "vincular";
+      colaboradorId: string;
+      obraIds: string[];
+      inicioAtividades: string;
+      fimAtividades: string | null;
+    }
+  | {
+      acao: "corrigir_alocacao";
+      id: string;
+      inicioAtividades: string | null;
+      fimAtividades: string | null;
+    }
+  | { acao: "encerrar_alocacao"; id: string; fimAtividades: string }
   | {
       acao: "salvar_requisito";
       id?: string;
@@ -670,7 +806,13 @@ export type AcaoGestaoPlataformas =
   | { acao: "salvar_curso"; id?: string; nome: string; valorCentavos: number }
   | { acao: "inativar_curso"; id: string }
   | { acao: "reativar_curso"; id: string }
-  | { acao: "vincular_lote"; obraId: string; colaboradorIds: string[] }
+  | {
+      acao: "vincular_lote";
+      obraId: string;
+      colaboradorIds: string[];
+      inicioAtividades: string;
+      fimAtividades: string | null;
+    }
   | { acao: "solicitar_documento"; colaboradorId: string; identificacao: string }
   | { acao: "conferir_documento"; id: string }
   | { acao: "solicitar_reenvio"; id: string; observacao: string }

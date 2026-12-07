@@ -75,7 +75,16 @@ type EsocialFicha = {
 
 type Ficha = {
   colaborador: { id: string; nome: string; cargo: string };
-  obras: { id: string; nome: string; plataforma: string; liberado: boolean }[];
+  obras: {
+    id: string;
+    nome: string;
+    plataforma: string;
+    liberado: boolean;
+    inicio: string | null;
+    fim: string | null;
+    situacao: string;
+    atual: boolean;
+  }[];
   proximos: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
   realizados: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
   exames?: ExameFicha[];
@@ -756,24 +765,51 @@ function PainelPlataformas({
   );
 }
 
-function PainelObras({ ficha }: { ficha: Ficha }) {
+function textoDataPortal(iso: string | null): string {
+  return iso ? formatDateIsoToBR(iso) : "Não informado";
+}
+
+function ListaPeriodosPortal({
+  titulo,
+  obras,
+}: {
+  titulo: string;
+  obras: Ficha["obras"];
+}) {
   return (
-    <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-      <h3 className="font-semibold text-[#101D4A]">Obras vinculadas</h3>
+    <div>
+      <h3 className="font-semibold text-[#101D4A]">{titulo}</h3>
       <ul className="mt-3 divide-y divide-[#E6EAF2]">
-        {ficha.obras.map((obra) => (
-          <li key={obra.id} className="flex items-center justify-between gap-3 py-3">
-            <span>
+        {obras.map((obra) => (
+          <li key={obra.id} className="flex items-start justify-between gap-3 py-3">
+            <span className="min-w-0">
               <span className="block font-bold text-[#101D4A]">{obra.nome}</span>
               <span className="block text-sm text-slate-500">{obra.plataforma}</span>
+              <span className="mt-1 block text-xs text-slate-600">
+                Início das atividades: {textoDataPortal(obra.inicio)} · Fim das atividades:{" "}
+                {textoDataPortal(obra.fim)} · {obra.situacao}
+              </span>
             </span>
-            <span className={obra.liberado ? "rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700" : "rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800"}>
-              {obra.liberado ? "Liberado" : "Pendente"}
-            </span>
+            {obra.atual ? (
+              <span className={obra.liberado ? "shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700" : "shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800"}>
+                {obra.liberado ? "Liberado" : "Pendente"}
+              </span>
+            ) : null}
           </li>
         ))}
-        {ficha.obras.length === 0 ? <li className="py-4 text-sm text-slate-500">Sem obra vinculada</li> : null}
+        {obras.length === 0 ? <li className="py-4 text-sm text-slate-500">Nenhum período nesta lista.</li> : null}
       </ul>
+    </div>
+  );
+}
+
+function PainelObras({ ficha }: { ficha: Ficha }) {
+  const atuais = ficha.obras.filter((obra) => obra.atual);
+  const historico = ficha.obras.filter((obra) => !obra.atual);
+  return (
+    <section className="space-y-5 rounded-2xl border border-[#E6EAF2] bg-white p-4">
+      <ListaPeriodosPortal titulo="Obras atuais" obras={atuais} />
+      <ListaPeriodosPortal titulo="Histórico de obras" obras={historico} />
     </section>
   );
 }

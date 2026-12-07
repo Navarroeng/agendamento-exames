@@ -23,7 +23,13 @@ import {
   filtrarRequisitos,
   completarObraGestao,
   idsParaVincular,
+  obrasAnterioresDoColaborador,
+  prepararEncerramento,
+  prepararPeriodoCorrecao,
+  prepararPeriodoNovo,
+  situacaoPeriodoAlocacao,
   validarObraEntrada,
+  validarPeriodoAtividade,
   liberacoesVigentes,
   obrasDaPlataforma,
   obrasEmAtencao,
@@ -115,13 +121,29 @@ const colaboradores: ColaboradorGestao[] = [
 ];
 
 const alocacoes: AlocacaoRegistro[] = [
-  { id: "a1", obraId: "obra-a", colaboradorId: "col-1", encerradaEm: null },
-  { id: "a2", obraId: "obra-b", colaboradorId: "col-1", encerradaEm: null },
+  {
+    id: "a1",
+    obraId: "obra-a",
+    colaboradorId: "col-1",
+    encerradaEm: null,
+    inicioAtividades: "2026-10-01",
+    fimAtividades: null,
+  },
+  {
+    id: "a2",
+    obraId: "obra-b",
+    colaboradorId: "col-1",
+    encerradaEm: null,
+    inicioAtividades: "2026-10-01",
+    fimAtividades: "2026-12-01",
+  },
   {
     id: "a3",
     obraId: "obra-a",
     colaboradorId: "col-2",
     encerradaEm: "2026-11-01T00:00:00.000Z",
+    inicioAtividades: null,
+    fimAtividades: null,
   },
 ];
 
@@ -133,6 +155,70 @@ assert.deepEqual(
 );
 assert.equal(alocacaoAberta(alocacoes[2]), false);
 assert.equal(alocacoes.some((item) => item.id === "a3"), true);
+assert.equal(alocacoes[2].inicioAtividades, null);
+assert.equal(alocacoes[2].fimAtividades, null);
+assert.equal(situacaoPeriodoAlocacao(alocacoes[2], hoje), "encerrada");
+assert.equal(situacaoPeriodoAlocacao(alocacoes[1], hoje), "termino_previsto");
+assert.equal(alocacaoAberta(alocacoes[1], hoje), true);
+assert.equal(
+  alocacaoAberta(
+    {
+      encerradaEm: null,
+      fimAtividades: "2026-11-12",
+    },
+    hoje
+  ),
+  false
+);
+assert.equal(validarPeriodoAtividade("2026-11-10", "2026-11-09"), "O fim das atividades não pode ser anterior ao início.");
+const novo = prepararPeriodoNovo({ inicio: "2026-11-01", fim: null, hoje });
+assert.equal(novo.ok, true);
+if (novo.ok) assert.equal(novo.encerrar, false);
+const retroativo = prepararEncerramento({
+  inicioAtual: "2026-10-01",
+  fim: "2026-11-01",
+  hoje,
+});
+assert.equal(retroativo.ok, true);
+if (retroativo.ok) {
+  assert.equal(retroativo.fim, "2026-11-01");
+  assert.equal(retroativo.encerrar, true);
+}
+const futuro = prepararEncerramento({
+  inicioAtual: "2026-10-01",
+  fim: "2026-12-20",
+  hoje,
+});
+assert.equal(futuro.ok, true);
+if (futuro.ok) assert.equal(futuro.encerrar, false);
+const correcao = prepararPeriodoCorrecao({
+  inicio: "2026-09-01",
+  fim: "2026-10-01",
+  hoje,
+  encerrada: true,
+});
+assert.equal(correcao.ok, true);
+if (correcao.ok) assert.equal(correcao.encerrar, true);
+assert.equal(
+  obrasAnterioresDoColaborador({ colaboradorId: "col-2", alocacoes, hoje }),
+  1
+);
+assert.deepEqual(
+  idsParaVincular({
+    alocacoes,
+    obraId: "obra-a",
+    colaboradorIds: ["col-2"],
+  }),
+  ["col-2"]
+);
+assert.deepEqual(
+  idsParaVincular({
+    alocacoes,
+    obraId: "obra-a",
+    colaboradorIds: ["col-1"],
+  }),
+  []
+);
 
 const requisitos: RequisitoRegistro[] = [
   {
@@ -467,6 +553,25 @@ assert.doesNotMatch(pagina, /Responsável pelo acompanhamento/);
 assert.doesNotMatch(pagina, /Informe a empresa responsável pela obra/);
 assert.match(pagina, /Nome da obra/);
 assert.match(pagina, /Início previsto/);
+assert.match(pagina, /Início das atividades/);
+assert.match(pagina, /Encerrar alocação/);
+assert.match(pagina, /Sem obra atual/);
+assert.match(
+  readFileSync(
+    join(process.cwd(), "components/gestao-plataformas/GestaoFichaColaborador.tsx"),
+    "utf8"
+  ),
+  /Histórico de obras/
+);
+assert.match(
+  readFileSync(
+    join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"),
+    "utf8"
+  ),
+  /Histórico de obras/
+);
+assert.match(servidor, /inicio_atividades/);
+assert.match(servidor, /fecharPeriodosVencidos/);
 assert.match(pagina, /Buscar e filtrar/);
 assert.match(pagina, /Acessar plataformas/);
 assert.match(pagina, /Acessar obras/);

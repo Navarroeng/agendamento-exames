@@ -7,9 +7,12 @@ import {
   SITUACAO_REQUISITO_LABEL,
   SITUACOES_REQUISITO,
   TIPO_REQUISITO_LABEL,
-  alocacaoAberta,
+  alocacaoEmAndamento,
   cursoAtivo,
   plataformaDaObra,
+  rotuloSituacaoPeriodo,
+  situacaoPeriodoAlocacao,
+  type AlocacaoRegistro,
   requisitoVencido,
   type AcaoGestaoPlataformas,
   type CertificadoRegistro,
@@ -72,6 +75,8 @@ function PainelObra({
   sobreModal = false,
   onFechar,
   onEnviar,
+  onEncerrarAlocacao,
+  onCorrigirDatas,
   onRecarregar,
   onEditarCadastro,
   onNovoRequisito,
@@ -83,7 +88,7 @@ function PainelObra({
   colaborador: ClienteColaboradorLinha | null;
   plataformas: PlataformaRegistro[];
   obras: ObraRegistro[];
-  alocacoes: { id: string; obraId: string; colaboradorId: string; encerradaEm: string | null }[];
+  alocacoes: AlocacaoRegistro[];
   requisitos: RequisitoRegistro[];
   liberacoesAbertas: { obraId: string; colaboradorId: string }[];
   cursos: CursoCatalogo[];
@@ -97,6 +102,8 @@ function PainelObra({
   sobreModal?: boolean;
   onFechar: () => void;
   onEnviar: (acao: AcaoGestaoPlataformas) => void;
+  onEncerrarAlocacao: (alocacao: AlocacaoRegistro) => void;
+  onCorrigirDatas: (alocacao: AlocacaoRegistro) => void;
   onRecarregar: (painel: { escopo?: { clienteId: string } }) => void;
   onEditarCadastro: () => void;
   onNovoRequisito: (obraId: string) => void;
@@ -104,6 +111,8 @@ function PainelObra({
 }) {
   const [motivo, setMotivo] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [inicioLote, setInicioLote] = useState(hoje);
+  const [fimLote, setFimLote] = useState("");
   const [cursoId, setCursoId] = useState("");
   const [realizadoEm, setRealizadoEm] = useState(hoje);
   const [validade, setValidade] = useState("");
@@ -353,7 +362,14 @@ function PainelObra({
               className="space-y-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                onEnviar({ acao: "vincular_lote", obraId: obra.id, colaboradorIds: selecionados });
+                if (!inicioLote) return;
+                onEnviar({
+                  acao: "vincular_lote",
+                  obraId: obra.id,
+                  colaboradorIds: selecionados,
+                  inicioAtividades: inicioLote,
+                  fimAtividades: fimLote || null,
+                });
                 setSelecionados([]);
               }}
             >
@@ -375,7 +391,28 @@ function PainelObra({
                   </label>
                 ))}
               </div>
-              <button type="submit" className="btn btn-primary" disabled={salvando || selecionados.length === 0}>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-slate-600">
+                  Início das atividades
+                  <input
+                    className={`${INPUT} mt-1`}
+                    type="date"
+                    required
+                    value={inicioLote}
+                    onChange={(event) => setInicioLote(event.target.value)}
+                  />
+                </label>
+                <label className="block text-xs font-medium text-slate-600">
+                  Fim das atividades
+                  <input
+                    className={`${INPUT} mt-1`}
+                    type="date"
+                    value={fimLote}
+                    onChange={(event) => setFimLote(event.target.value)}
+                  />
+                </label>
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={salvando || selecionados.length === 0 || !inicioLote}>
                 Vincular selecionados
               </button>
             </form>
@@ -384,49 +421,60 @@ function PainelObra({
             {alocacoesVisiveis.map((alocacao) => {
               const pessoa = colaboradores.find((item) => item.id === alocacao.colaboradorId);
               const obraAlocacao = obras.find((item) => item.id === alocacao.obraId);
-              const aberta = alocacaoAberta(alocacao);
+              const aberta = alocacaoEmAndamento(alocacao, hoje);
+              const situacao = situacaoPeriodoAlocacao(alocacao, hoje);
               const liberado = liberacoesAbertas.some(
                 (item) => item.obraId === alocacao.obraId && item.colaboradorId === alocacao.colaboradorId
               );
+              const plataformaId = plataformaDaObra(obras, alocacao.obraId);
               return (
                 <li key={alocacao.id} className="rounded-xl border border-[#e8edf5] px-3 py-2 text-sm">
                   <p className="font-medium text-[#0b1f4d]">{obra ? pessoa?.nome : obraAlocacao?.nome}</p>
                   <p className="text-xs text-slate-500">
-                    {plataformas.find((item) => item.id === plataformaDaObra(obras, alocacao.obraId))?.nome ?? "Plataforma"}
-                    {aberta ? " · em aberto" : " · encerrada"}
-                    {liberado ? " · liberado" : ""}
+                    {plataformaId
+                      ? plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma"
+                      : "Sem plataforma"}
+                    {" · "}
+                    {rotuloSituacaoPeriodo(situacao)}
+                    {liberado && aberta ? " · liberado" : ""}
                   </p>
-                  {aberta ? (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          onEnviar({
-                            acao: "liberar",
-                            obraId: alocacao.obraId,
-                            colaboradorId: alocacao.colaboradorId,
-                            liberadoEm: hoje,
-                            responsavel: responsavelSessao,
-                          })
-                        }
-                      >
-                        Registrar liberação
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={salvando}
-                        onClick={() => {
-                          if (window.confirm("Encerrar esta alocação? O histórico permanece.")) {
-                            onEnviar({ acao: "encerrar_alocacao", id: alocacao.id });
+                  <p className="text-xs text-slate-600">
+                    Início das atividades: {alocacao.inicioAtividades ? formatDateIsoToBR(alocacao.inicioAtividades) : "Não informado"}
+                    {" · "}
+                    Fim das atividades: {alocacao.fimAtividades ? formatDateIsoToBR(alocacao.fimAtividades) : "Não informado"}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className="btn" onClick={() => onCorrigirDatas(alocacao)}>
+                      Ajustar datas
+                    </button>
+                    {aberta ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() =>
+                            onEnviar({
+                              acao: "liberar",
+                              obraId: alocacao.obraId,
+                              colaboradorId: alocacao.colaboradorId,
+                              liberadoEm: hoje,
+                              responsavel: responsavelSessao,
+                            })
                           }
-                        }}
-                      >
-                        Encerrar alocação
-                      </button>
-                    </div>
-                  ) : null}
+                        >
+                          Registrar liberação
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={salvando}
+                          onClick={() => onEncerrarAlocacao(alocacao)}
+                        >
+                          Encerrar alocação
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -577,8 +625,11 @@ export function GestaoFichaPainel(
         documentosRhEventos={props.documentosRhEventos}
         salvando={props.salvando}
         escBloqueado={props.escBloqueado}
+        hoje={props.hoje}
         onFechar={props.onFechar}
         onEnviar={props.onEnviar}
+        onEncerrarAlocacao={props.onEncerrarAlocacao}
+        onCorrigirDatas={props.onCorrigirDatas}
         onRecarregar={props.onRecarregar}
         onEditarCadastro={props.onEditarCadastro}
       />

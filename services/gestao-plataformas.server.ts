@@ -25,6 +25,9 @@ import {
   type SituacaoRequisito,
   type TipoRequisito,
   idsParaVincular,
+  prepararEncerramento,
+  prepararPeriodoCorrecao,
+  prepararPeriodoNovo,
   validarCursoEntrada,
   completarObraGestao,
   plataformaIdParaGravar,
@@ -197,7 +200,23 @@ function mapAlocacao(row: Record<string, unknown>): AlocacaoRegistro {
     obraId: String(row.obra_id),
     colaboradorId: texto(row.colaborador_id),
     encerradaEm: row.encerrada_em ? String(row.encerrada_em) : null,
+    inicioAtividades: dataOuNull(row.inicio_atividades),
+    fimAtividades: dataOuNull(row.fim_atividades),
   };
+}
+
+export async function fecharPeriodosVencidos(
+  admin: ReturnType<typeof createAdminClient>,
+  clienteId: string,
+  hoje: string
+) {
+  await admin
+    .from("gestao_plataforma_alocacoes")
+    .update({ encerrada_em: new Date().toISOString() })
+    .eq("cliente_id", clienteId)
+    .is("encerrada_em", null)
+    .not("fim_atividades", "is", null)
+    .lt("fim_atividades", hoje);
 }
 
 function mapRequisito(row: Record<string, unknown>): RequisitoRegistro {
@@ -256,6 +275,7 @@ export async function carregarGestaoPlataformas(params: {
   const escopo = escopoResultado.escopo;
   const admin = createAdminClient();
   const clienteId = escopo.clienteId;
+  await fecharPeriodosVencidos(admin, clienteId, todayIsoSaoPaulo());
 
   const [
     plataformasRes,
@@ -287,7 +307,7 @@ export async function carregarGestaoPlataformas(params: {
       .order("inicio_previsto"),
     admin
       .from("gestao_plataforma_alocacoes")
-      .select("id, obra_id, colaborador_id, encerrada_em")
+      .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
       .eq("cliente_id", clienteId)
       .order("criado_em", { ascending: false }),
     admin
@@ -717,9 +737,17 @@ export async function executarGestaoPlataformas(params: {
   if (acao.acao === "vincular") {
     const colaboradorId = texto(acao.colaboradorId);
     const obraIds = Array.from(new Set(acao.obraIds.map((id) => texto(id)).filter(Boolean)));
+    const hoje = todayIsoSaoPaulo();
+    const periodo = prepararPeriodoNovo({
+      inicio: acao.inicioAtividades,
+      fim: acao.fimAtividades,
+      hoje,
+    });
+    if (!periodo.ok) return { ok: false, status: 400, error: periodo.erro };
     if (!colaboradorId || obraIds.length === 0) {
       return { ok: false, status: 400, error: "Selecione o colaborador e ao menos uma obra." };
     }
+    await fecharPeriodosVencidos(admin, escopo.clienteId, hoje);
     const { colaboradores } = await listarColaboradoresPortal(escopo.clienteId);
     if (!colaboradores.some((linha) => linha.id === colaboradorId)) {
       return {
@@ -764,6 +792,9 @@ export async function executarGestaoPlataformas(params: {
         cliente_id: escopo.clienteId,
         obra_id: obraId,
         colaborador_id: colaboradorId,
+        inicio_atividades: periodo.inicio,
+        fim_atividades: periodo.fim,
+        encerrada_em: periodo.encerrar ? agora : null,
       }))
     );
     if (error) {
@@ -778,6 +809,14 @@ export async function executarGestaoPlataformas(params: {
 
   if (acao.acao === "vincular_lote") {
     const obraId = texto(acao.obraId);
+    const hoje = todayIsoSaoPaulo();
+    const periodo = prepararPeriodoNovo({
+      inicio: acao.inicioAtividades,
+      fim: acao.fimAtividades,
+      hoje,
+    });
+    if (!periodo.ok) return { ok: false, status: 400, error: periodo.erro };
+    await fecharPeriodosVencidos(admin, escopo.clienteId, hoje);
     const { colaboradores } = await listarColaboradoresPortal(escopo.clienteId);
     const conhecidos = new Set(colaboradores.map((linha) => linha.id));
     const pedidos = acao.colaboradorIds.map((id) => texto(id)).filter(Boolean);
@@ -826,6 +865,9 @@ export async function executarGestaoPlataformas(params: {
         cliente_id: escopo.clienteId,
         obra_id: obraId,
         colaborador_id: colaboradorId,
+        inicio_atividades: periodo.inicio,
+        fim_atividades: periodo.fim,
+        encerrada_em: periodo.encerrar ? agora : null,
       }))
     );
     if (error) {
@@ -884,10 +926,69 @@ export async function executarGestaoPlataformas(params: {
     return { ok: true };
   }
 
-  if (acao.acao === "encerrar_alocacao") {
+  if (acao.acao === "corrigir_alocacao") {
+    const hoje = todayIsoSaoPaulo();
+    const { data, error: leituraErro } = await admin
+      .from("gestao_plataforma_alocacoes")
+      .select("id, encerrada_em, inicio_atividades, fim_atividades")
+      .eq("id", acao.id)
+      .eq("cliente_id", escopo.clienteId)
+      .maybeSingle();
+    if (leituraErro || !data) {
+      return { ok: false, status: 404, error: "Alocação não encontrada." };
+    }
+    const periodo = prepararPeriodoCorrecao({
+      inicio: acao.inicioAtividades,
+      fim: acao.fimAtividades,
+      hoje,
+      encerrada: Boolean(data.encerrada_em),
+    });
+    if (!periodo.ok) return { ok: false, status: 400, error: periodo.erro };
     const { error } = await admin
       .from("gestao_plataforma_alocacoes")
-      .update({ encerrada_em: agora })
+      .update({
+        inicio_atividades: periodo.inicio,
+        fim_atividades: periodo.fim,
+        ...(periodo.encerrar && !data.encerrada_em ? { encerrada_em: agora } : {}),
+      })
+      .eq("id", acao.id)
+      .eq("cliente_id", escopo.clienteId);
+    if (error) {
+      return {
+        ok: false,
+        status: 409,
+        error: mensagemBanco(error, "Não foi possível corrigir as datas da alocação."),
+      };
+    }
+    return { ok: true };
+  }
+
+  if (acao.acao === "encerrar_alocacao") {
+    const hoje = todayIsoSaoPaulo();
+    const { data, error: leituraErro } = await admin
+      .from("gestao_plataforma_alocacoes")
+      .select("id, encerrada_em, inicio_atividades")
+      .eq("id", acao.id)
+      .eq("cliente_id", escopo.clienteId)
+      .maybeSingle();
+    if (leituraErro || !data) {
+      return { ok: false, status: 404, error: "Alocação não encontrada." };
+    }
+    if (data.encerrada_em) {
+      return { ok: false, status: 409, error: "Esta alocação já está encerrada." };
+    }
+    const periodo = prepararEncerramento({
+      inicioAtual: dataOuNull(data.inicio_atividades),
+      fim: acao.fimAtividades,
+      hoje,
+    });
+    if (!periodo.ok) return { ok: false, status: 400, error: periodo.erro };
+    const { error } = await admin
+      .from("gestao_plataforma_alocacoes")
+      .update({
+        fim_atividades: periodo.fim,
+        ...(periodo.encerrar ? { encerrada_em: agora } : {}),
+      })
       .eq("id", acao.id)
       .eq("cliente_id", escopo.clienteId)
       .is("encerrada_em", null);

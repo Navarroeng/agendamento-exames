@@ -24,6 +24,7 @@ import {
   TIPOS_REQUISITO,
   alocacaoAberta,
   colaboradoresSemObra,
+  obrasAnterioresDoColaborador,
   contagemEquipeObra,
   contarFiltrosAtivosGestao,
   contarPlataformasAtivas,
@@ -136,7 +137,25 @@ type Formulario =
       nome: string;
       inicioPrevisto: string;
     }
-  | { tipo: "vincular"; colaboradorId: string; obraIds: string[] }
+  | {
+      tipo: "vincular";
+      colaboradorId: string;
+      obraIds: string[];
+      inicioAtividades: string;
+      fimAtividades: string;
+    }
+  | {
+      tipo: "encerrar";
+      id: string;
+      inicioAtividades: string | null;
+      fimAtividades: string;
+    }
+  | {
+      tipo: "datas";
+      id: string;
+      inicioAtividades: string;
+      fimAtividades: string;
+    }
   | {
       tipo: "requisito";
       id?: string;
@@ -346,8 +365,8 @@ export function GestaoPlataformasPage() {
     [liberacoes, alocacoes]
   );
   const semObra = useMemo(
-    () => colaboradoresSemObra({ colaboradores, alocacoes }),
-    [colaboradores, alocacoes]
+    () => colaboradoresSemObra({ colaboradores, alocacoes, hoje }),
+    [colaboradores, alocacoes, hoje]
   );
 
   const plataformasLista = useMemo(() => {
@@ -395,7 +414,8 @@ export function GestaoPlataformasPage() {
     return colaboradores.filter((colaborador) => {
       const abertas = alocacoes.filter(
         (alocacao) =>
-          alocacao.colaboradorId === colaborador.id && alocacaoAberta(alocacao)
+          alocacao.colaboradorId === colaborador.id &&
+          alocacaoAberta(alocacao, hoje || undefined)
       );
       if (filtro.situacao === "sem_obra" && abertas.length > 0) return false;
       if (filtro.situacao === "liberado") {
@@ -430,7 +450,7 @@ export function GestaoPlataformasPage() {
         .toLocaleLowerCase()
         .includes(busca);
     });
-  }, [colaboradores, alocacoes, filtro, obras, liberados]);
+  }, [colaboradores, alocacoes, filtro, obras, liberados, hoje]);
 
   const liberadosLista = useMemo(() => {
     return liberados.filter((liberacao) => {
@@ -765,6 +785,7 @@ export function GestaoPlataformasPage() {
             plataformas={plataformas}
             alocacoes={alocacoes}
             semObra={semObra}
+            hoje={hoje}
             onPessoa={(id) => setSelecionado({ tipo: "colaborador", id })}
             onNovo={() => setIncluirColaborador(true)}
             estadoLista={estadoListaColaboradores({
@@ -781,6 +802,8 @@ export function GestaoPlataformasPage() {
                 tipo: "vincular",
                 colaboradorId: "",
                 obraIds: [],
+                inicioAtividades: hoje,
+                fimAtividades: "",
               })
             }
           />
@@ -945,6 +968,22 @@ export function GestaoPlataformasPage() {
           }
           onFechar={fecharSelecao}
           onEnviar={(acao) => void enviar(acao)}
+          onEncerrarAlocacao={(alocacao) =>
+            abrirFormulario({
+              tipo: "encerrar",
+              id: alocacao.id,
+              inicioAtividades: alocacao.inicioAtividades,
+              fimAtividades: hoje,
+            })
+          }
+          onCorrigirDatas={(alocacao) =>
+            abrirFormulario({
+              tipo: "datas",
+              id: alocacao.id,
+              inicioAtividades: alocacao.inicioAtividades ?? "",
+              fimAtividades: alocacao.fimAtividades ?? "",
+            })
+          }
           onRecarregar={(json) => {
             if (json.escopo) setPainel(json as Painel);
           }}
@@ -1581,6 +1620,7 @@ function ListaColaboradores({
   plataformas,
   alocacoes,
   semObra,
+  hoje,
   onPessoa,
   onNovo,
   estadoLista,
@@ -1594,6 +1634,7 @@ function ListaColaboradores({
   plataformas: PlataformaRegistro[];
   alocacoes: AlocacaoRegistro[];
   semObra: ColaboradorGestao[];
+  hoje: string;
   onPessoa: (id: string) => void;
   onNovo: () => void;
   estadoLista: ReturnType<typeof estadoListaColaboradores>;
@@ -1647,8 +1688,13 @@ function ListaColaboradores({
                 const abertas = alocacoes.filter(
                   (alocacao) =>
                     alocacao.colaboradorId === pessoa.id &&
-                    alocacaoAberta(alocacao)
+                    alocacaoAberta(alocacao, hoje)
                 );
+                const anteriores = obrasAnterioresDoColaborador({
+                  colaboradorId: pessoa.id,
+                  alocacoes,
+                  hoje,
+                });
                 return (
                   <li key={pessoa.id}>
                     <button
@@ -1664,7 +1710,9 @@ function ListaColaboradores({
                       <div className="mt-1 flex flex-wrap gap-1">
                         {semObraIds.has(pessoa.id) ? (
                           <Selo className="bg-amber-50 text-amber-800 ring-amber-200">
-                            Sem obra vinculada
+                            {anteriores > 0
+                              ? `Sem obra atual · ${anteriores} ${anteriores === 1 ? "obra anterior" : "obras anteriores"}`
+                              : "Sem obra vinculada"}
                           </Selo>
                         ) : (
                           abertas.map((alocacao) => {
@@ -1830,6 +1878,8 @@ function rotuloFormulario(formulario: Formulario): string {
     return formulario.id ? "Editar obra" : "Nova obra";
   }
   if (formulario.tipo === "vincular") return "Vincular colaborador às obras";
+  if (formulario.tipo === "encerrar") return "Encerrar alocação";
+  if (formulario.tipo === "datas") return "Datas das atividades";
   if (formulario.tipo === "liberar") return "Registrar liberação";
   return formulario.id ? "Editar requisito" : "Novo requisito";
 }
@@ -1874,6 +1924,21 @@ function FormularioPainel({
             acao: "vincular",
             colaboradorId: formulario.colaboradorId,
             obraIds: formulario.obraIds,
+            inicioAtividades: formulario.inicioAtividades,
+            fimAtividades: formulario.fimAtividades || null,
+          });
+        } else if (formulario.tipo === "encerrar") {
+          onEnviar({
+            acao: "encerrar_alocacao",
+            id: formulario.id,
+            fimAtividades: formulario.fimAtividades,
+          });
+        } else if (formulario.tipo === "datas") {
+          onEnviar({
+            acao: "corrigir_alocacao",
+            id: formulario.id,
+            inicioAtividades: formulario.inicioAtividades || null,
+            fimAtividades: formulario.fimAtividades || null,
           });
         } else if (formulario.tipo === "requisito") {
           onEnviar({
@@ -2019,6 +2084,84 @@ function FormularioPainel({
               );
             })}
           </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-slate-600">
+              Início das atividades
+              <input
+                className={`${INPUT} mt-1`}
+                type="date"
+                required
+                value={formulario.inicioAtividades}
+                onChange={(event) =>
+                  onChange({ ...formulario, inicioAtividades: event.target.value })
+                }
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-600">
+              Fim das atividades
+              <input
+                className={`${INPUT} mt-1`}
+                type="date"
+                value={formulario.fimAtividades}
+                onChange={(event) =>
+                  onChange({ ...formulario, fimAtividades: event.target.value })
+                }
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+      {formulario.tipo === "encerrar" ? (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-600">
+            Início das atividades:{" "}
+            {formulario.inicioAtividades
+              ? formatDateIsoToBR(formulario.inicioAtividades)
+              : "Não informado"}
+          </p>
+          <label className="block text-xs font-medium text-slate-600">
+            Fim das atividades
+            <input
+              className={`${INPUT} mt-1`}
+              type="date"
+              required
+              autoFocus
+              value={formulario.fimAtividades}
+              onChange={(event) =>
+                onChange({ ...formulario, fimAtividades: event.target.value })
+              }
+            />
+          </label>
+          <p className="text-xs text-slate-500">
+            Uma data futura mantém a alocação em andamento até o término previsto.
+          </p>
+        </div>
+      ) : null}
+      {formulario.tipo === "datas" ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Início das atividades
+            <input
+              className={`${INPUT} mt-1`}
+              type="date"
+              autoFocus
+              value={formulario.inicioAtividades}
+              onChange={(event) =>
+                onChange({ ...formulario, inicioAtividades: event.target.value })
+              }
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            Fim das atividades
+            <input
+              className={`${INPUT} mt-1`}
+              type="date"
+              value={formulario.fimAtividades}
+              onChange={(event) =>
+                onChange({ ...formulario, fimAtividades: event.target.value })
+              }
+            />
+          </label>
         </div>
       ) : null}
       {formulario.tipo === "requisito" ? (
