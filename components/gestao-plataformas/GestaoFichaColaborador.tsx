@@ -4,10 +4,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
-  alocacaoAberta,
+  alocacaoEmAndamento,
   cursoAtivo,
   plataformaDaObra,
+  rotuloSituacaoPeriodo,
+  situacaoPeriodoAlocacao,
   type AcaoGestaoPlataformas,
+  type AlocacaoRegistro,
   type CertificadoRegistro,
   type CursoCatalogo,
   type DocumentoRhEvento,
@@ -28,13 +31,6 @@ type ExameLinha = {
   dataLabel: string;
   tipoExame: string;
   situacao: string;
-};
-
-type AlocacaoFicha = {
-  id: string;
-  obraId: string;
-  colaboradorId: string;
-  encerradaEm: string | null;
 };
 
 const ABAS: { id: AbaFicha; label: string }[] = [
@@ -108,11 +104,106 @@ function LinhaDado({ rotulo, valor }: { rotulo: string; valor: string }) {
   );
 }
 
+function dataAtividade(iso: string | null): string {
+  return iso ? formatDateIsoToBR(iso) : "Não informado";
+}
+
+function ListaPeriodosFicha({
+  titulo,
+  periodos,
+  obras,
+  plataformas,
+  hoje,
+  liberacoesAbertas,
+  colaboradorId,
+  vazio,
+  onEncerrar,
+  onCorrigir,
+}: {
+  titulo: string;
+  periodos: AlocacaoRegistro[];
+  obras: ObraRegistro[];
+  plataformas: PlataformaRegistro[];
+  hoje: string;
+  liberacoesAbertas: { obraId: string; colaboradorId: string }[];
+  colaboradorId: string;
+  vazio: string;
+  onEncerrar: (alocacao: AlocacaoRegistro) => void;
+  onCorrigir: (alocacao: AlocacaoRegistro) => void;
+}) {
+  return (
+    <div className="mt-4">
+      <h4 className="text-sm font-semibold text-[#101D4A]">{titulo}</h4>
+      <ul className="mt-2 divide-y divide-[#DCE5F4]">
+        {periodos.map((alocacao) => {
+          const obra = obras.find((item) => item.id === alocacao.obraId);
+          const situacao = situacaoPeriodoAlocacao(alocacao, hoje);
+          const liberado =
+            situacao !== "encerrada" &&
+            liberacoesAbertas.some(
+              (item) => item.obraId === alocacao.obraId && item.colaboradorId === colaboradorId
+            );
+          const plataformaId = plataformaDaObra(obras, alocacao.obraId);
+          return (
+            <li key={alocacao.id} className="py-3">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3F6FD] text-[#101D4A]">
+                  <IconeObra />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-bold text-[#101D4A]">
+                    {obra?.nome ?? "Obra"}
+                  </span>
+                  <span className="block truncate text-sm text-slate-500">
+                    {plataformaId
+                      ? plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma"
+                      : "Sem plataforma"}
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-600">
+                    Início das atividades: {dataAtividade(alocacao.inicioAtividades)} · Fim das
+                    atividades: {dataAtividade(alocacao.fimAtividades)} ·{" "}
+                    {rotuloSituacaoPeriodo(situacao)}
+                  </span>
+                </span>
+                {situacao !== "encerrada" ? (
+                  liberado ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                      <IconeOk />
+                      Liberado
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                      <IconeRelogio />
+                      Pendente
+                    </span>
+                  )
+                ) : null}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2 pl-[3.25rem]">
+                <button type="button" className="btn" onClick={() => onCorrigir(alocacao)}>
+                  Ajustar datas
+                </button>
+                {situacao !== "encerrada" ? (
+                  <button type="button" className="btn" onClick={() => onEncerrar(alocacao)}>
+                    Encerrar alocação
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+        {periodos.length === 0 ? <li className="py-4 text-sm text-slate-500">{vazio}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
 export function GestaoFichaColaborador({
   colaborador,
   plataformas,
   obras,
   alocacoes,
+  hoje,
   liberacoesAbertas,
   cursos,
   certificados,
@@ -122,6 +213,8 @@ export function GestaoFichaColaborador({
   escBloqueado = false,
   onFechar,
   onEnviar,
+  onEncerrarAlocacao,
+  onCorrigirDatas,
   onRecarregar,
   onEditarCadastro,
   examesIniciais,
@@ -129,7 +222,8 @@ export function GestaoFichaColaborador({
   colaborador: ClienteColaboradorLinha;
   plataformas: PlataformaRegistro[];
   obras: ObraRegistro[];
-  alocacoes: AlocacaoFicha[];
+  alocacoes: AlocacaoRegistro[];
+  hoje: string;
   liberacoesAbertas: { obraId: string; colaboradorId: string }[];
   cursos: CursoCatalogo[];
   certificados: CertificadoRegistro[];
@@ -139,6 +233,8 @@ export function GestaoFichaColaborador({
   escBloqueado?: boolean;
   onFechar: () => void;
   onEnviar: (acao: AcaoGestaoPlataformas) => void;
+  onEncerrarAlocacao: (alocacao: AlocacaoRegistro) => void;
+  onCorrigirDatas: (alocacao: AlocacaoRegistro) => void;
   onRecarregar: (painel: { escopo?: { clienteId: string } }) => void;
   onEditarCadastro: () => void;
   examesIniciais?: {
@@ -151,6 +247,8 @@ export function GestaoFichaColaborador({
   const [aba, setAba] = useState<AbaFicha>("obras");
   const [escolhendoObras, setEscolhendoObras] = useState(false);
   const [obrasEscolhidas, setObrasEscolhidas] = useState<string[]>([]);
+  const [inicioVinculo, setInicioVinculo] = useState("");
+  const [fimVinculo, setFimVinculo] = useState("");
   const [cursoId, setCursoId] = useState("");
   const [realizadoEm, setRealizadoEm] = useState("");
   const [validade, setValidade] = useState("");
@@ -169,6 +267,8 @@ export function GestaoFichaColaborador({
     setAba("obras");
     setEscolhendoObras(false);
     setObrasEscolhidas([]);
+    setInicioVinculo("");
+    setFimVinculo("");
     setCursoId("");
     setRealizadoEm("");
     setValidade("");
@@ -229,9 +329,9 @@ export function GestaoFichaColaborador({
     };
   }, [colaborador.id, examesIniciais]);
 
-  const abertas = alocacoes.filter(
-    (item) => item.colaboradorId === colaborador.id && alocacaoAberta(item)
-  );
+  const daPessoa = alocacoes.filter((item) => item.colaboradorId === colaborador.id);
+  const abertas = daPessoa.filter((item) => alocacaoEmAndamento(item, hoje));
+  const historico = daPessoa.filter((item) => !alocacaoEmAndamento(item, hoje));
   const obrasDisponiveis = obras.filter(
     (obra) => !abertas.some((item) => item.obraId === obra.id)
   );
@@ -385,13 +485,17 @@ export function GestaoFichaColaborador({
                   className="mt-3 space-y-2 rounded-xl border border-[#DCE5F4] p-3"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (obrasEscolhidas.length === 0) return;
+                    if (obrasEscolhidas.length === 0 || !inicioVinculo) return;
                     onEnviar({
                       acao: "vincular",
                       colaboradorId: colaborador.id,
                       obraIds: obrasEscolhidas,
+                      inicioAtividades: inicioVinculo,
+                      fimAtividades: fimVinculo || null,
                     });
                     setObrasEscolhidas([]);
+                    setInicioVinculo("");
+                    setFimVinculo("");
                     setEscolhendoObras(false);
                   }}
                 >
@@ -418,54 +522,58 @@ export function GestaoFichaColaborador({
                       </label>
                     ))
                   )}
+                  <label className="block text-xs font-medium text-slate-600">
+                    Início das atividades
+                    <input
+                      className={`${INPUT} mt-1`}
+                      type="date"
+                      required
+                      value={inicioVinculo}
+                      onChange={(event) => setInicioVinculo(event.target.value)}
+                    />
+                  </label>
+                  <label className="block text-xs font-medium text-slate-600">
+                    Fim das atividades
+                    <input
+                      className={`${INPUT} mt-1`}
+                      type="date"
+                      value={fimVinculo}
+                      onChange={(event) => setFimVinculo(event.target.value)}
+                    />
+                  </label>
                   <button
                     type="submit"
                     className="rounded-xl bg-[#4945FF] px-4 py-2 text-sm font-semibold text-white shadow-md disabled:opacity-60"
-                    disabled={salvando || obrasEscolhidas.length === 0}
+                    disabled={salvando || obrasEscolhidas.length === 0 || !inicioVinculo}
                   >
                     Confirmar vínculo
                   </button>
                 </form>
               ) : null}
-              <ul className="mt-3 divide-y divide-[#DCE5F4]">
-                {abertas.map((alocacao) => {
-                  const obra = obras.find((item) => item.id === alocacao.obraId);
-                  const liberado = liberacoesAbertas.some(
-                    (item) =>
-                      item.obraId === alocacao.obraId && item.colaboradorId === colaborador.id
-                  );
-                  const plataformaId = plataformaDaObra(obras, alocacao.obraId);
-                  return (
-                    <li key={alocacao.id} className="flex items-center gap-3 py-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3F6FD] text-[#101D4A]">
-                        <IconeObra />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-bold text-[#101D4A]">
-                          {obra?.nome ?? "Obra"}
-                        </span>
-                        <span className="block truncate text-sm text-slate-500">
-                          {plataformaId ? plataformas.find((item) => item.id === plataformaId)?.nome ?? "Plataforma" : "Sem plataforma"}
-                        </span>
-                      </span>
-                      {liberado ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                          <IconeOk />
-                          Liberado
-                        </span>
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
-                          <IconeRelogio />
-                          Pendente
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-                {abertas.length === 0 ? (
-                  <li className="py-4 text-sm text-slate-500">Sem obra vinculada</li>
-                ) : null}
-              </ul>
+              <ListaPeriodosFicha
+                titulo="Obras atuais"
+                periodos={abertas}
+                obras={obras}
+                plataformas={plataformas}
+                hoje={hoje}
+                liberacoesAbertas={liberacoesAbertas}
+                colaboradorId={colaborador.id}
+                vazio="Sem obra atual"
+                onEncerrar={onEncerrarAlocacao}
+                onCorrigir={onCorrigirDatas}
+              />
+              <ListaPeriodosFicha
+                titulo="Histórico de obras"
+                periodos={historico}
+                obras={obras}
+                plataformas={plataformas}
+                hoje={hoje}
+                liberacoesAbertas={liberacoesAbertas}
+                colaboradorId={colaborador.id}
+                vazio="Nenhuma obra anterior"
+                onEncerrar={onEncerrarAlocacao}
+                onCorrigir={onCorrigirDatas}
+              />
             </section>
           ) : null}
 

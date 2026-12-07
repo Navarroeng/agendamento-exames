@@ -11,7 +11,9 @@ import {
 } from "@/lib/acesso-externo-agrovias";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
-  alocacaoAberta,
+  alocacaoEmAndamento,
+  rotuloSituacaoPeriodo,
+  situacaoPeriodoAlocacao,
   caminhoAnexoGestaoPermitido,
   liberacoesVigentes,
   SITUACAO_DOCUMENTO_RH_LABEL,
@@ -22,7 +24,10 @@ import {
 } from "@/lib/gestao-plataformas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { resolverEscopoGestaoPlataformas } from "@/services/gestao-plataformas.server";
+import {
+  fecharPeriodosVencidos,
+  resolverEscopoGestaoPlataformas,
+} from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarPlataformasPortal } from "@/lib/portal-agrovias-consulta";
 import type { ObraRegistro, PlataformaRegistro, RequisitoRegistro } from "@/lib/gestao-plataformas";
@@ -113,14 +118,26 @@ export async function listarPortalAgrovias() {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
   const admin = createAdminClient();
+  const hoje = todayIsoSaoPaulo();
+  await fecharPeriodosVencidos(admin, acesso.acesso.clienteId, hoje);
   const { colaboradores } = await listarColaboradoresPortal(acesso.acesso.clienteId);
   const { data: alocacoes } = await admin
     .from("gestao_plataforma_alocacoes")
-    .select("colaborador_id, encerrada_em")
+    .select("colaborador_id, encerrada_em, fim_atividades")
     .eq("cliente_id", acesso.acesso.clienteId);
   const comObra = new Set(
     (alocacoes ?? [])
-      .filter((linha) => !linha.encerrada_em)
+      .filter((linha) =>
+        alocacaoEmAndamento(
+          {
+            encerradaEm: linha.encerrada_em ? String(linha.encerrada_em) : null,
+            fimAtividades: linha.fim_atividades
+              ? String(linha.fim_atividades).slice(0, 10)
+              : null,
+          },
+          hoje
+        )
+      )
       .map((linha) => String(linha.colaborador_id))
   );
   const consulta = await consultaPortalAgrovias(acesso.acesso.clienteId, acesso.acesso.clienteNome);
@@ -229,13 +246,14 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
   const admin = createAdminClient();
   const clienteId = acesso.acesso.clienteId;
   const hoje = todayIsoSaoPaulo();
+  await fecharPeriodosVencidos(admin, clienteId, hoje);
   const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, documentosRes, eventosRes] =
     await Promise.all([
       admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId),
       admin.from("gestao_plataformas").select("id, nome").eq("cliente_id", clienteId),
       admin
         .from("gestao_plataforma_alocacoes")
-        .select("id, obra_id, colaborador_id, encerrada_em")
+        .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
         .eq("cliente_id", clienteId)
         .eq("colaborador_id", colaborador.id),
       admin
@@ -274,6 +292,8 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
     obraId: String(row.obra_id),
     colaboradorId: String(row.colaborador_id),
     encerradaEm: row.encerrada_em ? String(row.encerrada_em) : null,
+    inicioAtividades: row.inicio_atividades ? String(row.inicio_atividades).slice(0, 10) : null,
+    fimAtividades: row.fim_atividades ? String(row.fim_atividades).slice(0, 10) : null,
   }));
   const liberacoes: LiberacaoRegistro[] = (liberacoesRes.data ?? []).map((row) => ({
     id: String(row.id),
@@ -318,15 +338,20 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
     ok: true as const,
     ficha: {
       colaborador: { id: colaborador.id, nome: colaborador.nome, cargo: colaborador.cargo },
-      obras: alocacoes.filter(alocacaoAberta).map((alocacao) => {
+      obras: alocacoes.map((alocacao) => {
         const obra = obras.find((item) => item.id === alocacao.obraId);
+        const situacao = situacaoPeriodoAlocacao(alocacao, hoje);
         return {
           id: alocacao.id,
           nome: obra?.nome ?? "Obra",
           plataforma: obra?.plataformaId
             ? plataformas.get(obra.plataformaId) ?? "Plataforma"
             : "Sem plataforma",
-          liberado: vigentes.has(alocacao.obraId),
+          liberado: vigentes.has(alocacao.obraId) && situacao !== "encerrada",
+          inicio: alocacao.inicioAtividades,
+          fim: alocacao.fimAtividades,
+          situacao: rotuloSituacaoPeriodo(situacao),
+          atual: situacao !== "encerrada",
         };
       }),
       proximos: exames.proximos,

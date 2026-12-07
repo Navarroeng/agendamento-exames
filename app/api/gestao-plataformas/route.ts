@@ -15,6 +15,7 @@ const ACOES = new Set<AcaoGestaoPlataformas["acao"]>([
   "reativar_plataforma",
   "salvar_obra",
   "vincular",
+  "corrigir_alocacao",
   "encerrar_alocacao",
   "salvar_requisito",
   "situacao_requisito",
