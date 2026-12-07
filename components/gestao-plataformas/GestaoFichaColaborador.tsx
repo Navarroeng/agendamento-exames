@@ -6,6 +6,7 @@ import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
   alocacaoEmAndamento,
   cursoAtivo,
+  obrasDisponiveisParaColaborador,
   plataformaDaObra,
   rotuloSituacaoPeriodo,
   situacaoPeriodoAlocacao,
@@ -232,7 +233,7 @@ export function GestaoFichaColaborador({
   salvando: boolean;
   escBloqueado?: boolean;
   onFechar: () => void;
-  onEnviar: (acao: AcaoGestaoPlataformas) => void;
+  onEnviar: (acao: AcaoGestaoPlataformas) => Promise<boolean> | boolean;
   onEncerrarAlocacao: (alocacao: AlocacaoRegistro) => void;
   onCorrigirDatas: (alocacao: AlocacaoRegistro) => void;
   onRecarregar: (painel: { escopo?: { clienteId: string } }) => void;
@@ -332,9 +333,17 @@ export function GestaoFichaColaborador({
   const daPessoa = alocacoes.filter((item) => item.colaboradorId === colaborador.id);
   const abertas = daPessoa.filter((item) => alocacaoEmAndamento(item, hoje));
   const historico = daPessoa.filter((item) => !alocacaoEmAndamento(item, hoje));
-  const obrasDisponiveis = obras.filter(
-    (obra) => !abertas.some((item) => item.obraId === obra.id)
-  );
+  const obrasDisponiveis = obrasDisponiveisParaColaborador({
+    colaboradorId: colaborador.id,
+    obras,
+    alocacoes,
+    hoje,
+  });
+  const obrasDisponiveisIds = obrasDisponiveis.map((obra) => obra.id).join("\n");
+  useEffect(() => {
+    const permitidas = new Set(obrasDisponiveisIds.split("\n").filter(Boolean));
+    setObrasEscolhidas((atual) => atual.filter((id) => permitidas.has(id)));
+  }, [obrasDisponiveisIds]);
   const certificadosPessoa = certificados.filter(
     (item) => item.colaboradorId === colaborador.id
   );
@@ -486,17 +495,22 @@ export function GestaoFichaColaborador({
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (obrasEscolhidas.length === 0 || !inicioVinculo) return;
-                    onEnviar({
-                      acao: "vincular",
-                      colaboradorId: colaborador.id,
-                      obraIds: obrasEscolhidas,
-                      inicioAtividades: inicioVinculo,
-                      fimAtividades: fimVinculo || null,
+                    const escolhidas = obrasEscolhidas;
+                    void Promise.resolve(
+                      onEnviar({
+                        acao: "vincular",
+                        colaboradorId: colaborador.id,
+                        obraIds: escolhidas,
+                        inicioAtividades: inicioVinculo,
+                        fimAtividades: fimVinculo || null,
+                      })
+                    ).then((ok) => {
+                      if (ok === false) return;
+                      setObrasEscolhidas((atual) => atual.filter((id) => !escolhidas.includes(id)));
+                      setInicioVinculo("");
+                      setFimVinculo("");
+                      setEscolhendoObras(false);
                     });
-                    setObrasEscolhidas([]);
-                    setInicioVinculo("");
-                    setFimVinculo("");
-                    setEscolhendoObras(false);
                   }}
                 >
                   {obrasDisponiveis.length === 0 ? (

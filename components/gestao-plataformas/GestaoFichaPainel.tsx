@@ -8,6 +8,7 @@ import {
   SITUACOES_REQUISITO,
   TIPO_REQUISITO_LABEL,
   alocacaoEmAndamento,
+  colaboradoresDisponiveisParaObra,
   cursoAtivo,
   plataformaDaObra,
   rotuloSituacaoPeriodo,
@@ -101,7 +102,7 @@ function PainelObra({
   escBloqueado?: boolean;
   sobreModal?: boolean;
   onFechar: () => void;
-  onEnviar: (acao: AcaoGestaoPlataformas) => void;
+  onEnviar: (acao: AcaoGestaoPlataformas) => Promise<boolean> | boolean;
   onEncerrarAlocacao: (alocacao: AlocacaoRegistro) => void;
   onCorrigirDatas: (alocacao: AlocacaoRegistro) => void;
   onRecarregar: (painel: { escopo?: { clienteId: string } }) => void;
@@ -111,6 +112,19 @@ function PainelObra({
 }) {
   const [motivo, setMotivo] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>([]);
+  const disponiveis = obra
+    ? colaboradoresDisponiveisParaObra({
+        obraId: obra.id,
+        colaboradores,
+        alocacoes,
+        hoje,
+      })
+    : [];
+  const disponiveisIds = disponiveis.map((pessoa) => pessoa.id).join("\n");
+  useEffect(() => {
+    const permitidos = new Set(disponiveisIds.split("\n").filter(Boolean));
+    setSelecionados((atual) => atual.filter((id) => permitidos.has(id)));
+  }, [disponiveisIds]);
   const [inicioLote, setInicioLote] = useState(hoje);
   const [fimLote, setFimLote] = useState("");
   const [cursoId, setCursoId] = useState("");
@@ -358,23 +372,33 @@ function PainelObra({
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-[#0b1f4d]">Obras e plataformas</h3>
           {obra ? (
+            disponiveis.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                Todos os colaboradores disponíveis já estão vinculados a esta obra.
+              </p>
+            ) : (
             <form
               className="space-y-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!inicioLote) return;
-                onEnviar({
-                  acao: "vincular_lote",
-                  obraId: obra.id,
-                  colaboradorIds: selecionados,
-                  inicioAtividades: inicioLote,
-                  fimAtividades: fimLote || null,
+                if (!inicioLote || selecionados.length === 0) return;
+                const enviados = selecionados;
+                void Promise.resolve(
+                  onEnviar({
+                    acao: "vincular_lote",
+                    obraId: obra.id,
+                    colaboradorIds: enviados,
+                    inicioAtividades: inicioLote,
+                    fimAtividades: fimLote || null,
+                  })
+                ).then((ok) => {
+                  if (ok === false) return;
+                  setSelecionados((atual) => atual.filter((id) => !enviados.includes(id)));
                 });
-                setSelecionados([]);
               }}
             >
               <div className="grid max-h-40 gap-1 overflow-y-auto">
-                {colaboradores.map((pessoa) => (
+                {disponiveis.map((pessoa) => (
                   <label key={pessoa.id} className="flex items-center gap-2 text-sm text-[#0b1f4d]">
                     <input
                       type="checkbox"
@@ -416,6 +440,7 @@ function PainelObra({
                 Vincular selecionados
               </button>
             </form>
+            )
           ) : null}
           <ul className="space-y-2">
             {alocacoesVisiveis.map((alocacao) => {

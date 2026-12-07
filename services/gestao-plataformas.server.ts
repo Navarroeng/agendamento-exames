@@ -112,6 +112,14 @@ function dataOuNull(valor: unknown): string | null {
   return bruto ? bruto.slice(0, 10) : null;
 }
 
+function vinculoAbertoDuplicado(error: ErroPostgrest): boolean {
+  const message = error?.message ?? "";
+  return (
+    error?.code === "23505" ||
+    message.includes("idx_gestao_plataforma_alocacao_aberta")
+  );
+}
+
 function mensagemBanco(error: ErroPostgrest, fallback: string): string {
   const message = error?.message ?? "";
   const util =
@@ -801,7 +809,9 @@ export async function executarGestaoPlataformas(params: {
       return {
         ok: false,
         status: 409,
-        error: mensagemBanco(error, "Não foi possível vincular o colaborador."),
+        error: vinculoAbertoDuplicado(error)
+          ? "Este colaborador já está vinculado a esta obra."
+          : mensagemBanco(error, "Não foi possível vincular o colaborador."),
       };
     }
     return { ok: true };
@@ -852,12 +862,13 @@ export async function executarGestaoPlataformas(params: {
       alocacoes: ((abertas ?? []) as Record<string, unknown>[]).map(mapAlocacao),
       obraId,
       colaboradorIds: pedidos,
+      hoje,
     });
     if (novas.length === 0) {
       return {
         ok: false,
         status: 409,
-        error: "Esses colaboradores já possuem um vínculo ativo nesta obra.",
+        error: "Todos os colaboradores disponíveis já estão vinculados a esta obra.",
       };
     }
     const { error } = await admin.from("gestao_plataforma_alocacoes").insert(
@@ -874,7 +885,9 @@ export async function executarGestaoPlataformas(params: {
       return {
         ok: false,
         status: 409,
-        error: mensagemBanco(error, "Não foi possível vincular os colaboradores."),
+        error: vinculoAbertoDuplicado(error)
+          ? "Este colaborador já está vinculado a esta obra."
+          : mensagemBanco(error, "Não foi possível vincular os colaboradores."),
       };
     }
     return { ok: true };
