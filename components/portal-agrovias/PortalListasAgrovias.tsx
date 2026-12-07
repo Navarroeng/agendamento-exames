@@ -551,7 +551,8 @@ function ListaPessoas({
             <li key={periodo.id}>
               <button
                 type="button"
-                className="w-full rounded-xl border border-[#e8edf5] px-3 py-2 text-left hover:bg-[#f8f6f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] disabled:cursor-default"
+                data-ficha-colaborador={periodo.colaboradorId}
+                className="w-full cursor-pointer rounded-xl border border-[#e8edf5] px-3 py-2 text-left transition-colors hover:bg-[#f8f6f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] disabled:cursor-default"
                 disabled={pessoa.podeAbrir === false}
                 onClick={() => onColaborador(periodo.colaboradorId)}
               >
