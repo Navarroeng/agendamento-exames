@@ -11,6 +11,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { GestaoEntregaControles } from "@/components/gestao-plataformas/GestaoEntregaControles";
 import { Modal } from "@/components/ui/Modal";
+
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import {
   ABRANGENCIA_REQUISITO_LABEL,
@@ -232,6 +233,7 @@ export function GestaoPlataformasPage() {
   const [filtro, setFiltro] = useState<FiltroGestaoPlataformas>(FILTRO_GESTAO_VAZIO);
   const [card, setCard] = useState<CardAtivo>(null);
   const [selecionado, setSelecionado] = useState<Selecao>(null);
+  const [plataformaAbertaId, setPlataformaAbertaId] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [incluirColaborador, setIncluirColaborador] = useState(false);
   const [editarColaborador, setEditarColaborador] = useState(false);
@@ -443,6 +445,30 @@ export function GestaoPlataformasPage() {
     setFiltro((atual) => ({ ...atual, ...parcial }));
   }
 
+  function editarPlataforma(plataforma: PlataformaRegistro) {
+    setPlataformaAbertaId(null);
+    setFormulario({
+      tipo: "plataforma",
+      id: plataforma.id,
+      nome: plataforma.nome,
+      linkAcesso: plataforma.linkAcesso,
+    });
+  }
+
+  function arquivarPlataforma(plataforma: PlataformaRegistro) {
+    if (
+      !plataforma.arquivadaEm &&
+      !window.confirm(`Arquivar ${plataforma.nome}? O histórico permanece.`)
+    ) {
+      return;
+    }
+    void enviar(
+      plataforma.arquivadaEm
+        ? { acao: "reativar_plataforma", id: plataforma.id }
+        : { acao: "arquivar_plataforma", id: plataforma.id }
+    );
+  }
+
   const obraSelecionada =
     selecionado?.tipo === "obra"
       ? obras.find((obra) => obra.id === selecionado.id) ?? null
@@ -451,6 +477,11 @@ export function GestaoPlataformasPage() {
     selecionado?.tipo === "colaborador"
       ? colaboradores.find((item) => item.id === selecionado.id) ?? null
       : null;
+  const plataformaAberta =
+    plataformas.find((item) => item.id === plataformaAbertaId) ?? null;
+  const obrasDaAberta = plataformaAberta
+    ? obrasDaPlataforma(obras, plataformaAberta.id)
+    : [];
 
   return (
     <AppShell
@@ -555,17 +586,6 @@ export function GestaoPlataformasPage() {
           />
         ) : null}
 
-        {painel && formulario ? (
-          <FormularioPainel
-            formulario={formulario}
-            painel={painel}
-            salvando={salvando}
-            onChange={setFormulario}
-            onCancelar={() => setFormulario(null)}
-            onEnviar={(acao) => void enviar(acao)}
-          />
-        ) : null}
-
         {painel && aba === "plataformas" ? (
           <ListaPlataformas
             plataformas={plataformas}
@@ -574,9 +594,9 @@ export function GestaoPlataformasPage() {
             liberacoes={liberacoes}
             requisitos={requisitos}
             hoje={hoje}
-            salvando={salvando}
             obrasVinculadas={obras}
             somenteObras={card === "mobilizacao"}
+            onAbrirPlataforma={setPlataformaAbertaId}
             onNova={() =>
               setFormulario({ tipo: "plataforma", nome: "", linkAcesso: "" })
             }
@@ -588,24 +608,6 @@ export function GestaoPlataformasPage() {
                 inicioPrevisto: hoje,
               })
             }
-            onEditar={(plataforma) =>
-              setFormulario({
-                tipo: "plataforma",
-                id: plataforma.id,
-                nome: plataforma.nome,
-                linkAcesso: plataforma.linkAcesso,
-              })
-            }
-            onArquivar={(plataforma) => {
-              if (!plataforma.arquivadaEm && !window.confirm(`Arquivar ${plataforma.nome}? O histórico permanece.`)) {
-                return;
-              }
-              void enviar(
-                plataforma.arquivadaEm
-                  ? { acao: "reativar_plataforma", id: plataforma.id }
-                  : { acao: "arquivar_plataforma", id: plataforma.id }
-              );
-            }}
             onObra={(id) => setSelecionado({ tipo: "obra", id })}
             onEditarObra={(obra) =>
               setFormulario({
@@ -692,6 +694,88 @@ export function GestaoPlataformasPage() {
         ) : null}
       </div>
 
+      {plataformaAberta ? (
+        <Modal
+          open
+          onClose={() => setPlataformaAbertaId(null)}
+          title={plataformaAberta.nome}
+          subtitle={plataformaAberta.arquivadaEm ? "Arquivada" : "Ativa"}
+        >
+          <div className="space-y-4">
+            <a
+              href={plataformaAberta.linkAcesso}
+              target="_blank"
+              rel="noreferrer"
+              className="break-all text-sm text-[#384393] underline"
+            >
+              {plataformaAberta.linkAcesso}
+            </a>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => editarPlataforma(plataformaAberta)}
+              >
+                Editar
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={salvando}
+                onClick={() => arquivarPlataforma(plataformaAberta)}
+              >
+                {plataformaAberta.arquivadaEm ? "Reativar" : "Arquivar"}
+              </button>
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-[#0b1f4d]">
+                Obras vinculadas
+              </h3>
+              <ul className="mt-2 divide-y divide-[#e8edf5] rounded-xl border border-[#e8edf5]">
+                {obrasDaAberta.length === 0 ? (
+                  <li className="px-3 py-4 text-sm text-slate-500">
+                    Nenhuma obra vinculada.
+                  </li>
+                ) : (
+                  obrasDaAberta.map((obra) => (
+                    <li key={obra.id}>
+                      <button
+                        type="button"
+                        className="w-full px-3 py-3 text-left text-sm text-[#0b1f4d] hover:bg-[#f8f6f1]"
+                        onClick={() => {
+                          setPlataformaAbertaId(null);
+                          setSelecionado({ tipo: "obra", id: obra.id });
+                        }}
+                      >
+                        {obra.nome}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {painel && formulario ? (
+        <Modal
+          open
+          onClose={() => setFormulario(null)}
+          title={rotuloFormulario(formulario)}
+          closeOnOverlayClick={!salvando}
+        >
+          <FormularioPainel
+            formulario={formulario}
+            painel={painel}
+            salvando={salvando}
+            onChange={setFormulario}
+            onCancelar={() => setFormulario(null)}
+            onEnviar={(acao) => void enviar(acao)}
+          />
+        </Modal>
+      ) : null}
+
       {painel && (obraSelecionada || colaboradorSelecionado) ? (
         <GestaoFichaPainel
           hoje={hoje}
@@ -713,7 +797,12 @@ export function GestaoPlataformasPage() {
           eventos={eventos}
           colaboradores={colaboradores}
           salvando={salvando}
-          escBloqueado={incluirColaborador || editarColaborador}
+          escBloqueado={
+            incluirColaborador ||
+            editarColaborador ||
+            Boolean(formulario) ||
+            Boolean(plataformaAberta)
+          }
           onFechar={() => {
             const id = selecionado?.tipo === "colaborador" ? selecionado.id : null;
             setSelecionado(null);
@@ -928,8 +1017,21 @@ function Filtros({
   onChange: (parcial: Partial<FiltroGestaoPlataformas>) => void;
   onLimparCard: () => void;
 }) {
+  const filtrosAtivos = Boolean(
+    filtro.busca ||
+      filtro.plataformaId ||
+      filtro.obraId ||
+      filtro.colaboradorId ||
+      filtro.situacao ||
+      filtro.vencimento ||
+      card
+  );
   return (
-    <div className="space-y-2 rounded-2xl border border-[#e8edf5] bg-white p-3">
+    <details className="rounded-2xl border border-[#e8edf5] bg-white">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-[#0b1f4d]">
+        Filtros{filtrosAtivos ? " · em uso" : ""}
+      </summary>
+      <div className="space-y-2 border-t border-[#e8edf5] px-3 py-3">
       {card ? (
         <button
           type="button"
@@ -1039,7 +1141,8 @@ function Filtros({
           </>
         ) : null}
       </div>
-    </div>
+      </div>
+    </details>
   );
 }
 
@@ -1050,15 +1153,13 @@ function ListaPlataformas({
   liberacoes,
   requisitos,
   hoje,
-  salvando,
   obrasVinculadas,
   somenteObras = false,
   onNova,
   onNovaObra,
-  onEditar,
-  onArquivar,
   onObra,
   onEditarObra,
+  onAbrirPlataforma,
 }: {
   plataformas: PlataformaRegistro[];
   obras: ObraRegistro[];
@@ -1066,106 +1167,45 @@ function ListaPlataformas({
   liberacoes: LiberacaoRegistro[];
   requisitos: RequisitoRegistro[];
   hoje: string;
-  salvando: boolean;
   obrasVinculadas: ObraRegistro[];
   somenteObras?: boolean;
   onNova: () => void;
   onNovaObra: () => void;
-  onEditar: (plataforma: PlataformaRegistro) => void;
-  onArquivar: (plataforma: PlataformaRegistro) => void;
   onObra: (id: string) => void;
   onEditarObra: (obra: ObraRegistro) => void;
+  onAbrirPlataforma: (id: string) => void;
 }) {
-  const [plataformasAbertas, setPlataformasAbertas] = useState<string[]>([]);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary" onClick={onNova}>
-          Nova plataforma
-        </button>
-        <button type="button" className="btn" onClick={onNovaObra}>
-          Nova obra
-        </button>
-      </div>
+    <div className={`grid gap-3 ${somenteObras ? "" : "lg:grid-cols-2"}`}>
       {somenteObras ? null : (
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8edf5] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#0b1f4d]">Plataformas</h2>
+            <p className="text-xs text-slate-500">
+              {plataformas.length} cadastradas · {contarPlataformasAtivas(plataformas)} ativas
+            </p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={onNova}>
+            Nova plataforma
+          </button>
+        </header>
         <ul className="divide-y divide-[#e8edf5]">
           {plataformas.map((plataforma) => {
             const vinculadas = obrasDaPlataforma(obrasVinculadas, plataforma.id);
-            const aberta = plataformasAbertas.includes(plataforma.id);
             return (
-            <li key={plataforma.id} className="px-4 py-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <p className="font-medium text-[#0b1f4d]">{plataforma.nome}</p>
-                  <a
-                    href={plataforma.linkAcesso}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-[#384393] underline"
-                  >
-                    {plataforma.linkAcesso}
-                  </a>
-                  <div className="mt-1">
-                    {plataforma.arquivadaEm ? (
-                      <Selo className="bg-slate-100 text-slate-600 ring-slate-200">
-                        Arquivada
-                      </Selo>
-                    ) : (
-                      <Selo className="bg-emerald-50 text-emerald-800 ring-emerald-200">
-                        Ativa
-                      </Selo>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="mt-2 text-xs font-semibold text-[#384393]"
-                    onClick={() =>
-                      setPlataformasAbertas((atual) =>
-                        atual.includes(plataforma.id)
-                          ? atual.filter((id) => id !== plataforma.id)
-                          : [...atual, plataforma.id]
-                      )
-                    }
-                  >
-                    {aberta ? "Ocultar obras" : `Ver obras (${vinculadas.length})`}
-                  </button>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" className="btn" onClick={() => onEditar(plataforma)}>
-                    Editar
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={salvando}
-                    onClick={() => onArquivar(plataforma)}
-                  >
-                    {plataforma.arquivadaEm ? "Reativar" : "Arquivar"}
-                  </button>
-                </div>
-              </div>
-              {aberta ? (
-                <ul className="mt-3 space-y-1 border-t border-[#e8edf5] pt-2">
-                  {vinculadas.length === 0 ? (
-                    <li className="px-1 py-2 text-xs text-slate-500">
-                      Nenhuma obra vinculada.
-                    </li>
-                  ) : (
-                    vinculadas.map((obra) => (
-                      <li key={obra.id}>
-                        <button
-                          type="button"
-                          className="w-full rounded-lg px-2 py-2 text-left text-sm text-[#0b1f4d] hover:bg-[#f8f6f1]"
-                          onClick={() => onObra(obra.id)}
-                        >
-                          {obra.nome}
-                        </button>
-                      </li>
-                    ))
-                  )}
-                </ul>
-              ) : null}
+            <li key={plataforma.id}>
+              <button
+                type="button"
+                className="w-full px-4 py-3 text-left hover:bg-[#f8f6f1]"
+                onClick={() => onAbrirPlataforma(plataforma.id)}
+              >
+                <p className="font-medium text-[#0b1f4d]">{plataforma.nome}</p>
+                <p className="text-xs text-slate-500">
+                  {plataforma.arquivadaEm ? "Arquivada" : "Ativa"} · {vinculadas.length}{" "}
+                  {vinculadas.length === 1 ? "obra" : "obras"}
+                </p>
+              </button>
             </li>
             );
           })}
@@ -1178,6 +1218,15 @@ function ListaPlataformas({
       </section>
       )}
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8edf5] px-4 py-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#0b1f4d]">Obras</h2>
+            <p className="text-xs text-slate-500">{obras.length} nesta lista</p>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={onNovaObra}>
+            Nova obra
+          </button>
+        </header>
         <ul className="divide-y divide-[#e8edf5]">
           {obras.map((obra) => {
             const equipe = contagemEquipeObra(alocacoes, liberacoes, obra.id);
@@ -1419,6 +1468,18 @@ function ListaDocumentos({
   );
 }
 
+function rotuloFormulario(formulario: Formulario): string {
+  if (formulario.tipo === "plataforma") {
+    return formulario.id ? "Editar plataforma" : "Nova plataforma";
+  }
+  if (formulario.tipo === "obra") {
+    return formulario.id ? "Editar obra" : "Nova obra";
+  }
+  if (formulario.tipo === "vincular") return "Vincular colaborador às obras";
+  if (formulario.tipo === "liberar") return "Registrar liberação";
+  return "Requisito de SST";
+}
+
 function FormularioPainel({
   formulario,
   painel,
@@ -1436,7 +1497,7 @@ function FormularioPainel({
 }) {
   return (
     <form
-      className="space-y-3 rounded-2xl border border-[#e8edf5] border-t-2 border-t-[#c9972b] bg-white p-4"
+      className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (formulario.tipo === "plataforma") {
@@ -1492,21 +1553,6 @@ function FormularioPainel({
         }
       }}
     >
-      <h2 className="text-sm font-semibold text-[#0b1f4d]">
-        {formulario.tipo === "plataforma"
-          ? formulario.id
-            ? "Editar plataforma"
-            : "Nova plataforma"
-          : formulario.tipo === "obra"
-            ? formulario.id
-              ? "Editar obra"
-              : "Nova obra"
-            : formulario.tipo === "vincular"
-              ? "Vincular colaborador às obras"
-              : formulario.tipo === "liberar"
-                ? "Registrar liberação"
-                : "Requisito de SST"}
-      </h2>
       {formulario.tipo === "plataforma" ? (
         <div className="grid gap-2 sm:grid-cols-2">
           <input
