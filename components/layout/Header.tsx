@@ -29,7 +29,7 @@ export function Header({
   const iniciais = iniciaisNome(nome);
 
   return (
-    <header className="mb-6 flex flex-col items-start justify-between gap-3.5 sidebar:flex-row sidebar:items-center">
+    <header className={`${ocultarTitulo ? "mb-3" : "mb-6"} flex flex-col items-start justify-between gap-3 sidebar:flex-row sidebar:items-center`}>
       <div className="title-area flex min-w-0 items-center gap-4">
         {menu}
         {ocultarTitulo ? (
