@@ -1,17 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
 import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
-import { FILTRO_SEM_PLATAFORMA } from "@/lib/gestao-plataformas";
+import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
   type PeriodicoPortal,
-  type PlataformaPortalConsulta,
 } from "@/lib/portal-agrovias-consulta";
+import type { ObraListaPortal, PlataformaListaPortal } from "@/lib/portal-agrovias-obras";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
   const tipo = (resposta.headers.get("content-type") ?? "").toLowerCase();
@@ -95,7 +95,7 @@ type Ficha = {
 };
 
 type Aba = "obras" | "agendamentos" | "cursos" | "rh" | "asos" | "esocial";
-type Secao = "colaboradores" | "documentos" | "periodicos" | "plataformas";
+type Secao = "colaboradores" | "documentos" | "periodicos" | "plataformas" | "obras";
 
 const ABAS: { id: Aba; label: string }[] = [
   { id: "obras", label: "Obras e plataformas" },
@@ -110,6 +110,7 @@ function secaoDoCaminho(pathname: string): Secao {
   if (pathname.startsWith("/portal-agrovias/documentos")) return "documentos";
   if (pathname.startsWith("/portal-agrovias/periodicos")) return "periodicos";
   if (pathname.startsWith("/portal-agrovias/plataformas")) return "plataformas";
+  if (pathname.startsWith("/portal-agrovias/obras")) return "obras";
   return "colaboradores";
 }
 
@@ -140,7 +141,8 @@ export function PortalAgroviasPage() {
   const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
   const [documentosSst, setDocumentosSst] = useState<DocumentoSst[]>([]);
   const [periodicos, setPeriodicos] = useState<PeriodicoPortal[]>([]);
-  const [plataformas, setPlataformas] = useState<PlataformaPortalConsulta[] | null>(null);
+  const [plataformas, setPlataformas] = useState<PlataformaListaPortal[] | null>(null);
+  const [obras, setObras] = useState<ObraListaPortal[] | null>(null);
   const pathname = usePathname();
   const secao = secaoDoCaminho(pathname);
   const [buscaPeriodico, setBuscaPeriodico] = useState("");
@@ -164,7 +166,8 @@ export function PortalAgroviasPage() {
       colaboradores?: Colaborador[];
       documentosSst?: DocumentoSst[];
       periodicos?: PeriodicoPortal[];
-      plataformas?: PlataformaPortalConsulta[] | null;
+      plataformas?: PlataformaListaPortal[] | null;
+      obras?: ObraListaPortal[] | null;
       error?: string;
     }>(resposta, "Não foi possível abrir os colaboradores.");
     if (!resposta.ok) throw new Error(json.error || "Não foi possível abrir os colaboradores.");
@@ -172,6 +175,7 @@ export function PortalAgroviasPage() {
     setDocumentosSst(json.documentosSst ?? []);
     setPeriodicos(json.periodicos ?? []);
     setPlataformas(json.plataformas === undefined ? null : json.plataformas);
+    setObras(json.obras === undefined ? null : json.obras);
   }
 
   useEffect(() => {
@@ -217,10 +221,11 @@ export function PortalAgroviasPage() {
     function aoTeclar(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       fechar();
     }
-    window.addEventListener("keydown", aoTeclar);
-    return () => window.removeEventListener("keydown", aoTeclar);
+    window.addEventListener("keydown", aoTeclar, true);
+    return () => window.removeEventListener("keydown", aoTeclar, true);
   }, [fichaId, fechar]);
 
   async function abrir(id: string) {
@@ -318,8 +323,32 @@ export function PortalAgroviasPage() {
             onSituacao={setSituacaoPeriodico}
           />
         ) : null}
-        {secao === "plataformas" ? (
-          <PainelPlataformas carregando={carregando} plataformas={plataformas} falhou={Boolean(erro) || plataformas === null} />
+        {secao === "plataformas" || secao === "obras" ? (
+          <PortalListasAgrovias
+            secao={secao}
+            carregando={carregando}
+            plataformas={plataformas}
+            obras={obras}
+            fichaAberta={Boolean(fichaId)}
+            onAbrirColaborador={(id) => void abrir(id)}
+            onBaixar={(caminho) => void baixarPublicacao(caminho)}
+          />
+        ) : null}
+        {secao === "plataformas" || secao === "obras" ? (
+          <FichaPortalColaborador
+            aberta={Boolean(fichaId)}
+            ficha={ficha}
+            tituloId={tituloId}
+            fecharRef={fecharRef}
+            fechar={fechar}
+            aba={aba}
+            setAba={setAba}
+            enviando={enviando}
+            onAbrirArquivo={(id) => void abrirArquivo(id)}
+            onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+            onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
+            className="fixed inset-0 z-[80] flex flex-col overflow-y-auto bg-[#F4F7FB]"
+          />
         ) : null}
         {secao === "colaboradores" ? (
         <div className={fichaId ? "sidebar:grid sidebar:grid-cols-[320px_minmax(0,1fr)] sidebar:items-start sidebar:gap-4" : ""}>
@@ -370,80 +399,20 @@ export function PortalAgroviasPage() {
             </div>
           </section>
 
-          {fichaId ? (
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={tituloId}
-              className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-[#F4F7FB] sidebar:static sidebar:z-auto sidebar:max-h-[calc(100vh-230px)] sidebar:rounded-2xl sidebar:border sidebar:border-[#E6EAF2]"
-            >
-              <header className="px-4 py-4 sm:px-5">
-                <div className="flex items-center justify-between gap-3">
-                  <h2 id={tituloId} className="text-lg font-bold text-[#101D4A]">
-                    Ficha do colaborador
-                  </h2>
-                  <button
-                    ref={fecharRef}
-                    type="button"
-                    aria-label="Fechar ficha"
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-2xl leading-none text-[#101D4A] hover:bg-white"
-                    onClick={fechar}
-                  >
-                    ×
-                  </button>
-                </div>
-                <div className="mt-3 flex items-center gap-3">
-                  <span className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-white">
-                    <RostoPadrao />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-lg font-bold text-[#101D4A]">{ficha?.colaborador.nome ?? "Carregando…"}</p>
-                    <p className="truncate text-sm text-slate-500">{ficha?.colaborador.cargo || "Cargo não informado"}</p>
-                  </div>
-                </div>
-              </header>
-              <div className="flex-1 space-y-4 px-4 pb-6 sm:px-5">
-                {!ficha ? <p className="text-sm text-slate-500">Carregando ficha…</p> : null}
-                {ficha ? (
-                  <>
-                    <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
-                      {ABAS.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={aba === item.id}
-                          className={
-                            aba === item.id
-                              ? "shrink-0 rounded-full bg-[#101D4A] px-4 py-2 text-sm font-bold text-white"
-                              : "shrink-0 rounded-full border border-[#E6EAF2] bg-white px-4 py-2 text-sm font-medium text-[#101D4A]"
-                          }
-                          onClick={() => setAba(item.id)}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
-                    {aba === "obras" ? <PainelObras ficha={ficha} /> : null}
-                    {aba === "agendamentos" ? <PainelExames ficha={ficha} /> : null}
-                    {aba === "asos" ? (
-                      <PainelAsos ficha={ficha} onBaixar={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)} />
-                    ) : null}
-                    {aba === "esocial" ? <PainelEsocial ficha={ficha} /> : null}
-                    {aba === "cursos" ? <PainelCursos ficha={ficha} /> : null}
-                    {aba === "rh" ? (
-                      <PainelRh
-                        ficha={ficha}
-                        enviando={enviando}
-                        onAbrir={(id) => void abrirArquivo(id)}
-                        onEnviar={(id, arquivo) => void enviar(id, arquivo)}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-            </section>
-          ) : null}
+          <FichaPortalColaborador
+            aberta={Boolean(fichaId)}
+            ficha={ficha}
+            tituloId={tituloId}
+            fecharRef={fecharRef}
+            fechar={fechar}
+            aba={aba}
+            setAba={setAba}
+            enviando={enviando}
+            onAbrirArquivo={(id) => void abrirArquivo(id)}
+            onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+            onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
+            className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-[#F4F7FB] sidebar:static sidebar:z-auto sidebar:max-h-[calc(100vh-230px)] sidebar:rounded-2xl sidebar:border sidebar:border-[#E6EAF2]"
+          />
         </div>
         ) : null}
       </div>
@@ -628,140 +597,95 @@ function PainelEsocial({ ficha }: { ficha: Ficha }) {
   );
 }
 
-function PainelPlataformas({
-  carregando,
-  plataformas,
-  falhou,
+function FichaPortalColaborador({
+  aberta,
+  ficha,
+  tituloId,
+  fecharRef,
+  fechar,
+  aba,
+  setAba,
+  enviando,
+  onAbrirArquivo,
+  onEnviar,
+  onBaixarAso,
+  className,
 }: {
-  carregando: boolean;
-  plataformas: PlataformaPortalConsulta[] | null;
-  falhou: boolean;
+  aberta: boolean;
+  ficha: Ficha | null;
+  tituloId: string;
+  fecharRef: Ref<HTMLButtonElement>;
+  fechar: () => void;
+  aba: Aba;
+  setAba: (aba: Aba) => void;
+  enviando: boolean;
+  onAbrirArquivo: (id: string) => void;
+  onEnviar: (id: string, arquivo: File) => void;
+  onBaixarAso: (id: string) => void;
+  className: string;
 }) {
-  if (carregando && plataformas === null) {
-    return <p className="text-sm text-slate-500">Carregando plataformas…</p>;
-  }
-  if (falhou || plataformas === null) {
-    return <p className="text-sm text-rose-700">Não foi possível carregar as plataformas.</p>;
-  }
-  const reais = plataformas.filter((plataforma) => plataforma.id !== FILTRO_SEM_PLATAFORMA);
-  const semPlataforma = plataformas.find((plataforma) => plataforma.id === FILTRO_SEM_PLATAFORMA);
+  if (!aberta) return null;
   return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-bold text-[#101D4A]">Plataformas</h1>
-      {reais.length === 0 ? (
-        <p className="text-sm text-slate-500">Nenhuma plataforma cadastrada</p>
-      ) : null}
-      {reais.map((plataforma) => (
-        <section key={plataforma.id} className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-          <h2 className="text-base font-bold text-[#101D4A]">{plataforma.nome}</h2>
-          {plataforma.obras.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500">Nenhuma obra vinculada.</p>
-          ) : (
-            <ul className="mt-3 space-y-4">
-              {plataforma.obras.map((obra) => (
-                <li key={obra.id} className="rounded-xl border border-[#E6EAF2] p-3">
-                  <p className="font-semibold text-[#101D4A]">{obra.nome}</p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {obra.pendencias === 0 ? "Nenhuma pendência." : `${obra.pendencias} pendência${obra.pendencias === 1 ? "" : "s"}`}
-                  </p>
-                  {obra.itensPendentes.length > 0 ? (
-                    <ul className="mt-1 list-disc pl-5 text-sm text-[#101D4A]">
-                      {obra.itensPendentes.map((item) => (
-                        <li key={item.id}>{item.titulo}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Situação dos documentos</h3>
-                  {obra.documentos.length === 0 ? (
-                    <p className="mt-1 text-sm text-slate-500">Nenhum documento registrado.</p>
-                  ) : (
-                    <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
-                      {obra.documentos.map((documento) => (
-                        <li key={documento.id}>
-                          <span className="font-medium">{documento.titulo}</span>
-                          <span className="text-slate-500">
-                            {" "}· {documento.tipo} · {documento.situacao}
-                            {documento.colaborador ? ` · ${documento.colaborador}` : ""}
-                            {documento.validade ? ` · validade ${labelDataPortal(documento.validade)}` : ""}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Vencimentos</h3>
-                  {obra.vencimentos.length === 0 ? (
-                    <p className="mt-1 text-sm text-slate-500">Nenhum vencimento registrado.</p>
-                  ) : (
-                    <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
-                      {obra.vencimentos.map((vencimento) => (
-                        <li key={vencimento.id}>
-                          {vencimento.titulo} · {labelDataPortal(vencimento.validade)}
-                          {vencimento.vencido ? " · Vencido" : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
+    <section role="dialog" aria-modal="true" aria-labelledby={tituloId} className={className}>
+      <header className="px-4 py-4 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id={tituloId} className="text-lg font-bold text-[#101D4A]">
+            Ficha do colaborador
+          </h2>
+          <button
+            ref={fecharRef}
+            type="button"
+            aria-label="Fechar ficha"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-2xl leading-none text-[#101D4A] hover:bg-white"
+            onClick={fechar}
+          >
+            ×
+          </button>
+        </div>
+        <div className="mt-3 flex items-center gap-3">
+          <span className="h-16 w-16 shrink-0 overflow-hidden rounded-full bg-white">
+            <RostoPadrao />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-lg font-bold text-[#101D4A]">{ficha?.colaborador.nome ?? "Carregando…"}</p>
+            <p className="truncate text-sm text-slate-500">{ficha?.colaborador.cargo || "Cargo não informado"}</p>
+          </div>
+        </div>
+      </header>
+      <div className="flex-1 space-y-4 px-4 pb-6 sm:px-5">
+        {!ficha ? <p className="text-sm text-slate-500">Carregando ficha…</p> : null}
+        {ficha ? (
+          <>
+            <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
+              {ABAS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={aba === item.id}
+                  className={
+                    aba === item.id
+                      ? "shrink-0 rounded-full bg-[#101D4A] px-4 py-2 text-sm font-bold text-white"
+                      : "shrink-0 rounded-full border border-[#E6EAF2] bg-white px-4 py-2 text-sm font-medium text-[#101D4A]"
+                  }
+                  onClick={() => setAba(item.id)}
+                >
+                  {item.label}
+                </button>
               ))}
-            </ul>
-          )}
-        </section>
-      ))}
-      <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-        <h2 className="text-base font-bold text-[#101D4A]">Sem plataforma</h2>
-        {(semPlataforma?.obras.length ?? 0) === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">Nenhuma obra sem plataforma.</p>
-        ) : (
-          <ul className="mt-3 space-y-4">
-            {semPlataforma?.obras.map((obra) => (
-              <li key={obra.id} className="rounded-xl border border-[#E6EAF2] p-3">
-                <p className="font-semibold text-[#101D4A]">{obra.nome}</p>
-                <p className="mt-1 text-sm text-slate-600">
-                  {obra.pendencias === 0 ? "Nenhuma pendência." : `${obra.pendencias} pendência${obra.pendencias === 1 ? "" : "s"}`}
-                </p>
-                {obra.itensPendentes.length > 0 ? (
-                  <ul className="mt-1 list-disc pl-5 text-sm text-[#101D4A]">
-                    {obra.itensPendentes.map((item) => (
-                      <li key={item.id}>{item.titulo}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Situação dos documentos</h3>
-                {obra.documentos.length === 0 ? (
-                  <p className="mt-1 text-sm text-slate-500">Nenhum documento registrado.</p>
-                ) : (
-                  <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
-                    {obra.documentos.map((documento) => (
-                      <li key={documento.id}>
-                        <span className="font-medium">{documento.titulo}</span>
-                        <span className="text-slate-500">
-                          {" "}· {documento.tipo} · {documento.situacao}
-                          {documento.colaborador ? ` · ${documento.colaborador}` : ""}
-                          {documento.validade ? ` · validade ${labelDataPortal(documento.validade)}` : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <h3 className="mt-3 text-sm font-semibold text-[#101D4A]">Vencimentos</h3>
-                {obra.vencimentos.length === 0 ? (
-                  <p className="mt-1 text-sm text-slate-500">Nenhum vencimento registrado.</p>
-                ) : (
-                  <ul className="mt-1 space-y-1 text-sm text-[#101D4A]">
-                    {obra.vencimentos.map((vencimento) => (
-                      <li key={vencimento.id}>
-                        {vencimento.titulo} · {labelDataPortal(vencimento.validade)}
-                        {vencimento.vencido ? " · Vencido" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+            </div>
+            {aba === "obras" ? <PainelObras ficha={ficha} /> : null}
+            {aba === "agendamentos" ? <PainelExames ficha={ficha} /> : null}
+            {aba === "asos" ? <PainelAsos ficha={ficha} onBaixar={onBaixarAso} /> : null}
+            {aba === "esocial" ? <PainelEsocial ficha={ficha} /> : null}
+            {aba === "cursos" ? <PainelCursos ficha={ficha} /> : null}
+            {aba === "rh" ? (
+              <PainelRh ficha={ficha} enviando={enviando} onAbrir={onAbrirArquivo} onEnviar={onEnviar} />
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
   );
 }
 
