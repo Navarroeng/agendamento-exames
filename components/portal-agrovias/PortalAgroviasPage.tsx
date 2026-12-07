@@ -5,12 +5,14 @@ import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
   type PeriodicoPortal,
 } from "@/lib/portal-agrovias-consulta";
+import type { ColaboradorListaPortal, OpcoesFiltroColaboradorPortal } from "@/lib/portal-agrovias-colaboradores";
 import type { ObraListaPortal, PlataformaListaPortal } from "@/lib/portal-agrovias-obras";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
@@ -18,14 +20,6 @@ async function lerJson<T extends { error?: string }>(resposta: Response, fallbac
   if (!tipo.includes("json")) throw new Error(fallback);
   return (await resposta.json()) as T;
 }
-
-type Colaborador = {
-  id: string;
-  nome: string;
-  cargo: string;
-  situacao: string;
-  semObra: boolean;
-};
 
 type Documento = {
   id: string;
@@ -128,17 +122,9 @@ function RostoPadrao() {
   );
 }
 
-function IconePessoa() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <circle cx="12" cy="8" r="3" />
-      <path d="M5.5 19c1.2-3 3.5-4.5 6.5-4.5s5.3 1.5 6.5 4.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function PortalAgroviasPage() {
-  const [colaboradores, setColaboradores] = useState<Colaborador[]>([]);
+  const [colaboradores, setColaboradores] = useState<ColaboradorListaPortal[] | null>(null);
+  const [opcoesColaboradores, setOpcoesColaboradores] = useState<OpcoesFiltroColaboradorPortal | null>(null);
   const [documentosSst, setDocumentosSst] = useState<DocumentoSst[]>([]);
   const [periodicos, setPeriodicos] = useState<PeriodicoPortal[]>([]);
   const [plataformas, setPlataformas] = useState<PlataformaListaPortal[] | null>(null);
@@ -148,7 +134,6 @@ export function PortalAgroviasPage() {
   const [buscaPeriodico, setBuscaPeriodico] = useState("");
   const [mesPeriodico, setMesPeriodico] = useState("");
   const [situacaoPeriodico, setSituacaoPeriodico] = useState<"" | "Programado" | "Agendado">("");
-  const [busca, setBusca] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [fichaId, setFichaId] = useState<string | null>(null);
@@ -163,7 +148,8 @@ export function PortalAgroviasPage() {
   async function carregarLista() {
     const resposta = await fetch("/api/portal-agrovias", { cache: "no-store" });
     const json = await lerJson<{
-      colaboradores?: Colaborador[];
+      colaboradores?: ColaboradorListaPortal[] | null;
+      opcoesColaboradores?: OpcoesFiltroColaboradorPortal | null;
       documentosSst?: DocumentoSst[];
       periodicos?: PeriodicoPortal[];
       plataformas?: PlataformaListaPortal[] | null;
@@ -171,7 +157,8 @@ export function PortalAgroviasPage() {
       error?: string;
     }>(resposta, "Não foi possível abrir os colaboradores.");
     if (!resposta.ok) throw new Error(json.error || "Não foi possível abrir os colaboradores.");
-    setColaboradores(json.colaboradores ?? []);
+    setColaboradores(json.colaboradores ?? null);
+    setOpcoesColaboradores(json.opcoesColaboradores ?? null);
     setDocumentosSst(json.documentosSst ?? []);
     setPeriodicos(json.periodicos ?? []);
     setPlataformas(json.plataformas === undefined ? null : json.plataformas);
@@ -291,17 +278,11 @@ export function PortalAgroviasPage() {
     window.open(json.url, "_blank", "noopener");
   }
 
-  const termo = busca.trim().toLowerCase();
   const periodicosVisiveis = filtrarPeriodicosPortal({
     linhas: periodicos,
     busca: buscaPeriodico,
     mes: mesPeriodico,
     situacao: situacaoPeriodico,
-  });
-
-  const visiveis = colaboradores.filter((linha) => {
-    if (!termo) return true;
-    return `${linha.nome} ${linha.cargo}`.toLowerCase().includes(termo);
   });
 
   const conteudo = (
@@ -352,52 +333,14 @@ export function PortalAgroviasPage() {
         ) : null}
         {secao === "colaboradores" ? (
         <div className={fichaId ? "sidebar:grid sidebar:grid-cols-[320px_minmax(0,1fr)] sidebar:items-start sidebar:gap-4" : ""}>
-          <section className="rounded-2xl border border-[#E6EAF2] bg-white shadow-sm">
-            <div className="border-b border-[#E6EAF2] px-4 py-4">
-              <h1 className="text-lg font-bold text-[#101D4A]">Colaboradores</h1>
-              <label className="mt-3 flex h-10 items-center gap-2 rounded-xl border border-[#E6EAF2] px-3 text-sm text-slate-400">
-                <span aria-hidden>⌕</span>
-                <input
-                  className="w-full bg-transparent text-[#101D4A] outline-none placeholder:text-slate-400"
-                  placeholder="Buscar por nome ou cargo"
-                  value={busca}
-                  onChange={(event) => setBusca(event.target.value)}
-                  aria-label="Buscar por nome ou cargo"
-                />
-              </label>
-            </div>
-            <div ref={listaRef} className="max-h-[calc(100vh-280px)] overflow-y-auto">
-              {carregando ? <p className="px-4 py-6 text-sm text-slate-500">Carregando colaboradores…</p> : null}
-              {visiveis.map((linha) => {
-                const selecionado = linha.id === fichaId;
-                return (
-                  <button
-                    key={linha.id}
-                    type="button"
-                    data-ficha-colaborador={linha.id}
-                    className={
-                      selecionado
-                        ? "flex w-full items-center gap-3 border-l-4 border-[#C4A15A] bg-[#FBF6E8] px-3 py-3 text-left"
-                        : "flex w-full items-center gap-3 border-l-4 border-transparent px-3 py-3 text-left hover:bg-[#F8FAFC]"
-                    }
-                    onClick={() => void abrir(linha.id)}
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3F6FD] text-[#101D4A]">
-                      <IconePessoa />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold text-[#101D4A]">{linha.nome}</span>
-                      <span className="block truncate text-sm text-slate-500">{linha.cargo || "Cargo não informado"}</span>
-                    </span>
-                    <span className="shrink-0 text-slate-300" aria-hidden>›</span>
-                  </button>
-                );
-              })}
-              {!carregando && !erro && visiveis.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-slate-500">Nenhum colaborador encontrado.</p>
-              ) : null}
-            </div>
-          </section>
+          <PortalListaColaboradores
+            carregando={carregando}
+            colaboradores={colaboradores}
+            opcoes={opcoesColaboradores}
+            fichaId={fichaId}
+            listaRef={listaRef}
+            onAbrir={(id) => void abrir(id)}
+          />
 
           <FichaPortalColaborador
             aberta={Boolean(fichaId)}

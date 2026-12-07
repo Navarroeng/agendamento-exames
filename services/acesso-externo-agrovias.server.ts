@@ -11,7 +11,6 @@ import {
 } from "@/lib/acesso-externo-agrovias";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
-  alocacaoEmAndamento,
   rotuloSituacaoPeriodo,
   situacaoPeriodoAlocacao,
   caminhoAnexoGestaoPermitido,
@@ -32,6 +31,7 @@ import {
   resolverEscopoGestaoPlataformas,
 } from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
+import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
 import { detalheObraPortal, montarListasPortal } from "@/lib/portal-agrovias-obras";
 import {
   complementosFichaPortal,
@@ -128,21 +128,6 @@ export async function listarPortalAgrovias() {
     .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
     .eq("cliente_id", acesso.acesso.clienteId);
   const alocacoes = alocacoesResumo.data;
-  const comObra = new Set(
-    (alocacoes ?? [])
-      .filter((linha) =>
-        alocacaoEmAndamento(
-          {
-            encerradaEm: linha.encerrada_em ? String(linha.encerrada_em) : null,
-            fimAtividades: linha.fim_atividades
-              ? String(linha.fim_atividades).slice(0, 10)
-              : null,
-          },
-          hoje
-        )
-      )
-      .map((linha) => String(linha.colaborador_id))
-  );
   const consulta = await consultaPortalAgrovias(acesso.acesso.clienteId, acesso.acesso.clienteNome);
   const clienteId = acesso.acesso.clienteId;
   const [plataformasRes, obrasRes, requisitosRes, liberacoesRes] = await Promise.all([
@@ -252,16 +237,34 @@ export async function listarPortalAgrovias() {
         liberacoes: liberacoesRegistro,
         requisitos: requisitosRegistro,
       });
+  const falhaColaboradores = Boolean(
+    alocacoesResumo.error || plataformasRes.error || obrasRes.error || liberacoesRes.error
+  );
+  const consultaColaboradores = falhaColaboradores
+    ? null
+    : montarColaboradoresPortal({
+        hoje,
+        colaboradores: colaboradores.flatMap((linha) => {
+          if (linha.situacao !== "ativo" && linha.situacao !== "demitido") return [];
+          return [{
+            id: linha.id,
+            nome: linha.nome,
+            cargo: linha.cargo,
+            situacao: linha.situacao,
+            situacaoLabel: linha.situacaoLabel,
+            cpfDigits: linha.cpfDigits,
+          }];
+        }),
+        alocacoes: alocacoesRegistro,
+        obras: obrasRegistro,
+        plataformas: plataformasRegistro,
+        liberacoes: liberacoesRegistro,
+      });
   return {
     ok: true as const,
     clienteNome: acesso.acesso.clienteNome,
-    colaboradores: colaboradores.map((linha) => ({
-      id: linha.id,
-      nome: linha.nome,
-      cargo: linha.cargo,
-      situacao: linha.situacaoLabel,
-      semObra: !comObra.has(linha.id),
-    })),
+    colaboradores: consultaColaboradores?.colaboradores ?? null,
+    opcoesColaboradores: consultaColaboradores?.opcoes ?? null,
     documentosSst: consulta.documentos,
     periodicos: consulta.periodicos,
     plataformas: listas?.plataformas ?? null,
