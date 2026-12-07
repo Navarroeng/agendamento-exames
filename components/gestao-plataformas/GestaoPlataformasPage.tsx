@@ -25,6 +25,7 @@ import {
   alocacaoAberta,
   colaboradoresSemObra,
   obrasAnterioresDoColaborador,
+  obrasDisponiveisParaColaborador,
   contagemEquipeObra,
   contarFiltrosAtivosGestao,
   contarPlataformasAtivas,
@@ -832,7 +833,7 @@ export function GestaoPlataformasPage() {
           <GestaoCursosAba
             cursos={painel.cursos}
             salvando={salvando}
-            onEnviar={(acao) => void enviar(acao)}
+            onEnviar={(acao) => enviar(acao)}
           />
         ) : null}
       </div>
@@ -934,7 +935,7 @@ export function GestaoPlataformasPage() {
             salvando={salvando}
             onChange={setFormulario}
             onCancelar={fecharFormulario}
-            onEnviar={(acao) => void enviar(acao)}
+            onEnviar={(acao) => enviar(acao)}
           />
         </Modal>
       ) : null}
@@ -967,7 +968,7 @@ export function GestaoPlataformasPage() {
             Boolean(formulario)
           }
           onFechar={fecharSelecao}
-          onEnviar={(acao) => void enviar(acao)}
+          onEnviar={(acao) => enviar(acao)}
           onEncerrarAlocacao={(alocacao) =>
             abrirFormulario({
               tipo: "encerrar",
@@ -1899,6 +1900,17 @@ function FormularioPainel({
   onCancelar: () => void;
   onEnviar: (acao: AcaoGestaoPlataformas) => void;
 }) {
+  const obrasDoVinculo =
+    formulario.tipo === "vincular"
+      ? formulario.colaboradorId
+        ? obrasDisponiveisParaColaborador({
+            colaboradorId: formulario.colaboradorId,
+            obras: painel.obras,
+            alocacoes: painel.alocacoes,
+            hoje: painel.hoje,
+          })
+        : painel.obras
+      : [];
   return (
     <form
       className="space-y-3"
@@ -2043,9 +2055,22 @@ function FormularioPainel({
             className={INPUT}
             autoFocus
             value={formulario.colaboradorId}
-            onChange={(event) =>
-              onChange({ ...formulario, colaboradorId: event.target.value })
-            }
+            onChange={(event) => {
+              const colaboradorId = event.target.value;
+              const permitidas = new Set(
+                obrasDisponiveisParaColaborador({
+                  colaboradorId,
+                  obras: painel.obras,
+                  alocacoes: painel.alocacoes,
+                  hoje: painel.hoje,
+                }).map((obra) => obra.id)
+              );
+              onChange({
+                ...formulario,
+                colaboradorId,
+                obraIds: formulario.obraIds.filter((id) => permitidas.has(id)),
+              });
+            }}
           >
             <option value="">Colaborador da AGROVIAS</option>
             {painel.colaboradores.map((colaborador) => (
@@ -2054,8 +2079,11 @@ function FormularioPainel({
               </option>
             ))}
           </select>
+          {formulario.colaboradorId && obrasDoVinculo.length === 0 ? (
+            <p className="text-sm text-slate-500">Não há outras obras para vincular.</p>
+          ) : (
           <div className="grid gap-2 sm:grid-cols-2">
-            {painel.obras.map((obra) => {
+            {obrasDoVinculo.map((obra) => {
               const marcada = formulario.obraIds.includes(obra.id);
               return (
                 <label
@@ -2084,6 +2112,7 @@ function FormularioPainel({
               );
             })}
           </div>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-600">
               Início das atividades

@@ -22,8 +22,10 @@ import {
   filtrarObras,
   filtrarRequisitos,
   completarObraGestao,
+  colaboradoresDisponiveisParaObra,
   idsParaVincular,
   obrasAnterioresDoColaborador,
+  obrasDisponiveisParaColaborador,
   prepararEncerramento,
   prepararPeriodoCorrecao,
   prepararPeriodoNovo,
@@ -218,6 +220,58 @@ assert.deepEqual(
     colaboradorIds: ["col-1"],
   }),
   []
+);
+
+const prologis = "obra-prologis";
+const equipe: ColaboradorGestao[] = [
+  { id: "gilmar", nome: "Gilmar", cargo: "", situacao: "ativo", situacaoLabel: "Ativo" },
+  { id: "pedro", nome: "Pedro", cargo: "", situacao: "ativo", situacaoLabel: "Ativo" },
+  { id: "tiago", nome: "Tiago", cargo: "", situacao: "ativo", situacaoLabel: "Ativo" },
+  { id: "francisco", nome: "Francisco", cargo: "", situacao: "ativo", situacaoLabel: "Ativo" },
+  { id: "ana", nome: "Ana", cargo: "", situacao: "ativo", situacaoLabel: "Ativo" },
+];
+const alocacoesPrologis: AlocacaoRegistro[] = [
+  { id: "p-gilmar", obraId: prologis, colaboradorId: "gilmar", encerradaEm: null, inicioAtividades: "2026-10-01", fimAtividades: null },
+  { id: "p-pedro", obraId: prologis, colaboradorId: "pedro", encerradaEm: null, inicioAtividades: "2026-10-01", fimAtividades: "2026-12-20" },
+  { id: "p-tiago", obraId: prologis, colaboradorId: "tiago", encerradaEm: null, inicioAtividades: "2026-10-01", fimAtividades: null },
+  { id: "p-francisco", obraId: prologis, colaboradorId: "francisco", encerradaEm: "2026-11-01T00:00:00.000Z", inicioAtividades: null, fimAtividades: null },
+  { id: "p-ana-outra", obraId: "obra-a", colaboradorId: "ana", encerradaEm: null, inicioAtividades: "2026-10-01", fimAtividades: null },
+];
+assert.deepEqual(
+  colaboradoresDisponiveisParaObra({
+    obraId: prologis,
+    colaboradores: equipe,
+    alocacoes: alocacoesPrologis,
+    hoje,
+  }).map((pessoa) => pessoa.id),
+  ["francisco", "ana"]
+);
+assert.deepEqual(
+  obrasDisponiveisParaColaborador({
+    colaboradorId: "francisco",
+    obras: [{ id: prologis }, { id: "obra-a" }],
+    alocacoes: alocacoesPrologis,
+    hoje,
+  }).map((obra) => obra.id),
+  [prologis, "obra-a"]
+);
+assert.deepEqual(
+  obrasDisponiveisParaColaborador({
+    colaboradorId: "gilmar",
+    obras: [{ id: prologis }, { id: "obra-a" }],
+    alocacoes: alocacoesPrologis,
+    hoje,
+  }).map((obra) => obra.id),
+  ["obra-a"]
+);
+assert.deepEqual(
+  idsParaVincular({
+    alocacoes: alocacoesPrologis,
+    obraId: prologis,
+    colaboradorIds: ["gilmar", "francisco", "ana", "francisco"],
+    hoje,
+  }),
+  ["francisco", "ana"]
 );
 
 const requisitos: RequisitoRegistro[] = [
@@ -556,6 +610,22 @@ assert.match(pagina, /Início previsto/);
 assert.match(pagina, /Início das atividades/);
 assert.match(pagina, /Encerrar alocação/);
 assert.match(pagina, /Sem obra atual/);
+assert.match(pagina, /obrasDisponiveisParaColaborador/);
+assert.match(
+  readFileSync(
+    join(process.cwd(), "components/gestao-plataformas/GestaoFichaPainel.tsx"),
+    "utf8"
+  ),
+  /Todos os colaboradores disponíveis já estão vinculados a esta obra\./
+);
+assert.match(
+  readFileSync(
+    join(process.cwd(), "supabase/migrations/163_gestao_plataformas_agrovias.sql"),
+    "utf8"
+  ),
+  /idx_gestao_plataforma_alocacao_aberta/
+);
+assert.match(servidor, /23505/);
 assert.match(
   readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaColaborador.tsx"),

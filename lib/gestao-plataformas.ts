@@ -916,18 +916,64 @@ export function cursoAtivo(curso: Pick<CursoCatalogo, "inativadoEm">): boolean {
   return !curso.inativadoEm;
 }
 
+function idsComAlocacaoEmAndamento(params: {
+  obraId: string;
+  alocacoes: readonly Pick<
+    AlocacaoRegistro,
+    "obraId" | "colaboradorId" | "encerradaEm" | "fimAtividades"
+  >[];
+  hoje?: string;
+}): Set<string> {
+  return new Set(
+    params.alocacoes
+      .filter(
+        (alocacao) =>
+          alocacao.obraId === params.obraId &&
+          alocacaoEmAndamento(alocacao, params.hoje)
+      )
+      .map((alocacao) => alocacao.colaboradorId)
+  );
+}
+
+export function colaboradoresDisponiveisParaObra<T extends { id: string }>(params: {
+  obraId: string;
+  colaboradores: readonly T[];
+  alocacoes: readonly Pick<
+    AlocacaoRegistro,
+    "obraId" | "colaboradorId" | "encerradaEm" | "fimAtividades"
+  >[];
+  hoje?: string;
+}): T[] {
+  const emAndamento = idsComAlocacaoEmAndamento(params);
+  return params.colaboradores.filter((pessoa) => !emAndamento.has(pessoa.id));
+}
+
+export function obrasDisponiveisParaColaborador<T extends { id: string }>(params: {
+  colaboradorId: string;
+  obras: readonly T[];
+  alocacoes: readonly Pick<
+    AlocacaoRegistro,
+    "obraId" | "colaboradorId" | "encerradaEm" | "fimAtividades"
+  >[];
+  hoje?: string;
+}): T[] {
+  return params.obras.filter(
+    (obra) =>
+      !idsComAlocacaoEmAndamento({
+        obraId: obra.id,
+        alocacoes: params.alocacoes,
+        hoje: params.hoje,
+      }).has(params.colaboradorId)
+  );
+}
+
 export function idsParaVincular(params: {
   alocacoes: readonly AlocacaoRegistro[];
   obraId: string;
   colaboradorIds: readonly string[];
+  hoje?: string;
 }): string[] {
-  const abertos = new Set(
-    params.alocacoes
-      .filter(
-        (alocacao) => alocacao.obraId === params.obraId && alocacaoAberta(alocacao)
-      )
-      .map((alocacao) => alocacao.colaboradorId)
-  );
+  const abertos = idsComAlocacaoEmAndamento(params);
   const vistos = new Set<string>();
   const novos: string[] = [];
   for (const bruto of params.colaboradorIds) {
