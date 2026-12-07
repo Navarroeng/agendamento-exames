@@ -48,6 +48,7 @@ import {
   registrarProcuracaoClienteAlterada,
 } from "@/services/cliente-procuracao-audit.service";
 import { listarFontesCadastraisDeOrcamentosAprovados } from "@/services/cliente-dados-cadastrais.service";
+import { urlLogoModalCliente } from "@/services/cliente-logo-modal.service";
 import { atualizarCliente } from "@/services/cliente.service";
 
 interface ClienteViewModalProps {
@@ -72,6 +73,35 @@ function leituraCadastral(
   }
   if (carregando && !textoCadastral(cadastro)) return "…";
   return CLIENTE_DADO_NAO_INFORMADO;
+}
+
+function MarcaClienteModal({
+  nome,
+  url,
+}: {
+  nome: string;
+  url: string | null;
+}) {
+  const [falhou, setFalhou] = useState(false);
+
+  if (!url || falhou) {
+    return (
+      <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#5668ff] to-[#4354e8] text-white shadow-[0_8px_24px_rgba(79,99,255,0.35)]">
+        <IconUsers size={24} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-12 w-[6.75rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#e8edf5] bg-white p-1 sm:h-14 sm:w-[10rem] sm:p-1.5">
+      <img
+        src={url}
+        alt={nome ? `Logo de ${nome}` : "Logo da empresa"}
+        className="h-full w-full object-contain"
+        onError={() => setFalhou(true)}
+      />
+    </div>
+  );
 }
 
 function InfoItem({
@@ -274,6 +304,31 @@ export function ClienteViewModal({
     };
   }, [cliente?.id]);
 
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!cliente?.id || loading) {
+      setLogoUrl(null);
+      return;
+    }
+    let cancelado = false;
+    setLogoUrl(null);
+    const doCliente = contratos.filter(
+      (contrato) => contrato.cliente_id === cliente.id
+    );
+    void urlLogoModalCliente(doCliente)
+      .then((url) => {
+        if (!cancelado) setLogoUrl(url);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (!cancelado) setLogoUrl(null);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [cliente?.id, contratos, loading]);
+
   const dadosEfetivos = useMemo(
     () =>
       cliente
@@ -369,10 +424,12 @@ export function ClienteViewModal({
         >
           <div className="shrink-0 border-b border-[#e8edf5] bg-white px-6 py-5">
             <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 items-start gap-4">
-                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#5668ff] to-[#4354e8] text-white shadow-[0_8px_24px_rgba(79,99,255,0.35)]">
-                  <IconUsers size={24} />
-                </div>
+              <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                <MarcaClienteModal
+                  key={logoUrl ?? "icone"}
+                  nome={displayNome}
+                  url={logoUrl}
+                />
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b95a8]">
                     Cliente
