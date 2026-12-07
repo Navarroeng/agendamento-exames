@@ -345,31 +345,31 @@ export function PortalAgroviasPage() {
           />
         ) : null}
         {secao === "colaboradores" ? (
-        <div className={fichaId ? "sidebar:grid sidebar:grid-cols-[320px_minmax(0,1fr)] sidebar:items-start sidebar:gap-4" : ""}>
-          <PortalListaColaboradores
-            carregando={carregando}
-            colaboradores={colaboradores}
-            opcoes={opcoesColaboradores}
-            fichaId={fichaId}
-            listaRef={listaRef}
-            onAbrir={(id) => void abrir(id)}
-          />
-
-          <FichaPortalColaborador
-            aberta={Boolean(fichaId)}
-            ficha={fichaVisivel}
-            tituloId={tituloId}
-            fecharRef={fecharRef}
-            fechar={fechar}
-            aba={aba}
-            setAba={setAba}
-            enviando={enviando}
-            onAbrirArquivo={(id) => void abrirArquivo(id)}
-            onEnviar={(id, arquivo) => void enviar(id, arquivo)}
-            onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
-            className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-[#F4F7FB] sidebar:static sidebar:z-auto sidebar:max-h-[calc(100vh-230px)] sidebar:rounded-2xl sidebar:border sidebar:border-[#E6EAF2]"
-          />
-        </div>
+          <>
+            <PortalListaColaboradores
+              carregando={carregando}
+              colaboradores={colaboradores}
+              opcoes={opcoesColaboradores}
+              fichaId={fichaId}
+              listaRef={listaRef}
+              onAbrir={(id) => void abrir(id)}
+            />
+            <FichaPortalColaborador
+              aberta={Boolean(fichaId)}
+              modal
+              ficha={fichaVisivel}
+              tituloId={tituloId}
+              fecharRef={fecharRef}
+              fechar={fechar}
+              aba={aba}
+              setAba={setAba}
+              enviando={enviando}
+              onAbrirArquivo={(id) => void abrirArquivo(id)}
+              onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+              onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
+              className=""
+            />
+          </>
         ) : null}
       </div>
     </>
@@ -621,7 +621,7 @@ function FichaPortalColaborador({
       aria-labelledby={tituloId}
       className={
         modal
-          ? "relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#F4F7FB] shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-3xl sm:rounded-2xl"
+          ? "relative z-10 flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl bg-[#F4F7FB] shadow-xl sm:max-h-[90dvh] sm:w-[90vw] sm:max-w-[1400px]"
           : className
       }
     >
@@ -645,33 +645,35 @@ function FichaPortalColaborador({
             <RostoPadrao />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-lg font-bold text-[#101D4A]">{ficha?.colaborador.nome ?? "Carregando…"}</p>
-            <p className="truncate text-sm text-slate-500">{ficha?.colaborador.cargo || "Cargo não informado"}</p>
+            <p className="break-words text-lg font-bold text-[#101D4A]">{ficha?.colaborador.nome ?? "Carregando…"}</p>
+            <p className="break-words text-sm text-slate-500">{ficha?.colaborador.cargo || "Cargo não informado"}</p>
           </div>
         </div>
+        {ficha ? (
+          <div role="tablist" aria-label="Seções da ficha" className="mt-4 flex flex-wrap gap-2">
+            {ABAS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={aba === item.id}
+                className={
+                  aba === item.id
+                    ? "rounded-full bg-[#101D4A] px-4 py-2 text-left text-sm font-bold text-white"
+                    : "rounded-full border border-[#E6EAF2] bg-white px-4 py-2 text-left text-sm font-medium text-[#101D4A]"
+                }
+                onClick={() => setAba(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-6 sm:px-5">
+      <div className="min-h-0 space-y-4 overflow-y-auto break-words px-4 pb-6 sm:px-5">
         {!ficha ? <p className="text-sm text-slate-500">Carregando ficha…</p> : null}
         {ficha ? (
           <>
-            <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
-              {ABAS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={aba === item.id}
-                  className={
-                    aba === item.id
-                      ? "shrink-0 rounded-full bg-[#101D4A] px-4 py-2 text-sm font-bold text-white"
-                      : "shrink-0 rounded-full border border-[#E6EAF2] bg-white px-4 py-2 text-sm font-medium text-[#101D4A]"
-                  }
-                  onClick={() => setAba(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
             {aba === "obras" ? <PainelObras ficha={ficha} /> : null}
             {aba === "agendamentos" ? <PainelExames ficha={ficha} /> : null}
             {aba === "asos" ? <PainelAsos ficha={ficha} onBaixar={onBaixarAso} /> : null}
@@ -687,7 +689,7 @@ function FichaPortalColaborador({
   );
   if (!modal) return painel;
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-end justify-center sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2">
       <button type="button" className="absolute inset-0 bg-black/45" aria-label="Fechar ficha" onClick={fechar} />
       {painel}
     </div>,
@@ -713,8 +715,8 @@ function ListaPeriodosPortal({
         {obras.map((obra) => (
           <li key={obra.id} className="flex items-start justify-between gap-3 py-3">
             <span className="min-w-0">
-              <span className="block font-bold text-[#101D4A]">{obra.nome}</span>
-              <span className="block text-sm text-slate-500">{obra.plataforma}</span>
+              <span className="block break-words font-bold text-[#101D4A]">{obra.nome}</span>
+              <span className="block break-words text-sm text-slate-500">{obra.plataforma}</span>
               <span className="mt-1 block text-xs text-slate-600">
                 Início das atividades: {textoDataPortal(obra.inicio)} · Fim das atividades:{" "}
                 {textoDataPortal(obra.fim)} · {obra.situacao}
@@ -786,7 +788,7 @@ function PainelRh({
                 <path d="M14 3.5V9h5" />
               </svg>
             </span>
-            <span className="min-w-0 flex-1 font-medium text-[#101D4A]">{documento.identificacao}</span>
+            <span className="min-w-0 flex-1 break-words font-medium text-[#101D4A]">{documento.identificacao}</span>
             <StatusDocumento situacao={documento.situacao} label={documento.situacaoLabel} />
             {documento.podeAbrir ? (
               <button type="button" className="text-xs font-semibold text-[#4945FF]" onClick={() => onAbrir(documento.id)}>
