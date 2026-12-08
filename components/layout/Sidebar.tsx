@@ -161,6 +161,7 @@ export function Sidebar() {
   const portal = profile?.perfil === "portal_agrovias";
   return (
     <aside
+      data-menu-lateral=""
       className={`fixed inset-y-0 left-0 z-[5] hidden w-[248px] flex-col border-r border-white/[0.08] px-3 py-5 shadow-[4px_0_24px_rgba(56,67,147,0.18)] sidebar:flex ${portal ? "bg-[#101D4A]" : "bg-[#384393]"}`}
     >
       <SidebarPanel />

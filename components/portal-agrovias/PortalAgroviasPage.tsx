@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -19,6 +19,7 @@ import {
 } from "@/lib/portal-agrovias-consulta";
 import type { ColaboradorListaPortal, OpcoesFiltroColaboradorPortal } from "@/lib/portal-agrovias-colaboradores";
 import type { ObraListaPortal, PlataformaListaPortal } from "@/lib/portal-agrovias-obras";
+import { caixaFichaNoConteudo } from "@/lib/portal-agrovias-ficha";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
   const tipo = (resposta.headers.get("content-type") ?? "").toLowerCase();
@@ -643,6 +644,30 @@ function FichaPortalColaborador({
   className: string;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
+  const [versaoMenu, setVersaoMenu] = useState(0);
+  const caixa = useMemo(() => {
+    if (!modal || !aberta || typeof window === "undefined") return null;
+    return caixaFichaNoConteudo({
+      larguraJanela: window.innerWidth,
+      larguraMenu: larguraMenuLateral(),
+    });
+  }, [modal, aberta, versaoMenu]);
+
+  useEffect(() => {
+    if (!modal || !aberta) return;
+    const atualizar = () => setVersaoMenu((valor) => valor + 1);
+    const menu = document.querySelector<HTMLElement>("[data-menu-lateral]");
+    const observer = new ResizeObserver(atualizar);
+    if (menu) observer.observe(menu);
+    window.addEventListener("resize", atualizar);
+    const media = window.matchMedia("(min-width: 850px)");
+    media.addEventListener("change", atualizar);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", atualizar);
+      media.removeEventListener("change", atualizar);
+    };
+  }, [modal, aberta]);
 
   useEffect(() => {
     if (!modal || !aberta) return;
@@ -681,9 +706,10 @@ function FichaPortalColaborador({
       aria-labelledby={tituloId}
       className={
         modal
-          ? "relative z-10 flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl bg-[#F4F7FB] shadow-xl sm:max-h-[90dvh] sm:w-[90vw] sm:max-w-[1400px]"
+          ? "relative z-10 flex max-h-[90dvh] min-w-0 max-w-[1400px] flex-col overflow-hidden rounded-2xl bg-[#F4F7FB] shadow-xl"
           : className
       }
+      style={modal && caixa ? { width: caixa.largura, marginLeft: caixa.esquerda } : undefined}
     >
       <header className="shrink-0 px-4 py-4 sm:px-5">
         <div className="flex items-center justify-between gap-3">
@@ -758,13 +784,22 @@ function FichaPortalColaborador({
     </section>
   );
   if (!modal) return painel;
+  if (!caixa) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2">
+    <div className="fixed inset-0 z-[90] flex items-center">
       <button type="button" className="absolute inset-0 bg-black/45" aria-label="Fechar ficha" onClick={fechar} />
       {painel}
     </div>,
     document.body
   );
+}
+
+function larguraMenuLateral(): number {
+  const menu = document.querySelector<HTMLElement>("[data-menu-lateral]");
+  if (!menu) return 0;
+  const estilo = getComputedStyle(menu);
+  if (estilo.display === "none" || estilo.visibility === "hidden") return 0;
+  return menu.getBoundingClientRect().width;
 }
 
 function textoDataPortal(iso: string | null): string {
