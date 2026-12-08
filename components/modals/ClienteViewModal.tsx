@@ -86,14 +86,14 @@ function MarcaClienteModal({
 
   if (!url || falhou) {
     return (
-      <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#5668ff] to-[#4354e8] text-white shadow-[0_8px_24px_rgba(79,99,255,0.35)]">
-        <IconUsers size={24} />
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#5668ff] to-[#4354e8] text-white shadow-[0_8px_24px_rgba(79,99,255,0.35)] sm:h-12 sm:w-12 sm:rounded-2xl">
+        <IconUsers size={20} />
       </div>
     );
   }
 
   return (
-    <div className="flex h-12 w-[6.75rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#e8edf5] bg-white p-1 sm:h-14 sm:w-[10rem] sm:p-1.5">
+    <div className="flex h-10 w-[4.5rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#e8edf5] bg-white p-1 sm:h-12 sm:w-[7rem] sm:p-1.5 lg:h-14 lg:w-[9rem]">
       <img
         src={url}
         alt={nome ? `Logo de ${nome}` : "Logo da empresa"}
@@ -422,34 +422,34 @@ export function ClienteViewModal({
           role="dialog"
           aria-modal="true"
         >
-          <div className="shrink-0 border-b border-[#e8edf5] bg-white px-6 py-5">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <div className="shrink-0 border-b border-[#e8edf5] bg-white px-4 py-4 sm:px-6 sm:py-5">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <div className="min-w-0 flex-1 text-left">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b95a8]">
+                  Cliente
+                </p>
+                <h2 className="truncate text-lg font-extrabold text-[#2d2a4a] sm:text-xl lg:text-2xl">
+                  {displayNome}
+                </h2>
+                <p className="truncate text-sm text-[#64748b]">
+                  {editingCliente ? maskCNPJInput(displayCnpj) : displayCnpj}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 sm:gap-4">
                 <MarcaClienteModal
                   key={logoUrl ?? "icone"}
                   nome={displayNome}
                   url={logoUrl}
                 />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8b95a8]">
-                    Cliente
-                  </p>
-                  <h2 className="truncate text-xl font-extrabold text-[#2d2a4a] sm:text-2xl">
-                    {displayNome}
-                  </h2>
-                  <p className="truncate text-sm text-[#64748b]">
-                    {editingCliente ? maskCNPJInput(displayCnpj) : displayCnpj}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] text-xl text-[#8b95a8] transition-colors hover:bg-[#f4f6fb]"
+                  aria-label="Fechar"
+                >
+                  ×
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] text-xl text-[#8b95a8] transition-colors hover:bg-[#f4f6fb]"
-                aria-label="Fechar"
-              >
-                ×
-              </button>
             </div>
           </div>
 
