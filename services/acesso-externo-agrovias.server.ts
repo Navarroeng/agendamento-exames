@@ -32,6 +32,7 @@ import {
 } from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
+import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
 import { detalheObraPortal, montarListasPortal } from "@/lib/portal-agrovias-obras";
 import {
   complementosFichaPortal,
@@ -130,7 +131,7 @@ export async function listarPortalAgrovias() {
   const alocacoes = alocacoesResumo.data;
   const consulta = await consultaPortalAgrovias(acesso.acesso.clienteId, acesso.acesso.clienteNome);
   const clienteId = acesso.acesso.clienteId;
-  const [plataformasRes, obrasRes, requisitosRes, liberacoesRes] = await Promise.all([
+  const [plataformasRes, obrasRes, requisitosRes, liberacoesRes, rhRes, certificadosRes, cursosRes] = await Promise.all([
     admin.from("gestao_plataformas").select("id, nome, link_acesso, arquivada_em").eq("cliente_id", clienteId).order("nome"),
     admin
       .from("gestao_plataforma_obras")
@@ -145,6 +146,15 @@ export async function listarPortalAgrovias() {
       .from("gestao_plataforma_liberacoes")
       .select("id, obra_id, colaborador_id, liberado_em, responsavel")
       .eq("cliente_id", clienteId),
+    admin
+      .from("gestao_plataforma_documentos_rh")
+      .select("id, colaborador_id, identificacao, arquivo_path, situacao")
+      .eq("cliente_id", clienteId),
+    admin
+      .from("gestao_plataforma_certificados")
+      .select("id, colaborador_id, curso_id, validade")
+      .eq("cliente_id", clienteId),
+    admin.from("gestao_plataforma_cursos").select("id, nome").eq("cliente_id", clienteId),
   ]);
   const falhaPlataformas = [
     alocacoesResumo.error,
@@ -260,6 +270,41 @@ export async function listarPortalAgrovias() {
         plataformas: plataformasRegistro,
         liberacoes: liberacoesRegistro,
       });
+  const pessoasVisao = colaboradores.flatMap((linha) => {
+    if (linha.situacao !== "ativo" && linha.situacao !== "demitido") return [];
+    return [{
+      id: linha.id,
+      nome: linha.nome,
+      situacao: linha.situacao,
+      cpfDigits: linha.cpfDigits,
+    }];
+  });
+  const documentosRh = rhRes.error
+    ? null
+    : ((rhRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
+        const id = String(row.id ?? "");
+        const colaboradorId = String(row.colaborador_id ?? "");
+        const identificacao = String(row.identificacao ?? "").trim();
+        if (!id || !colaboradorId || identificacao.length < 2) return [];
+        return [{ id, colaboradorId, identificacao, situacao: String(row.situacao ?? "") }];
+      });
+  const cursosPorId = new Map(
+    ((cursosRes.data ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), String(row.nome ?? "Curso")])
+  );
+  const certificados = certificadosRes.error
+    ? null
+    : ((certificadosRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
+        const id = String(row.id ?? "");
+        const colaboradorId = String(row.colaborador_id ?? "");
+        if (!id || !colaboradorId) return [];
+        return [{
+          id,
+          colaboradorId,
+          validade: row.validade ? String(row.validade).slice(0, 10) : null,
+          cursoNome: cursosPorId.get(String(row.curso_id ?? "")) ?? "Curso",
+        }];
+      });
+  const obrasVisaoOk = !alocacoesResumo.error && !obrasRes.error && !liberacoesRes.error;
   return {
     ok: true as const,
     clienteNome: acesso.acesso.clienteNome,
@@ -269,6 +314,19 @@ export async function listarPortalAgrovias() {
     periodicos: consulta.periodicos,
     plataformas: listas?.plataformas ?? null,
     obras: listas?.obras ?? null,
+    visao: montarVisaoPortal({
+      hoje,
+      colaboradores: pessoasVisao,
+      obras: obrasVisaoOk ? obrasRegistro : null,
+      plataformas: plataformasRes.error ? null : plataformasRegistro,
+      alocacoes: obrasVisaoOk ? alocacoesRegistro : null,
+      liberacoes: obrasVisaoOk ? liberacoesRegistro : null,
+      requisitos: requisitosRes.error ? null : requisitosRegistro,
+      documentosRh,
+      certificados,
+      periodicos: consulta.examesOk ? consulta.periodicos : null,
+      agendamentos: consulta.examesOk ? consulta.agendamentos : null,
+    }),
   };
 }
 

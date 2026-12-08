@@ -92,7 +92,8 @@ function useNavSections() {
         {
           title: "",
           items: [
-            { iconKey: "users" as const, label: "Colaboradores", href: "/portal-agrovias" },
+            { iconKey: "home" as const, label: "Visão geral", href: "/portal-agrovias" },
+            { iconKey: "users" as const, label: "Colaboradores", href: "/portal-agrovias/colaboradores" },
             { iconKey: "document" as const, label: "Documentos SST", href: "/portal-agrovias/documentos" },
             { iconKey: "clock" as const, label: "Periódicos futuros", href: "/portal-agrovias/periodicos" },
             { iconKey: "building" as const, label: "Plataformas", href: "/portal-agrovias/plataformas" },

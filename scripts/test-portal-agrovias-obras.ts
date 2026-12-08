@@ -59,6 +59,7 @@ const listas = montarListasPortal({
     alocacao({ id: "a1", obraId: "o1", colaboradorId: "c1", inicioAtividades: "2026-08-01" }),
     alocacao({ id: "a2", obraId: "o1", colaboradorId: "c2", encerradaEm: "2026-11-01T00:00:00Z", inicioAtividades: "2026-07-01", fimAtividades: "2026-11-01" }),
     alocacao({ id: "a3", obraId: "o9", colaboradorId: "c9" }),
+    alocacao({ id: "a4", obraId: "o2", colaboradorId: "c4", fimAtividades: "2026-12-01" }),
   ],
   liberacoes: [
     { id: "l1", obraId: "o1", colaboradorId: "c1", liberadoEm: "2026-08-02", responsavel: "Ana" },
@@ -82,6 +83,10 @@ assert.equal(listas.obras.find((item) => item.id === "o2")?.plataforma, "Sem pla
 assert.equal(listas.obras.find((item) => item.id === "o1")?.vinculados, 1);
 assert.equal(listas.obras.find((item) => item.id === "o1")?.liberados, 1);
 assert.equal(listas.obras.find((item) => item.id === "o1")?.pendencias, 1);
+assert.equal(listas.obras.find((item) => item.id === "o1")?.emAndamento, true);
+assert.equal(listas.obras.find((item) => item.id === "o2")?.emAndamento, false);
+assert.equal(listas.obras.find((item) => item.id === "o2")?.vinculados, 1);
+assert.equal(listas.obras.find((item) => item.id === "o3")?.emAndamento, false);
 assert.equal("empresaResponsavel" in listas.obras[0], false);
 assert.equal("responsavel" in listas.plataformas[0], false);
 
@@ -108,6 +113,14 @@ const semPendencia = filtrarObrasPortal({
   situacao: "sem_pendencia",
 });
 assert.deepEqual(semPendencia.map((item) => item.id), []);
+
+const emAndamento = filtrarObrasPortal({
+  obras: listas.obras,
+  busca: "",
+  plataformaId: "",
+  situacao: "em_andamento",
+});
+assert.deepEqual(emAndamento.map((item) => item.id), ["o1"]);
 
 const detalhe = detalheObraPortal({
   obra: obra({ id: "o1", nome: "Ponte", plataformaId: "p1", inicioPrevisto: null }),
@@ -167,6 +180,7 @@ assert.match(listasFonte, /Não foi possível carregar as plataformas/);
 assert.match(listasFonte, /Não foi possível carregar as obras/);
 assert.match(listasFonte, /Nenhuma obra cadastrada/);
 assert.match(listasFonte, /Nenhuma pendência/);
+assert.match(listasFonte, /Em andamento/);
 assert.match(listasFonte, /Histórico de alocações/);
 assert.match(listasFonte, /focus-visible:ring-\[#c9972b\]/);
 assert.match(listasFonte, /closeOnEscape=\{!obraId && !fichaAberta\}/);

@@ -362,6 +362,7 @@ export async function consultaPortalAgrovias(clienteId: string, clienteNome: str
     .ilike("cliente_nome", clienteNome)
     .limit(400);
   let porVinculo: Record<string, unknown>[] = [];
+  let vinculoOk = true;
   if (ids.length > 0) {
     const vinculados = await admin
       .from("periodicos_futuros")
@@ -369,7 +370,8 @@ export async function consultaPortalAgrovias(clienteId: string, clienteNome: str
         "id, colaborador, colaborador_cpf, cargo_nome, tipo_exame, exame_nome, proxima_data, status, cancelado_em, motivo_cancelamento, agendamento_vinculado_id, cliente_nome"
       )
       .in("agendamento_vinculado_id", ids.slice(0, 200));
-    if (!vinculados.error) porVinculo = (vinculados.data ?? []) as Record<string, unknown>[];
+    if (vinculados.error) vinculoOk = false;
+    else porVinculo = (vinculados.data ?? []) as Record<string, unknown>[];
   }
   const periodicosFonte = new Map<string, PeriodicoFontePortal>();
   for (const row of [...((porNome.data ?? []) as Record<string, unknown>[]), ...porVinculo]) {
@@ -406,6 +408,7 @@ export async function consultaPortalAgrovias(clienteId: string, clienteNome: str
       tipoLabel: TIPO_DOCUMENTO_SST_LABEL[item.tipo],
       publicadoEm: item.publicadoEm,
     })),
+    examesOk: !agendamentosRes.error && !porNome.error && vinculoOk,
   };
 }
 
