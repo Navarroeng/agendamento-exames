@@ -28,6 +28,8 @@ import {
   RENOVACAO_CONTRATO_OPCOES,
   RENOVACAO_CONTRATO_PENDENTE_MSG,
   diaVencimentoMensalidadeValido,
+  exibicaoRenovacaoContrato,
+  padraoRenovacaoContratoGestao,
   renovacaoContratoSalva,
   vencimentoMensalidadeQuintoDiaUtil,
   type DiaVencimentoMensalidade,
@@ -258,8 +260,11 @@ export function OrcamentoContratoGerarPanel({
   );
   const renovacaoExibicao =
     renovacaoLocal ??
-    renovacaoSalva ??
-    (contratoAssinado ? null : "automatica");
+    exibicaoRenovacaoContrato({
+      salva: aprovacaoContrato.mensalidade_renovacao_automatica,
+      pagamento: aprovacaoContrato.mensalidade_pagamento,
+      assinada: contratoAssinado,
+    });
   const renovacaoPendente = isMensalidadeDoc && renovacaoSalva == null;
   const parcelasValores = useMemo(
     () =>
@@ -418,13 +423,21 @@ export function OrcamentoContratoGerarPanel({
     };
   }, [viewUrl]);
 
+  const aprovacaoGeracao = useMemo(() => {
+    if (!isMensalidadeDoc || renovacaoExibicao == null) return aprovacaoContrato;
+    return {
+      ...aprovacaoContrato,
+      mensalidade_renovacao_automatica: renovacaoExibicao === "automatica",
+    };
+  }, [aprovacaoContrato, isMensalidadeDoc, renovacaoExibicao]);
+
   const resumo = useMemo(() => {
     if (!podeGerar) return null;
     try {
       return resumoConferenciaContrato(
         buildContratoNavarroDocumento({
           orcamento: orcamentoContrato,
-          aprovacao: aprovacaoContrato,
+          aprovacao: aprovacaoGeracao,
           dataContrato,
           vencimentosIso: usaCronograma ? vencimentos : null,
           diaVencimentoMensalidade: pagamentoAvistaPlano ? null : diaEfetivo,
@@ -435,7 +448,7 @@ export function OrcamentoContratoGerarPanel({
       return null;
     }
   }, [
-    aprovacaoContrato,
+    aprovacaoGeracao,
     dataContrato,
     diaEfetivo,
     regraEfetiva,
@@ -551,7 +564,7 @@ export function OrcamentoContratoGerarPanel({
       const vigencia = await obterVigenciaContratualOrcamento(orcamento.id);
       const documento = buildContratoNavarroDocumento({
         orcamento: orcamentoContrato,
-        aprovacao: aprovacaoContrato,
+        aprovacao: aprovacaoGeracao,
         dataContrato,
         vencimentosIso: usaCronograma ? vencimentos : null,
         vigenciaInicio: vigencia?.inicio,
@@ -799,15 +812,19 @@ export function OrcamentoContratoGerarPanel({
 
   useEffect(() => {
     if (!isMensalidadeDoc || contratoAssinado) return;
-    if (aprovacao.mensalidade_renovacao_automatica === false) return;
     if (renovacaoContratoSalva(aprovacao.mensalidade_renovacao_automatica)) {
       return;
     }
-    if (padraoRenovacaoRef.current === aprovacao.id) return;
-    padraoRenovacaoRef.current = aprovacao.id;
-    void handleEscolherRenovacao("automatica");
+    const padrao = padraoRenovacaoContratoGestao(
+      aprovacao.mensalidade_pagamento
+    );
+    const chave = `${aprovacao.id}:${padrao}`;
+    if (padraoRenovacaoRef.current === chave) return;
+    padraoRenovacaoRef.current = chave;
+    void handleEscolherRenovacao(padrao);
   }, [
     aprovacao.id,
+    aprovacao.mensalidade_pagamento,
     aprovacao.mensalidade_renovacao_automatica,
     contratoAssinado,
     isMensalidadeDoc,
@@ -1022,8 +1039,10 @@ export function OrcamentoContratoGerarPanel({
             Renovação do contrato
           </p>
           <p className="mt-1 text-[11px] text-[#64748b]">
-            Automática é o padrão das novas contratações. Use a outra opção
-            quando a ausência de renovação automática tiver sido negociada.
+            Mensal começa com renovação automática. À vista começa sem
+            renovação automática. As duas opções continuam editáveis. Uma
+            escolha já gravada permanece ao salvar, reabrir o modal e gerar
+            o contrato de novo.
           </p>
           {avisoMigracaoRenovacao ? (
             <p className="mt-1 text-[12px] font-semibold text-[#b45309]">

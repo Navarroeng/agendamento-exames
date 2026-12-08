@@ -4,6 +4,7 @@ import {
   buildClausulasContrato,
   centavosSalvosParaReais,
   diaVencimentoMensalidadeValido,
+  renovacaoAutomaticaParaGeracao,
   redigirContratada,
   redigirContratante,
   textoPlanoContrato,
@@ -627,10 +628,11 @@ export function buildContratoNavarroDocumento(params: {
     modeloVersao: resolverModeloContratualParaGeracao(modalidade),
     renovacaoBaseReais: renovacaoBase,
     renovacaoIncrementoReais: renovacaoIncremento,
-    renovacaoAutomatica:
-      mensalidade && aprovacao?.mensalidade_renovacao_automatica === false
-        ? false
-        : true,
+    renovacaoAutomatica: renovacaoAutomaticaParaGeracao({
+      salva: aprovacao?.mensalidade_renovacao_automatica,
+      pagamento: aprovacao?.mensalidade_pagamento,
+      mensalidade,
+    }),
     alteracaoContratacao: alteracaoContratacaoDoAprovacao(aprovacao, vigencia?.inicio),
     administracaoPlataformas,
     textosProposta: administracaoPlataformas
