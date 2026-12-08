@@ -34,6 +34,7 @@ export type ObraListaPortal = {
   vinculados: number;
   liberados: number;
   pendencias: number;
+  emAndamento: boolean;
 };
 
 export type PeriodoObraPortal = {
@@ -80,7 +81,7 @@ export type ObraDetalhePortal = {
   documentos: DocumentoObraPortal[];
 };
 
-export type SituacaoListaObraPortal = "" | "com_pendencia" | "sem_pendencia";
+export type SituacaoListaObraPortal = "" | "com_pendencia" | "sem_pendencia" | "em_andamento";
 
 export function montarListasPortal(params: {
   plataformas: readonly PlataformaRegistro[];
@@ -113,6 +114,9 @@ export function montarListasPortal(params: {
       vinculados: equipe.vinculados,
       liberados: equipe.liberados,
       pendencias: pendenciasAbertasDaObra(params.requisitos, obra.id, params.hoje),
+      emAndamento: params.alocacoes.some(
+        (alocacao) => alocacao.obraId === obra.id && alocacaoEmAndamento(alocacao, params.hoje)
+      ),
     };
   });
   return { plataformas, obras };
@@ -129,6 +133,7 @@ export function filtrarObrasPortal(params: {
     if (!obraCabeNoFiltroPlataforma(obra.plataformaId, params.plataformaId)) return false;
     if (params.situacao === "com_pendencia" && obra.pendencias === 0) return false;
     if (params.situacao === "sem_pendencia" && obra.pendencias > 0) return false;
+    if (params.situacao === "em_andamento" && !obra.emAndamento) return false;
     if (!busca) return true;
     return obra.nome.toLocaleLowerCase().includes(busca);
   });

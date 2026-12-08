@@ -31,6 +31,20 @@ async function lerJson<T extends { error?: string }>(resposta: Response, fallbac
   return (await resposta.json()) as T;
 }
 
+export async function buscarDetalheObraPortal(id: string): Promise<{
+  obra: ObraDetalhePortal;
+  documentosDisponiveis: boolean;
+}> {
+  const resposta = await fetch(`/api/portal-agrovias/obra?id=${encodeURIComponent(id)}`, { cache: "no-store" });
+  const json = await lerJson<{
+    obra?: ObraDetalhePortal;
+    documentosDisponiveis?: boolean;
+    error?: string;
+  }>(resposta, "Não foi possível carregar a obra.");
+  if (!resposta.ok || !json.obra) throw new Error(json.error || "Não foi possível carregar a obra.");
+  return { obra: json.obra, documentosDisponiveis: json.documentosDisponiveis !== false };
+}
+
 export function PortalListasAgrovias({
   secao,
   carregando,
@@ -68,6 +82,14 @@ export function PortalListasAgrovias({
     setObraEstado("idle");
   }, [secao]);
 
+  useEffect(() => {
+    const valor = new URLSearchParams(window.location.search).get("situacao");
+    if (valor === "em_andamento" || valor === "com_pendencia" || valor === "sem_pendencia") {
+      setSituacao(valor);
+      setFiltrosAbertos(true);
+    }
+  }, []);
+
   const plataforma = plataformas?.find((item) => item.id === plataformaId) ?? null;
   const filtrosAtivos = Number(Boolean(busca.trim())) + Number(Boolean(plataformaFiltro)) + Number(Boolean(situacao));
   const obrasVisiveis = filtrarObrasPortal({
@@ -84,21 +106,15 @@ export function PortalListasAgrovias({
     setObraEstado("carregando");
     setObraErro("");
     setDocumentosDisponiveis(true);
-    void fetch(`/api/portal-agrovias/obra?id=${encodeURIComponent(id)}`, { cache: "no-store" })
-      .then((resposta) => lerJson<{ obra?: ObraDetalhePortal & { equipe: (ObraDetalhePortal["equipe"][number] & { podeAbrir?: boolean })[] }; documentosDisponiveis?: boolean; error?: string }>(resposta, "Não foi possível carregar a obra.").then((json) => ({ resposta, json })))
-      .then(({ resposta, json }) => {
-        if (!resposta.ok || !json.obra) {
-          setObraEstado("falha");
-          setObraErro(json.error || "Não foi possível carregar a obra.");
-          return;
-        }
-        setDetalhe(json.obra);
-        setDocumentosDisponiveis(json.documentosDisponiveis !== false);
+    void buscarDetalheObraPortal(id)
+      .then((resultado) => {
+        setDetalhe(resultado.obra);
+        setDocumentosDisponiveis(resultado.documentosDisponiveis);
         setObraEstado("ok");
       })
-      .catch(() => {
+      .catch((falha: unknown) => {
         setObraEstado("falha");
-        setObraErro("Não foi possível carregar a obra.");
+        setObraErro(falha instanceof Error ? falha.message : "Não foi possível carregar a obra.");
       });
   }
 
@@ -426,6 +442,7 @@ function FiltroObras({
             onChange={(event) => onSituacao(event.target.value as SituacaoListaObraPortal)}
           >
             <option value="">Todas</option>
+            <option value="em_andamento">Em andamento</option>
             <option value="com_pendencia">Com pendências</option>
             <option value="sem_pendencia">Sem pendências</option>
           </select>
@@ -435,7 +452,7 @@ function FiltroObras({
   );
 }
 
-function PainelObraPortal({
+export function PainelObraPortal({
   sobreModal,
   estado,
   erro,
