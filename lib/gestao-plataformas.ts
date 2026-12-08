@@ -865,11 +865,16 @@ export type DocumentoRhRegistro = {
   id: string;
   colaboradorId: string;
   identificacao: string;
+  categoria: string | null;
   incluidoEm: string;
   arquivoNome: string;
   arquivoPath: string;
   situacao: SituacaoDocumentoRh;
   observacao: string | null;
+  enviadoEm: string | null;
+  enviadoPor: string | null;
+  origem: "navarro" | "agrovias" | null;
+  vigente: boolean;
 };
 
 export type AcessoExternoRegistro = {

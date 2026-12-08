@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { abrirDocumentoRhGestao, postarDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import {
   ABRANGENCIA_REQUISITO_LABEL,
   SITUACAO_REQUISITO_LABEL,
@@ -130,7 +133,6 @@ function PainelObra({
   const [cursoId, setCursoId] = useState("");
   const [realizadoEm, setRealizadoEm] = useState(hoje);
   const [validade, setValidade] = useState("");
-  const [identificacao, setIdentificacao] = useState("");
   const [exames, setExames] = useState<ExameRealizado[]>([]);
   const [examesEstado, setExamesEstado] = useState<"carregando" | "ok" | "falha">("ok");
   const [examesErro, setExamesErro] = useState("");
@@ -196,13 +198,9 @@ function PainelObra({
     dados.set("tipo", tipo);
     dados.set("colaboradorId", colaborador?.id ?? "");
     dados.set("arquivo", arquivo);
-    if (tipo === "certificado") {
-      dados.set("cursoId", cursoId);
-      dados.set("realizadoEm", realizadoEm);
-      dados.set("validade", validade);
-    } else {
-      dados.set("identificacao", identificacao);
-    }
+    dados.set("cursoId", cursoId);
+    dados.set("realizadoEm", realizadoEm);
+    dados.set("validade", validade);
     const resposta = await fetch("/api/gestao-plataformas/anexos", {
       method: "POST",
       body: dados,
@@ -213,7 +211,6 @@ function PainelObra({
       return;
     }
     onRecarregar(json);
-    setIdentificacao("");
   }
 
   async function abrirArquivo(tipo: "certificado" | "rh", id: string) {
@@ -337,35 +334,33 @@ function PainelObra({
         {colaborador ? (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold text-[#0b1f4d]">Documentos de RH</h3>
-            <form
-              className="grid gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const arquivo = (event.currentTarget.elements.namedItem("rh") as HTMLInputElement).files?.[0];
-                if (!arquivo) return;
-                void enviarArquivo("rh", arquivo);
-                event.currentTarget.reset();
+            <ListaDocumentosRh
+              modo="interno"
+              documentos={documentosPessoa.map(visaoDocumentoRh)}
+              salvando={salvando}
+              onEnviar={async (envio) => {
+                const resultado = await postarDocumentoRhGestao(colaborador.id, envio);
+                if (resultado.json) onRecarregar(resultado.json);
+                return resultado.erro;
               }}
-            >
-              <input className={INPUT} placeholder="Identificação do documento" value={identificacao} onChange={(event) => setIdentificacao(event.target.value)} required />
-              <input className={INPUT} name="rh" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />
-              <button type="submit" className="btn" disabled={salvando}>Anexar</button>
-            </form>
-            <ul className="space-y-2">
-              {documentosPessoa.map((item) => (
-                <li key={item.id} className="text-sm">
-                  <button type="button" className="text-left text-[#0b1f4d] underline" onClick={() => void abrirArquivo("rh", item.id)}>
-                    {item.identificacao}
-                  </button>
-                  <p className="text-xs text-slate-500">
-                    {formatDateIsoToBR(item.incluidoEm.slice(0, 10))} · {item.arquivoNome}
-                  </p>
-                </li>
-              ))}
-              {documentosPessoa.length === 0 ? (
-                <li className="text-sm text-slate-500">Nenhum documento de RH anexado.</li>
-              ) : null}
-            </ul>
+              onAbrir={abrirDocumentoRhGestao}
+              onConferir={async (id) => {
+                const ok = await onEnviar({ acao: "conferir_documento", id });
+                return ok === false ? "Não foi possível conferir o documento." : null;
+              }}
+              onPedirReenvio={async (id, observacao) => {
+                const ok = await onEnviar({ acao: "solicitar_reenvio", id, observacao });
+                return ok === false ? "Não foi possível pedir o reenvio." : null;
+              }}
+              onSolicitar={async (identificacao) => {
+                const ok = await onEnviar({
+                  acao: "solicitar_documento",
+                  colaboradorId: colaborador.id,
+                  identificacao,
+                });
+                return ok === false ? "Não foi possível solicitar o documento." : null;
+              }}
+            />
           </section>
         ) : null}
 

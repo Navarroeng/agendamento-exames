@@ -1,0 +1,519 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { SITUACAO_DOCUMENTO_RH_LABEL } from "@/lib/gestao-plataformas";
+import {
+  ACCEPT_ANEXO_RH,
+  LIMITE_ANEXO_RH_TEXTO,
+  descricaoEnvioRh,
+  montarDocumentosRh,
+  rotuloSituacaoArquivoRh,
+  validarAnexoDocumentoRh,
+  type CategoriaDocumentoRh,
+  type DocumentoRhVisao,
+  type EnvioDocumentoRh,
+  type GrupoDocumentosRh,
+} from "@/lib/documentos-rh";
+
+const BOTAO =
+  "rounded-lg border border-[#DCE5F4] bg-white px-2.5 py-1 text-xs font-semibold text-[#101D4A] disabled:opacity-60";
+const BOTAO_PRIMARIO =
+  "rounded-lg bg-[#4945FF] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60";
+
+export function ListaDocumentosRh({
+  documentos,
+  modo,
+  salvando = false,
+  onEnviar,
+  onAbrir,
+  onConferir,
+  onPedirReenvio,
+  onSolicitar,
+}: {
+  documentos: DocumentoRhVisao[];
+  modo: "interno" | "portal";
+  salvando?: boolean;
+  onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
+  onAbrir: (id: string, baixar: boolean) => Promise<string | null>;
+  onConferir?: (id: string) => Promise<string | null>;
+  onPedirReenvio?: (id: string, observacao: string) => Promise<string | null>;
+  onSolicitar?: (identificacao: string) => Promise<string | null>;
+}) {
+  const lista = montarDocumentosRh(documentos);
+  const [chave, setChave] = useState<string | null>(null);
+  const [erros, setErros] = useState<Record<string, string>>({});
+  const [outrosNome, setOutrosNome] = useState("");
+  const [pedido, setPedido] = useState("");
+  const [reenvioId, setReenvioId] = useState<string | null>(null);
+  const [reenvioTexto, setReenvioTexto] = useState("");
+
+  async function enviar(chaveEnvio: string, envio: EnvioDocumentoRh): Promise<boolean> {
+    const erroLocal = validarAnexoDocumentoRh({
+      nome: envio.arquivo.name,
+      tipo: envio.arquivo.type,
+      tamanho: envio.arquivo.size,
+    });
+    if (erroLocal) {
+      setErros((atual) => ({ ...atual, [chaveEnvio]: erroLocal }));
+      return false;
+    }
+    setChave(chaveEnvio);
+    setErros((atual) => {
+      const proximo = { ...atual };
+      delete proximo[chaveEnvio];
+      return proximo;
+    });
+    try {
+      const erro = await onEnviar(envio);
+      if (erro) {
+        setErros((atual) => ({ ...atual, [chaveEnvio]: erro }));
+        return false;
+      }
+      return true;
+    } catch (falha: unknown) {
+      setErros((atual) => ({
+        ...atual,
+        [chaveEnvio]: falha instanceof Error ? falha.message : "Não foi possível enviar o arquivo.",
+      }));
+      return false;
+    } finally {
+      setChave(null);
+    }
+  }
+
+  async function abrir(chaveEnvio: string, id: string, baixar: boolean) {
+    setErros((atual) => {
+      const proximo = { ...atual };
+      delete proximo[chaveEnvio];
+      return proximo;
+    });
+    try {
+      const erro = await onAbrir(id, baixar);
+      if (erro) setErros((atual) => ({ ...atual, [chaveEnvio]: erro }));
+    } catch (falha: unknown) {
+      setErros((atual) => ({
+        ...atual,
+        [chaveEnvio]: falha instanceof Error ? falha.message : "Não foi possível abrir o arquivo.",
+      }));
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-500">{LIMITE_ANEXO_RH_TEXTO}</p>
+      <ul className="divide-y divide-[#E6EAF2] rounded-xl border border-[#E6EAF2]">
+        {lista.categorias.map((categoria) => (
+          <Categoria
+            key={categoria.id}
+            nome={categoria.nome}
+            grupo={categoria}
+            chaveAnexar={`anexar:${categoria.id}`}
+            chaveAdicionar={`adicionar:${categoria.id}`}
+            ocupado={chave !== null || salvando}
+            enviando={chave}
+            erros={erros}
+            modo={modo}
+            reenvioId={reenvioId}
+            reenvioTexto={reenvioTexto}
+            onReenvioTexto={setReenvioTexto}
+            onAbrirReenvio={(id) => {
+              setReenvioId(id);
+              setReenvioTexto("");
+            }}
+            onEnviar={(chaveEnvio, arquivo, substituirId) =>
+              void enviar(chaveEnvio, {
+                arquivo,
+                categoria: categoria.id,
+                identificacao: "",
+                substituirId,
+                documentoId: null,
+              })
+            }
+            onAbrir={(chaveEnvio, id, baixar) => void abrir(chaveEnvio, id, baixar)}
+            onConferir={
+              modo === "interno" && onConferir
+                ? async (id) => {
+                    const erro = await onConferir(id);
+                    if (erro) setErros((atual) => ({ ...atual, [`arquivo:${id}`]: erro }));
+                  }
+                : undefined
+            }
+            onPedirReenvio={
+              modo === "interno" && onPedirReenvio
+                ? async (id) => {
+                    const erro = await onPedirReenvio(id, reenvioTexto);
+                    if (erro) {
+                      setErros((atual) => ({ ...atual, [`arquivo:${id}`]: erro }));
+                      return;
+                    }
+                    setReenvioId(null);
+                    setReenvioTexto("");
+                  }
+                : undefined
+            }
+          />
+        ))}
+      </ul>
+
+      <section className="space-y-2 border-t border-[#E6EAF2] pt-3">
+        <h4 className="text-sm font-semibold text-[#101D4A]">Outros documentos</h4>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            className="h-9 min-w-0 flex-1 rounded-lg border border-[#DCE5F4] px-3 text-sm text-[#101D4A] outline-none focus:border-[#4945FF]"
+            placeholder="Identificação do documento"
+            value={outrosNome}
+            onChange={(event) => setOutrosNome(event.target.value)}
+            aria-label="Identificação do outro documento"
+          />
+          <SeletorArquivo
+            rotulo={chave === "outros" ? "Enviando…" : "Anexar"}
+            ariaLabel="Anexar outro documento"
+            disabled={chave !== null || salvando || outrosNome.trim().length < 2}
+            primario
+            onArquivo={(arquivo) => {
+              const identificacao = outrosNome.trim();
+              void enviar("outros", {
+                arquivo,
+                categoria: null,
+                identificacao,
+                substituirId: null,
+                documentoId: null,
+              }).then((ok) => {
+                if (ok) setOutrosNome("");
+              });
+            }}
+          />
+        </div>
+        {erros.outros ? <p className="text-xs text-rose-700" role="alert">{erros.outros}</p> : null}
+        <Arquivos
+          grupo={lista.outros}
+          categoria={null}
+          nome="Outros documentos"
+          ocupado={chave !== null || salvando}
+          enviando={chave}
+          erros={erros}
+          modo={modo}
+          reenvioId={reenvioId}
+          reenvioTexto={reenvioTexto}
+          onReenvioTexto={setReenvioTexto}
+          onAbrirReenvio={(id) => {
+            setReenvioId(id);
+            setReenvioTexto("");
+          }}
+          onEnviar={(chaveEnvio, arquivo, substituirId) =>
+            void enviar(chaveEnvio, {
+              arquivo,
+              categoria: null,
+              identificacao: "",
+              substituirId,
+              documentoId: null,
+            })
+          }
+          onAbrir={(chaveEnvio, id, baixar) => void abrir(chaveEnvio, id, baixar)}
+          onConferir={
+            modo === "interno" && onConferir
+              ? async (id) => {
+                  const erro = await onConferir(id);
+                  if (erro) setErros((atual) => ({ ...atual, [`arquivo:${id}`]: erro }));
+                }
+              : undefined
+          }
+          onPedirReenvio={
+            modo === "interno" && onPedirReenvio
+              ? async (id) => {
+                  const erro = await onPedirReenvio(id, reenvioTexto);
+                  if (erro) {
+                    setErros((atual) => ({ ...atual, [`arquivo:${id}`]: erro }));
+                    return;
+                  }
+                  setReenvioId(null);
+                  setReenvioTexto("");
+                }
+              : undefined
+          }
+        />
+      </section>
+
+      <section className="space-y-2 border-t border-[#E6EAF2] pt-3">
+        <h4 className="text-sm font-semibold text-[#101D4A]">Solicitações</h4>
+        {modo === "interno" && onSolicitar ? (
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const identificacao = pedido.trim();
+              if (identificacao.length < 2) return;
+              void onSolicitar(identificacao).then((erro) => {
+                if (erro) {
+                  setErros((atual) => ({ ...atual, solicitar: erro }));
+                  return;
+                }
+                setPedido("");
+                setErros((atual) => {
+                  const proximo = { ...atual };
+                  delete proximo.solicitar;
+                  return proximo;
+                });
+              });
+            }}
+          >
+            <input
+              className="h-9 min-w-0 flex-1 rounded-lg border border-[#DCE5F4] px-3 text-sm text-[#101D4A] outline-none focus:border-[#4945FF]"
+              placeholder="Documento a solicitar"
+              value={pedido}
+              onChange={(event) => setPedido(event.target.value)}
+              aria-label="Documento a solicitar"
+              required
+            />
+            <button type="submit" className={BOTAO} disabled={salvando || chave !== null}>
+              Solicitar documento
+            </button>
+          </form>
+        ) : null}
+        {erros.solicitar ? <p className="text-xs text-rose-700" role="alert">{erros.solicitar}</p> : null}
+        <ul className="divide-y divide-[#E6EAF2]">
+          {lista.solicitacoes.map((item) => {
+            const chaveItem = `pedido:${item.id}`;
+            return (
+              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2" aria-busy={chave === chaveItem}>
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium text-[#101D4A]">{item.identificacao}</p>
+                  <p className="text-xs text-slate-500">{SITUACAO_DOCUMENTO_RH_LABEL[item.situacao]}</p>
+                  {item.observacao ? <p className="text-xs text-amber-800">{item.observacao}</p> : null}
+                  {erros[chaveItem] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveItem]}</p> : null}
+                </div>
+                <SeletorArquivo
+                  rotulo={chave === chaveItem ? "Enviando…" : "Anexar"}
+                  ariaLabel={`Anexar ${item.identificacao}`}
+                  disabled={chave !== null || salvando}
+                  primario
+                  onArquivo={(arquivo) =>
+                    void enviar(chaveItem, {
+                      arquivo,
+                      categoria: null,
+                      identificacao: item.identificacao,
+                      substituirId: null,
+                      documentoId: item.id,
+                    })
+                  }
+                />
+              </li>
+            );
+          })}
+          {lista.solicitacoes.length === 0 ? (
+            <li className="py-2 text-sm text-slate-500">Nenhuma solicitação em aberto.</li>
+          ) : null}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function Categoria({
+  nome,
+  grupo,
+  chaveAnexar,
+  chaveAdicionar,
+  ...acoes
+}: {
+  nome: string;
+  grupo: GrupoDocumentosRh;
+  chaveAnexar: string;
+  chaveAdicionar: string;
+} & AcoesArquivo) {
+  const vazio = grupo.arquivos.length === 0;
+  return (
+    <li className="px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-[#101D4A]">{nome}</p>
+          {vazio ? <p className="text-xs text-slate-500">Não anexado</p> : null}
+        </div>
+        <SeletorArquivo
+          rotulo={
+            acoes.enviando === (vazio ? chaveAnexar : chaveAdicionar)
+              ? "Enviando…"
+              : vazio
+                ? "Anexar"
+                : "Adicionar arquivo"
+          }
+          ariaLabel={vazio ? `Anexar ${nome}` : `Adicionar arquivo em ${nome}`}
+          disabled={acoes.ocupado}
+          primario
+          onArquivo={(arquivo) => acoes.onEnviar(vazio ? chaveAnexar : chaveAdicionar, arquivo, null)}
+        />
+      </div>
+      {acoes.erros[chaveAnexar] ? <p className="mt-1 text-xs text-rose-700" role="alert">{acoes.erros[chaveAnexar]}</p> : null}
+      {acoes.erros[chaveAdicionar] ? <p className="mt-1 text-xs text-rose-700" role="alert">{acoes.erros[chaveAdicionar]}</p> : null}
+      <Arquivos grupo={grupo} nome={nome} categoria={null} {...acoes} />
+    </li>
+  );
+}
+
+type AcoesArquivo = {
+  ocupado: boolean;
+  enviando: string | null;
+  erros: Record<string, string>;
+  modo: "interno" | "portal";
+  reenvioId: string | null;
+  reenvioTexto: string;
+  onReenvioTexto: (valor: string) => void;
+  onAbrirReenvio: (id: string) => void;
+  onEnviar: (chave: string, arquivo: File, substituirId: string | null) => void;
+  onAbrir: (chave: string, id: string, baixar: boolean) => void;
+  onConferir?: (id: string) => Promise<void>;
+  onPedirReenvio?: (id: string) => Promise<void>;
+};
+
+function Arquivos({
+  grupo,
+  nome,
+  ...acoes
+}: { grupo: GrupoDocumentosRh; nome: string; categoria: CategoriaDocumentoRh | null } & AcoesArquivo) {
+  return (
+    <>
+      <ul className="mt-1">
+        {grupo.arquivos.map((arquivo) => (
+          <Arquivo key={arquivo.id} arquivo={arquivo} nome={nome} historico={false} {...acoes} />
+        ))}
+      </ul>
+      {grupo.historico.length > 0 ? (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs font-medium text-slate-500">Versões anteriores</summary>
+          <ul>
+            {grupo.historico.map((arquivo) => (
+              <Arquivo key={arquivo.id} arquivo={arquivo} nome={nome} historico {...acoes} />
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+function Arquivo({
+  arquivo,
+  nome,
+  historico,
+  ocupado,
+  enviando,
+  erros,
+  modo,
+  reenvioId,
+  reenvioTexto,
+  onReenvioTexto,
+  onAbrirReenvio,
+  onEnviar,
+  onAbrir,
+  onConferir,
+  onPedirReenvio,
+}: {
+  arquivo: DocumentoRhVisao;
+  nome: string;
+  historico: boolean;
+} & AcoesArquivo) {
+  const chaveArquivo = `arquivo:${arquivo.id}`;
+  const chaveSubstituir = `substituir:${arquivo.id}`;
+  const situacao = historico ? "Versão anterior" : rotuloSituacaoArquivoRh(arquivo.situacao);
+  return (
+    <li className="mt-2 flex flex-wrap items-start justify-between gap-2" aria-busy={enviando === chaveSubstituir}>
+      <div className="min-w-0">
+        <p className="break-words text-sm text-[#101D4A]">{arquivo.arquivoNome || nome}</p>
+        <p className="text-xs text-slate-500">
+          {situacao} · {descricaoEnvioRh(arquivo)}
+        </p>
+        {arquivo.observacao ? <p className="text-xs text-amber-800">{arquivo.observacao}</p> : null}
+        {erros[chaveArquivo] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveArquivo]}</p> : null}
+        {erros[chaveSubstituir] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveSubstituir]}</p> : null}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={BOTAO} onClick={() => onAbrir(chaveArquivo, arquivo.id, false)}>
+          Visualizar
+        </button>
+        <button type="button" className={BOTAO} onClick={() => onAbrir(chaveArquivo, arquivo.id, true)}>
+          Baixar
+        </button>
+        {historico ? null : (
+          <SeletorArquivo
+            rotulo={enviando === chaveSubstituir ? "Enviando…" : "Substituir"}
+            ariaLabel={`Substituir ${arquivo.arquivoNome || nome}`}
+            disabled={ocupado}
+            onArquivo={(arquivoNovo) => onEnviar(chaveSubstituir, arquivoNovo, arquivo.id)}
+          />
+        )}
+        {!historico && modo === "interno" && arquivo.situacao === "recebido" && onConferir && onPedirReenvio ? (
+          <>
+            <button type="button" className={BOTAO} disabled={ocupado} onClick={() => void onConferir(arquivo.id)}>
+              Conferir
+            </button>
+            <button type="button" className={BOTAO} disabled={ocupado} onClick={() => onAbrirReenvio(arquivo.id)}>
+              Pedir reenvio
+            </button>
+          </>
+        ) : null}
+      </div>
+      {!historico && reenvioId === arquivo.id && onPedirReenvio ? (
+        <form
+          className="mt-1 grid w-full gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onPedirReenvio(arquivo.id);
+          }}
+        >
+          <textarea
+            className="min-h-16 w-full rounded-lg border border-[#DCE5F4] px-3 py-2 text-sm"
+            value={reenvioTexto}
+            onChange={(event) => onReenvioTexto(event.target.value)}
+            placeholder="Observação visível para a AgroVias"
+            required
+          />
+          <button type="submit" className={BOTAO_PRIMARIO} disabled={ocupado}>
+            Enviar pedido de reenvio
+          </button>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
+function SeletorArquivo({
+  rotulo,
+  ariaLabel,
+  disabled,
+  primario = false,
+  onArquivo,
+}: {
+  rotulo: string;
+  ariaLabel: string;
+  disabled: boolean;
+  primario?: boolean;
+  onArquivo: (arquivo: File) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className={primario ? BOTAO_PRIMARIO : BOTAO}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        onClick={() => ref.current?.click()}
+      >
+        {rotulo}
+      </button>
+      <input
+        ref={ref}
+        type="file"
+        accept={ACCEPT_ANEXO_RH}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const arquivo = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (arquivo) onArquivo(arquivo);
+        }}
+      />
+    </>
+  );
+}

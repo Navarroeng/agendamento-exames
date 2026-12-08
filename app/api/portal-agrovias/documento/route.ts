@@ -12,7 +12,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Envie o arquivo do documento." }, { status: 400 });
     }
     const resultado = await enviarDocumentoPortalAgrovias({
+      colaboradorId: String(form.get("colaboradorId") ?? ""),
       documentoId: String(form.get("documentoId") ?? ""),
+      categoria: String(form.get("categoria") ?? ""),
+      identificacao: String(form.get("identificacao") ?? ""),
+      substituirId: String(form.get("substituirId") ?? ""),
       arquivo: {
         nome: arquivo.name,
         tipo: arquivo.type,

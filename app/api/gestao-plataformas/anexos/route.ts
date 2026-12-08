@@ -21,7 +21,11 @@ export async function GET(request: Request) {
     if ((tipo !== "certificado" && tipo !== "rh") || !id) {
       return NextResponse.json({ error: "Arquivo inválido." }, { status: 400 });
     }
-    const resultado = await urlAnexoGestao({ tipo, id });
+    const resultado = await urlAnexoGestao({
+      tipo,
+      id,
+      baixar: url.searchParams.get("baixar") === "1",
+    });
     if (!resultado.ok) {
       return NextResponse.json({ error: resultado.error }, { status: resultado.status });
     }
@@ -55,6 +59,9 @@ export async function POST(request: Request) {
       realizadoEm: String(form.get("realizadoEm") ?? ""),
       validade: String(form.get("validade") ?? ""),
       identificacao: String(form.get("identificacao") ?? ""),
+      categoria: String(form.get("categoria") ?? ""),
+      documentoId: String(form.get("documentoId") ?? ""),
+      substituirId: String(form.get("substituirId") ?? ""),
       responsavel: staff.actor.usuarioNome,
       arquivo: { nome: arquivo.name, tipo: arquivo.type, bytes },
     });

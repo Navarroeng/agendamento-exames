@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { abrirDocumentoRhGestao, postarDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import { formatDataNascimentoBr } from "@/lib/date-br";
 import {
   alocacaoEmAndamento,
@@ -16,7 +19,6 @@ import {
   type CursoCatalogo,
   type DocumentoRhEvento,
   type DocumentoRhRegistro,
-  SITUACAO_DOCUMENTO_RH_LABEL,
   type ObraRegistro,
   type PlataformaRegistro,
 } from "@/lib/gestao-plataformas";
@@ -209,7 +211,6 @@ export function GestaoFichaColaborador({
   cursos,
   certificados,
   documentosRh,
-  documentosRhEventos = [],
   salvando,
   escBloqueado = false,
   onFechar,
@@ -253,10 +254,6 @@ export function GestaoFichaColaborador({
   const [cursoId, setCursoId] = useState("");
   const [realizadoEm, setRealizadoEm] = useState("");
   const [validade, setValidade] = useState("");
-  const [identificacao, setIdentificacao] = useState("");
-  const [pedido, setPedido] = useState("");
-  const [reenvioId, setReenvioId] = useState<string | null>(null);
-  const [reenvioTexto, setReenvioTexto] = useState("");
   const [proximos, setProximos] = useState<ExameLinha[]>(examesIniciais?.proximos ?? []);
   const [realizados, setRealizados] = useState<ExameLinha[]>(examesIniciais?.realizados ?? []);
   const [examesEstado, setExamesEstado] = useState<"carregando" | "ok" | "falha">(
@@ -273,7 +270,6 @@ export function GestaoFichaColaborador({
     setCursoId("");
     setRealizadoEm("");
     setValidade("");
-    setIdentificacao("");
     fecharRef.current?.focus();
   }, [colaborador.id]);
 
@@ -356,13 +352,9 @@ export function GestaoFichaColaborador({
     dados.set("tipo", tipo);
     dados.set("colaboradorId", colaborador.id);
     dados.set("arquivo", arquivo);
-    if (tipo === "certificado") {
-      dados.set("cursoId", cursoId);
-      dados.set("realizadoEm", realizadoEm);
-      dados.set("validade", validade);
-    } else {
-      dados.set("identificacao", identificacao);
-    }
+    dados.set("cursoId", cursoId);
+    dados.set("realizadoEm", realizadoEm);
+    dados.set("validade", validade);
     const resposta = await fetch("/api/gestao-plataformas/anexos", {
       method: "POST",
       body: dados,
@@ -373,7 +365,6 @@ export function GestaoFichaColaborador({
       return;
     }
     onRecarregar(json);
-    if (tipo === "rh") setIdentificacao("");
   }
 
   async function abrirArquivo(tipo: "certificado" | "rh", id: string) {
@@ -698,126 +689,33 @@ export function GestaoFichaColaborador({
               className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm"
             >
               <h3 className="font-semibold text-[#101D4A]">Documentos de RH</h3>
-              <form
-                className="grid gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const arquivo = (event.currentTarget.elements.namedItem("rh") as HTMLInputElement).files?.[0];
-                  if (!arquivo) return;
-                  void enviarArquivo("rh", arquivo);
-                  event.currentTarget.reset();
+              <ListaDocumentosRh
+                modo="interno"
+                documentos={documentosPessoa.map(visaoDocumentoRh)}
+                salvando={salvando}
+                onEnviar={async (envio) => {
+                  const resultado = await postarDocumentoRhGestao(colaborador.id, envio);
+                  if (resultado.json) onRecarregar(resultado.json);
+                  return resultado.erro;
                 }}
-              >
-                <input className={INPUT} placeholder="Identificação do documento" value={identificacao} onChange={(event) => setIdentificacao(event.target.value)} required />
-                <input className={INPUT} name="rh" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required aria-label="Arquivo de RH" />
-                <button type="submit" className="rounded-xl bg-[#4945FF] px-4 py-2 text-sm font-semibold text-white shadow-md disabled:opacity-60" disabled={salvando}>
-                  Anexar
-                </button>
-              </form>
-              <form
-                className="grid gap-2 border-t border-[#DCE5F4] pt-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const identificacaoPedido = pedido.trim();
-                  if (identificacaoPedido.length < 2) return;
-                  onEnviar({
+                onAbrir={abrirDocumentoRhGestao}
+                onConferir={async (id) => {
+                  const ok = await onEnviar({ acao: "conferir_documento", id });
+                  return ok === false ? "Não foi possível conferir o documento." : null;
+                }}
+                onPedirReenvio={async (id, observacao) => {
+                  const ok = await onEnviar({ acao: "solicitar_reenvio", id, observacao });
+                  return ok === false ? "Não foi possível pedir o reenvio." : null;
+                }}
+                onSolicitar={async (identificacao) => {
+                  const ok = await onEnviar({
                     acao: "solicitar_documento",
                     colaboradorId: colaborador.id,
-                    identificacao: identificacaoPedido,
+                    identificacao,
                   });
-                  setPedido("");
+                  return ok === false ? "Não foi possível solicitar o documento." : null;
                 }}
-              >
-                <input className={INPUT} placeholder="Documento a solicitar" value={pedido} onChange={(event) => setPedido(event.target.value)} required />
-                <button type="submit" className="rounded-xl border border-[#DCE5F4] px-4 py-2 text-sm font-semibold text-[#101D4A] disabled:opacity-60" disabled={salvando}>
-                  Solicitar documento
-                </button>
-              </form>
-              <ul className="space-y-3">
-                {documentosPessoa.map((item) => {
-                  const historico = documentosRhEventos.filter((evento) => evento.documentoId === item.id);
-                  const situacao = item.situacao || "recebido";
-                  return (
-                    <li key={item.id} className="rounded-xl border border-[#DCE5F4] px-3 py-2 text-sm">
-                      <p className="font-semibold text-[#101D4A]">{item.identificacao}</p>
-                      <p className="text-xs text-slate-500">
-                        {SITUACAO_DOCUMENTO_RH_LABEL[situacao]}
-                        {item.arquivoNome ? ` · ${item.arquivoNome}` : ""}
-                      </p>
-                      {item.observacao ? (
-                        <p className="mt-1 text-xs text-amber-800">{item.observacao}</p>
-                      ) : null}
-                      {item.arquivoPath ? (
-                        <button type="button" className="btn mt-2" onClick={() => void abrirArquivo("rh", item.id)}>
-                          Abrir arquivo
-                        </button>
-                      ) : null}
-                      {situacao === "recebido" ? (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            className="rounded-xl bg-[#101D4A] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
-                            disabled={salvando}
-                            onClick={() => onEnviar({ acao: "conferir_documento", id: item.id })}
-                          >
-                            Conferir
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded-xl border border-[#DCE5F4] px-3 py-1.5 text-xs font-semibold text-[#101D4A]"
-                            onClick={() => {
-                              setReenvioId(item.id);
-                              setReenvioTexto("");
-                            }}
-                          >
-                            Pedir reenvio
-                          </button>
-                        </div>
-                      ) : null}
-                      {reenvioId === item.id ? (
-                        <form
-                          className="mt-2 grid gap-2"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            onEnviar({
-                              acao: "solicitar_reenvio",
-                              id: item.id,
-                              observacao: reenvioTexto,
-                            });
-                            setReenvioId(null);
-                            setReenvioTexto("");
-                          }}
-                        >
-                          <textarea
-                            className="min-h-16 w-full rounded-xl border border-[#DCE5F4] px-3 py-2 text-sm"
-                            value={reenvioTexto}
-                            onChange={(event) => setReenvioTexto(event.target.value)}
-                            placeholder="Observação visível para a AGROVIAS"
-                            required
-                          />
-                          <button type="submit" className="rounded-xl bg-[#4945FF] px-3 py-1.5 text-xs font-semibold text-white" disabled={salvando}>
-                            Enviar pedido de reenvio
-                          </button>
-                        </form>
-                      ) : null}
-                      {historico.length > 0 ? (
-                        <ul className="mt-2 space-y-1 text-xs text-slate-500">
-                          {historico.map((evento) => (
-                            <li key={evento.id}>
-                              {formatDateIsoToBR(evento.registradoEm.slice(0, 10))} · {SITUACAO_DOCUMENTO_RH_LABEL[evento.situacao]}
-                              {evento.responsavel ? ` · ${evento.responsavel}` : ""}
-                              {evento.observacao ? ` · ${evento.observacao}` : ""}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </li>
-                  );
-                })}
-                {documentosPessoa.length === 0 ? (
-                  <li className="text-sm text-slate-500">Nenhum documento de RH nesta ficha.</li>
-                ) : null}
-              </ul>
+              />
             </section>
           ) : null}
         </div>

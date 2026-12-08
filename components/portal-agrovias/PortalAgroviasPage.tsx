@@ -8,6 +8,8 @@ import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoP
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
+import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import type { EnvioDocumentoRh } from "@/lib/documentos-rh";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
 import type { VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
 import {
@@ -26,20 +28,18 @@ async function lerJson<T extends { error?: string }>(resposta: Response, fallbac
 
 type Documento = {
   id: string;
+  colaboradorId: string;
   identificacao: string;
-  situacao: string;
-  situacaoLabel: string;
-  observacao: string | null;
+  categoria: string | null;
+  incluidoEm: string;
   arquivoNome: string;
-  podeEnviar: boolean;
-  podeAbrir: boolean;
-  historico: {
-    id: string;
-    situacao: string;
-    observacao: string | null;
-    responsavel: string | null;
-    registradoEm: string;
-  }[];
+  temArquivo: boolean;
+  situacao: "aguardando_envio" | "recebido" | "conferido" | "reenvio_solicitado";
+  observacao: string | null;
+  enviadoEm: string | null;
+  enviadoPor: string | null;
+  origem: "navarro" | "agrovias" | null;
+  vigente: boolean;
 };
 
 type DocumentoSst = {
@@ -155,7 +155,6 @@ export function PortalAgroviasPage() {
   const [fichaId, setFichaId] = useState<string | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [aba, setAba] = useState<Aba>("obras");
-  const [enviando, setEnviando] = useState(false);
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
   const pedidoFicha = useRef(0);
@@ -238,12 +237,14 @@ export function PortalAgroviasPage() {
     return () => window.removeEventListener("keydown", aoTeclar, true);
   }, [fichaId, fechar]);
 
-  async function abrir(id: string, abaInicial: Aba = "obras") {
+  async function abrir(id: string, opcoes?: { manterAba?: boolean; aba?: Aba }): Promise<string | null> {
     const pedido = ++pedidoFicha.current;
     scrollRef.current = listaRef.current?.scrollTop ?? 0;
-    setFicha(null);
-    setFichaId(id);
-    setAba(abaInicial);
+    if (!opcoes?.manterAba) {
+      setFicha(null);
+      setFichaId(id);
+      setAba(opcoes?.aba ?? "obras");
+    }
     setErro("");
     try {
       const resposta = await fetch(`/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}`, {
@@ -253,47 +254,64 @@ export function PortalAgroviasPage() {
         resposta,
         "Não foi possível abrir a ficha."
       );
-      if (pedido !== pedidoFicha.current) return;
+      if (pedido !== pedidoFicha.current) return null;
       if (!resposta.ok || !json.ficha || json.ficha.colaborador.id !== id) {
-        setErro(json.error || "Não foi possível abrir a ficha.");
-        setFichaId(null);
-        return;
+        const mensagem = json.error || "Não foi possível abrir a ficha.";
+        if (!opcoes?.manterAba) {
+          setErro(mensagem);
+          setFichaId(null);
+        }
+        return mensagem;
       }
       setFicha(json.ficha);
+      return null;
     } catch (falha: unknown) {
-      if (pedido !== pedidoFicha.current) return;
-      setErro(falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.");
-      setFichaId(null);
+      if (pedido !== pedidoFicha.current) return null;
+      const mensagem = falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
+      if (!opcoes?.manterAba) {
+        setErro(mensagem);
+        setFichaId(null);
+      }
+      return mensagem;
     }
   }
 
-  async function enviar(documentoId: string, arquivo: File) {
-    setEnviando(true);
-    setErro("");
+  async function enviarRh(envio: EnvioDocumentoRh): Promise<string | null> {
+    if (!fichaId) return "Abra a ficha novamente.";
     const dados = new FormData();
-    dados.set("documentoId", documentoId);
-    dados.set("arquivo", arquivo);
-    const resposta = await fetch("/api/portal-agrovias/documento", { method: "POST", body: dados });
-    const json = await lerJson<{ error?: string }>(resposta, "Não foi possível enviar o documento.");
-    setEnviando(false);
-    if (!resposta.ok) {
-      setErro(json.error || "Não foi possível enviar o documento.");
-      return;
+    dados.set("colaboradorId", fichaId);
+    dados.set("arquivo", envio.arquivo);
+    if (envio.categoria) dados.set("categoria", envio.categoria);
+    if (envio.identificacao) dados.set("identificacao", envio.identificacao);
+    if (envio.substituirId) dados.set("substituirId", envio.substituirId);
+    if (envio.documentoId) dados.set("documentoId", envio.documentoId);
+    try {
+      const resposta = await fetch("/api/portal-agrovias/documento", { method: "POST", body: dados });
+      const json = await lerJson<{ error?: string }>(resposta, "Não foi possível enviar o documento.");
+      if (!resposta.ok) return json.error || "Não foi possível enviar o documento.";
+      const atualizacao = await abrir(fichaId, { manterAba: true });
+      return atualizacao ? "O arquivo foi enviado, mas a lista não atualizou." : null;
+    } catch (falha: unknown) {
+      return falha instanceof Error ? falha.message : "Não foi possível enviar o documento.";
     }
-    if (fichaId) await abrir(fichaId, aba);
   }
 
-  async function abrirArquivo(id: string) {
-    const resposta = await fetch(`/api/portal-agrovias/arquivo?id=${encodeURIComponent(id)}`);
-    const json = await lerJson<{ url?: string; error?: string }>(
-      resposta,
-      "Não foi possível abrir o arquivo."
-    );
-    if (!resposta.ok || !json.url) {
-      setErro(json.error || "Não foi possível abrir o arquivo.");
-      return;
+  async function abrirArquivo(id: string, baixar = false): Promise<string | null> {
+    try {
+      const resposta = await fetch(
+        `/api/portal-agrovias/arquivo?id=${encodeURIComponent(id)}&baixar=${baixar ? "1" : "0"}`
+      );
+      const json = await lerJson<{ url?: string; error?: string }>(
+        resposta,
+        "Não foi possível abrir o arquivo."
+      );
+      if (!resposta.ok || !json.url) return json.error || "Não foi possível abrir o arquivo.";
+      const janela = window.open(json.url, "_blank", "noopener,noreferrer");
+      if (!janela) return "Não foi possível abrir o arquivo.";
+      return null;
+    } catch (falha: unknown) {
+      return falha instanceof Error ? falha.message : "Não foi possível abrir o arquivo.";
     }
-    window.open(json.url, "_blank", "noopener");
   }
 
   async function baixarPublicacao(caminho: string) {
@@ -358,9 +376,8 @@ export function PortalAgroviasPage() {
             fechar={fechar}
             aba={aba}
             setAba={setAba}
-            enviando={enviando}
-            onAbrirArquivo={(id) => void abrirArquivo(id)}
-            onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+            onAbrirArquivo={abrirArquivo}
+            onEnviar={enviarRh}
             onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
             className=""
           />
@@ -371,7 +388,7 @@ export function PortalAgroviasPage() {
               visao={visao}
               carregando={carregando}
               fichaAberta={Boolean(fichaId)}
-              onAbrirColaborador={(id, abaDestino) => void abrir(id, abaDestino)}
+              onAbrirColaborador={(id, abaDestino) => void abrir(id, { aba: abaDestino })}
               onBaixar={(caminho) => void baixarPublicacao(caminho)}
             />
             <FichaPortalColaborador
@@ -383,9 +400,8 @@ export function PortalAgroviasPage() {
               fechar={fechar}
               aba={aba}
               setAba={setAba}
-              enviando={enviando}
-              onAbrirArquivo={(id) => void abrirArquivo(id)}
-              onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+              onAbrirArquivo={abrirArquivo}
+              onEnviar={enviarRh}
               onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
               className=""
             />
@@ -410,9 +426,8 @@ export function PortalAgroviasPage() {
               fechar={fechar}
               aba={aba}
               setAba={setAba}
-              enviando={enviando}
-              onAbrirArquivo={(id) => void abrirArquivo(id)}
-              onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+              onAbrirArquivo={abrirArquivo}
+              onEnviar={enviarRh}
               onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
               className=""
             />
@@ -609,7 +624,6 @@ function FichaPortalColaborador({
   fechar,
   aba,
   setAba,
-  enviando,
   onAbrirArquivo,
   onEnviar,
   onBaixarAso,
@@ -623,9 +637,8 @@ function FichaPortalColaborador({
   fechar: () => void;
   aba: Aba;
   setAba: (aba: Aba) => void;
-  enviando: boolean;
-  onAbrirArquivo: (id: string) => void;
-  onEnviar: (id: string, arquivo: File) => void;
+  onAbrirArquivo: (id: string, baixar: boolean) => Promise<string | null>;
+  onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onBaixarAso: (id: string) => void;
   className: string;
 }) {
@@ -727,7 +740,17 @@ function FichaPortalColaborador({
             {aba === "esocial" ? <PainelEsocial ficha={ficha} /> : null}
             {aba === "cursos" ? <PainelCursos ficha={ficha} /> : null}
             {aba === "rh" ? (
-              <PainelRh ficha={ficha} enviando={enviando} onAbrir={onAbrirArquivo} onEnviar={onEnviar} />
+              <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
+                <h3 className="font-semibold text-[#101D4A]">Documentos de RH</h3>
+                <div className="mt-3">
+                  <ListaDocumentosRh
+                    modo="portal"
+                    documentos={ficha.documentos}
+                    onEnviar={onEnviar}
+                    onAbrir={onAbrirArquivo}
+                  />
+                </div>
+              </section>
             ) : null}
           </>
         ) : null}
@@ -810,77 +833,6 @@ function PainelCursos({ ficha }: { ficha: Ficha }) {
       </ul>
     </section>
   );
-}
-
-function PainelRh({
-  ficha,
-  enviando,
-  onAbrir,
-  onEnviar,
-}: {
-  ficha: Ficha;
-  enviando: boolean;
-  onAbrir: (id: string) => void;
-  onEnviar: (id: string, arquivo: File) => void;
-}) {
-  return (
-    <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-      <h3 className="font-semibold text-[#101D4A]">Documentos solicitados</h3>
-      <ul className="mt-3 space-y-2">
-        {ficha.documentos.map((documento) => (
-          <li key={documento.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E6EAF2] px-3 py-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3F6FD] text-[#101D4A]" aria-hidden>
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <path d="M7 3.5h7l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-10.5A1.5 1.5 0 0 1 5.5 20V5A1.5 1.5 0 0 1 7 3.5z" />
-                <path d="M14 3.5V9h5" />
-              </svg>
-            </span>
-            <span className="min-w-0 flex-1 break-words font-medium text-[#101D4A]">{documento.identificacao}</span>
-            <StatusDocumento situacao={documento.situacao} label={documento.situacaoLabel} />
-            {documento.podeAbrir ? (
-              <button type="button" className="text-xs font-semibold text-[#4945FF]" onClick={() => onAbrir(documento.id)}>
-                Abrir arquivo
-              </button>
-            ) : null}
-            {documento.podeEnviar ? (
-              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#E6EAF2] bg-white px-3 py-1.5 text-xs font-semibold text-[#101D4A] shadow-sm">
-                <span aria-hidden>↑</span>
-                {documento.situacao === "reenvio_solicitado" ? "Reenviar arquivo" : "Anexar arquivo"}
-                <input
-                  type="file"
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  disabled={enviando}
-                  aria-label={documento.situacao === "reenvio_solicitado" ? "Reenviar arquivo" : "Anexar arquivo"}
-                  onChange={(event) => {
-                    const arquivo = event.currentTarget.files?.[0];
-                    if (arquivo) onEnviar(documento.id, arquivo);
-                    event.currentTarget.value = "";
-                  }}
-                />
-              </label>
-            ) : null}
-            {documento.observacao ? (
-              <p className="w-full text-xs text-amber-800">{documento.observacao}</p>
-            ) : null}
-          </li>
-        ))}
-        {ficha.documentos.length === 0 ? <li className="text-sm text-slate-500">Nenhum documento solicitado.</li> : null}
-      </ul>
-    </section>
-  );
-}
-
-function StatusDocumento({ situacao, label }: { situacao: string; label: string }) {
-  const classe =
-    situacao === "conferido"
-      ? "bg-emerald-50 text-emerald-700"
-      : situacao === "reenvio_solicitado"
-        ? "bg-orange-50 text-orange-700"
-        : situacao === "recebido"
-          ? "bg-sky-50 text-sky-800"
-          : "bg-amber-50 text-amber-800";
-  return <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${classe}`}>{label}</span>;
 }
 
 function ListaExames({

@@ -1,6 +1,10 @@
 import "server-only";
 
 import { erroConferenciaDocumento } from "@/lib/acesso-externo-agrovias";
+import {
+  categoriaClaraDocumentoRh,
+  nomeCategoriaDocumentoRh,
+} from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { isPerfilAdmin } from "@/lib/permissions";
 import type { AuditoriaUsuarioContext } from "@/lib/auditoria";
@@ -353,7 +357,7 @@ export async function carregarGestaoPlataformas(params: {
     admin
       .from("gestao_plataforma_documentos_rh")
       .select(
-        "id, colaborador_id, identificacao, incluido_em, arquivo_nome, arquivo_path, situacao, observacao"
+        "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente"
       )
       .eq("cliente_id", clienteId)
       .order("incluido_em", { ascending: false }),
@@ -478,11 +482,16 @@ export async function carregarGestaoPlataformas(params: {
           id: String(row.id),
           colaboradorId: texto(row.colaborador_id),
           identificacao: texto(row.identificacao),
+          categoria: row.categoria ? texto(row.categoria) : null,
           incluidoEm: String(row.incluido_em ?? ""),
           arquivoNome: texto(row.arquivo_nome),
           arquivoPath: texto(row.arquivo_path),
           situacao: (texto(row.situacao) || "recebido") as SituacaoDocumentoRh,
           observacao: row.observacao ? texto(row.observacao) : null,
+          enviadoEm: row.enviado_em ? String(row.enviado_em) : null,
+          enviadoPor: row.enviado_por ? texto(row.enviado_por) || null : null,
+          origem: row.origem === "navarro" || row.origem === "agrovias" ? row.origem : null,
+          vigente: row.vigente !== false,
         })
       ),
       documentosRhEventos: (eventosDocumento ?? []).map(
@@ -1240,10 +1249,14 @@ async function tratarDocumentoRh(params: {
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const { admin, escopoClienteId, acao, responsavel } = params;
   if (acao.acao === "solicitar_documento") {
-    const identificacao = acao.identificacao.trim();
-    if (identificacao.length < 2) {
+    const identificacaoInformada = acao.identificacao.trim();
+    if (identificacaoInformada.length < 2) {
       return { ok: false, status: 400, error: "Informe o documento solicitado." };
     }
+    const categoriaPedido = categoriaClaraDocumentoRh(identificacaoInformada);
+    const identificacao = categoriaPedido
+      ? nomeCategoriaDocumentoRh(categoriaPedido) ?? identificacaoInformada
+      : identificacaoInformada;
     const { colaboradores } = await listarColaboradoresPortal(escopoClienteId);
     if (!colaboradores.some((linha) => linha.id === acao.colaboradorId.trim())) {
       return { ok: false, status: 404, error: "Colaborador não encontrado." };
@@ -1254,6 +1267,7 @@ async function tratarDocumentoRh(params: {
         cliente_id: escopoClienteId,
         colaborador_id: acao.colaboradorId.trim(),
         identificacao,
+        categoria: categoriaPedido,
         situacao: "aguardando_envio",
         arquivo_path: null,
         arquivo_nome: null,

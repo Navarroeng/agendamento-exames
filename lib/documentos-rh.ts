@@ -1,0 +1,231 @@
+import {
+  ANEXO_GESTAO_MAX_BYTES,
+  type DocumentoRhRegistro,
+  type SituacaoDocumentoRh,
+} from "@/lib/gestao-plataformas";
+
+export const CATEGORIAS_DOCUMENTO_RH = [
+  { id: "aso_assinado", nome: "ASO Assinado" },
+  { id: "comprovante_registro", nome: "Comprovante de Registro" },
+  { id: "ficha_epis", nome: "Ficha de EPIs assinada" },
+  { id: "foto_3x4", nome: "Foto 3x4" },
+  { id: "os", nome: "O.S." },
+  { id: "rg", nome: "RG" },
+  { id: "cpf", nome: "CPF" },
+  { id: "cnh", nome: "CNH" },
+] as const;
+
+export type CategoriaDocumentoRh = (typeof CATEGORIAS_DOCUMENTO_RH)[number]["id"];
+export type OrigemDocumentoRh = "navarro" | "agrovias";
+
+export const LIMITE_ANEXO_RH_TEXTO = "PDF, JPG ou PNG, até 10 MB.";
+export const ACCEPT_ANEXO_RH = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+
+const ALIAS_CATEGORIA: Record<string, CategoriaDocumentoRh> = {
+  "aso assinado": "aso_assinado",
+  "comprovante de registro": "comprovante_registro",
+  "ficha de epis assinada": "ficha_epis",
+  "ficha de epi assinada": "ficha_epis",
+  "foto 3x4": "foto_3x4",
+  "foto 3 x 4": "foto_3x4",
+  os: "os",
+  rg: "rg",
+  cpf: "cpf",
+  cnh: "cnh",
+};
+
+export type DocumentoRhVisao = {
+  id: string;
+  colaboradorId: string;
+  identificacao: string;
+  categoria: string | null;
+  incluidoEm: string;
+  arquivoNome: string;
+  temArquivo: boolean;
+  situacao: SituacaoDocumentoRh;
+  observacao: string | null;
+  enviadoEm: string | null;
+  enviadoPor: string | null;
+  origem: OrigemDocumentoRh | null;
+  vigente: boolean;
+};
+
+export type EnvioDocumentoRh = {
+  arquivo: File;
+  categoria: CategoriaDocumentoRh | null;
+  identificacao: string;
+  substituirId: string | null;
+  documentoId: string | null;
+};
+
+export type GrupoDocumentosRh = {
+  arquivos: DocumentoRhVisao[];
+  historico: DocumentoRhVisao[];
+};
+
+export type ListaDocumentosRh = {
+  categorias: ({ id: CategoriaDocumentoRh; nome: string } & GrupoDocumentosRh)[];
+  outros: GrupoDocumentosRh;
+  solicitacoes: DocumentoRhVisao[];
+};
+
+export function normalizarIdentificacaoRh(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\./g, "")
+    .replace(/[-_/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function categoriaDocumentoRhValida(id: string): id is CategoriaDocumentoRh {
+  return CATEGORIAS_DOCUMENTO_RH.some((item) => item.id === id);
+}
+
+export function nomeCategoriaDocumentoRh(id: string | null | undefined): string | null {
+  return CATEGORIAS_DOCUMENTO_RH.find((item) => item.id === id)?.nome ?? null;
+}
+
+export function categoriaClaraDocumentoRh(identificacao: string): CategoriaDocumentoRh | null {
+  return ALIAS_CATEGORIA[normalizarIdentificacaoRh(identificacao)] ?? null;
+}
+
+export function origemDocumentoRh(valor: unknown): OrigemDocumentoRh | null {
+  return valor === "navarro" || valor === "agrovias" ? valor : null;
+}
+
+export function rotuloOrigemDocumentoRh(origem: OrigemDocumentoRh | null): string | null {
+  if (origem === "navarro") return "Navarro";
+  if (origem === "agrovias") return "AgroVias";
+  return null;
+}
+
+export function rotuloSituacaoArquivoRh(situacao: SituacaoDocumentoRh): string {
+  if (situacao === "conferido") return "Conferido";
+  if (situacao === "reenvio_solicitado") return "Reenvio solicitado";
+  if (situacao === "aguardando_envio") return "Aguardando envio";
+  return "Anexado";
+}
+
+export function formatarDataHoraRh(iso: string | null | undefined): string {
+  if (!iso) return "Não informado";
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) return "Não informado";
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(data);
+}
+
+export function descricaoEnvioRh(
+  doc: Pick<DocumentoRhVisao, "enviadoPor" | "enviadoEm" | "incluidoEm" | "origem">
+): string {
+  const quem = doc.enviadoPor?.trim() || "Não informado";
+  const origem = rotuloOrigemDocumentoRh(doc.origem);
+  const quando = formatarDataHoraRh(doc.enviadoEm || doc.incluidoEm);
+  return [quem, origem, quando].filter(Boolean).join(" · ");
+}
+
+export function grupoDocumentoRh(doc: {
+  categoria: string | null;
+  identificacao: string;
+}): CategoriaDocumentoRh | "outros" {
+  if (doc.categoria && categoriaDocumentoRhValida(doc.categoria)) return doc.categoria;
+  return categoriaClaraDocumentoRh(doc.identificacao) ?? "outros";
+}
+
+export function validarAnexoDocumentoRh(params: {
+  nome: string;
+  tipo: string;
+  tamanho: number;
+}): string | null {
+  if (!params.nome.trim() || params.tamanho <= 0) return "Selecione o arquivo.";
+  if (params.tamanho > ANEXO_GESTAO_MAX_BYTES) return "O arquivo precisa ter até 10 MB.";
+  const nome = params.nome.trim().toLowerCase();
+  const extensao = nome.split(".").pop() ?? "";
+  if (!["pdf", "jpg", "jpeg", "png"].includes(extensao)) {
+    return "Envie um arquivo PDF, JPG ou PNG.";
+  }
+  const tipo = params.tipo.trim().toLowerCase();
+  if (tipo && tipo !== "application/octet-stream") {
+    const esperado =
+      extensao === "pdf" ? "application/pdf" : extensao === "png" ? "image/png" : "image/jpeg";
+    if (tipo !== esperado) return "Envie um arquivo PDF, JPG ou PNG.";
+  }
+  return null;
+}
+
+export function tipoConteudoDocumentoRh(nome: string, tipo: string): string {
+  const informado = tipo.trim().toLowerCase();
+  if (informado === "application/pdf" || informado === "image/jpeg" || informado === "image/png") {
+    return informado;
+  }
+  const extensao = nome.trim().toLowerCase().split(".").pop();
+  if (extensao === "pdf") return "application/pdf";
+  if (extensao === "png") return "image/png";
+  return "image/jpeg";
+}
+
+function instanteDocumento(doc: DocumentoRhVisao): number {
+  const valor = Date.parse(doc.enviadoEm || doc.incluidoEm);
+  return Number.isNaN(valor) ? 0 : valor;
+}
+
+function ordenarDocumentos(lista: DocumentoRhVisao[]): DocumentoRhVisao[] {
+  return [...lista].sort((a, b) => instanteDocumento(b) - instanteDocumento(a));
+}
+
+export function visaoDocumentoRh(doc: DocumentoRhRegistro): DocumentoRhVisao {
+  return {
+    id: doc.id,
+    colaboradorId: doc.colaboradorId,
+    identificacao: doc.identificacao,
+    categoria: doc.categoria,
+    incluidoEm: doc.incluidoEm,
+    arquivoNome: doc.arquivoNome,
+    temArquivo: Boolean(doc.arquivoPath),
+    situacao: doc.situacao,
+    observacao: doc.observacao,
+    enviadoEm: doc.enviadoEm,
+    enviadoPor: doc.enviadoPor,
+    origem: doc.origem,
+    vigente: doc.vigente,
+  };
+}
+
+export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): ListaDocumentosRh {
+  const categorias = CATEGORIAS_DOCUMENTO_RH.map((categoria) => ({
+    ...categoria,
+    arquivos: [] as DocumentoRhVisao[],
+    historico: [] as DocumentoRhVisao[],
+  }));
+  const porId = new Map(categorias.map((item) => [item.id, item]));
+  const outros: GrupoDocumentosRh = { arquivos: [], historico: [] };
+  const solicitacoes: DocumentoRhVisao[] = [];
+
+  for (const doc of documentos) {
+    if (!doc.temArquivo) {
+      solicitacoes.push(doc);
+      continue;
+    }
+    const destino = grupoDocumentoRh(doc);
+    const grupo = destino === "outros" ? outros : porId.get(destino)!;
+    if (doc.vigente === false) grupo.historico.push(doc);
+    else grupo.arquivos.push(doc);
+  }
+
+  for (const categoria of categorias) {
+    categoria.arquivos = ordenarDocumentos(categoria.arquivos);
+    categoria.historico = ordenarDocumentos(categoria.historico);
+  }
+  outros.arquivos = ordenarDocumentos(outros.arquivos);
+  outros.historico = ordenarDocumentos(outros.historico);
+  solicitacoes.sort((a, b) => instanteDocumento(a) - instanteDocumento(b));
+  return { categorias, outros, solicitacoes };
+}
