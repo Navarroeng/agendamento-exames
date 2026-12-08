@@ -44,8 +44,8 @@ export function ClinicaExamesLinkedTable({
           <tr className="border-b border-app-line bg-[#f8faff]">
             {[
               "Exame",
-              "Custo clínica",
               "Valor Navarro",
+              "Custo clínica",
               "Lucro est.",
               "Prazo",
               "Status",
@@ -93,20 +93,6 @@ export function ClinicaExamesLinkedTable({
                     {isEditing ? (
                       <input
                         className="field-input !h-9 w-full min-w-[100px] text-sm"
-                        value={editCusto}
-                        placeholder="R$ 0,00"
-                        onChange={(e) => onEditCustoChange(e.target.value)}
-                      />
-                    ) : (
-                      <span className="text-[13px] font-semibold text-[#ea580c]">
-                        {formatCurrency(Number(item.custo_clinica))}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    {isEditing ? (
-                      <input
-                        className="field-input !h-9 w-full min-w-[100px] text-sm"
                         value={editValorNavarro}
                         placeholder="R$ 0,00"
                         onChange={(e) =>
@@ -116,6 +102,20 @@ export function ClinicaExamesLinkedTable({
                     ) : (
                       <span className="text-[13px] font-semibold text-navy">
                         {formatCurrency(valorNavarro)}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    {isEditing ? (
+                      <input
+                        className="field-input !h-9 w-full min-w-[100px] text-sm"
+                        value={editCusto}
+                        placeholder="R$ 0,00"
+                        onChange={(e) => onEditCustoChange(e.target.value)}
+                      />
+                    ) : (
+                      <span className="text-[13px] font-semibold text-[#ea580c]">
+                        {formatCurrency(Number(item.custo_clinica))}
                       </span>
                     )}
                   </td>
