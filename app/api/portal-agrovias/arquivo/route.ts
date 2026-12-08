@@ -6,8 +6,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const id = new URL(request.url).searchParams.get("id") ?? "";
-    const resultado = await urlDocumentoPortalAgrovias(id);
+    const url = new URL(request.url);
+    const id = url.searchParams.get("id") ?? "";
+    const resultado = await urlDocumentoPortalAgrovias(id, url.searchParams.get("baixar") === "1");
     if (!resultado.ok) {
       return NextResponse.json({ error: resultado.error }, { status: resultado.status });
     }

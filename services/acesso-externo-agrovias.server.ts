@@ -1,22 +1,18 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import {
   acessoExternoVigente,
   agendamentosVisiveisExternos,
   arquivoRhLiberado,
   colaboradorNoCadastro,
   cursosVisiveisExternos,
-  podeEnviarDocumentoRh,
 } from "@/lib/acesso-externo-agrovias";
+import { categoriaDocumentoRhValida } from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
   rotuloSituacaoPeriodo,
   situacaoPeriodoAlocacao,
-  caminhoAnexoGestaoPermitido,
   liberacoesVigentes,
-  SITUACAO_DOCUMENTO_RH_LABEL,
-  validarAnexoGestao,
   type AlocacaoRegistro,
   type LiberacaoRegistro,
   type ObraRegistro,
@@ -30,6 +26,7 @@ import {
   fecharPeriodosVencidos,
   resolverEscopoGestaoPlataformas,
 } from "@/services/gestao-plataformas.server";
+import { registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
 import { detalheObraPortal, montarListasPortal } from "@/lib/portal-agrovias-obras";
@@ -47,16 +44,6 @@ export type AcessoExternoResolvido = {
   clienteId: string;
   clienteNome: string;
 };
-
-function nomeSeguro(nome: string): string {
-  const base = nome
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(-80);
-  return base || "arquivo";
-}
 
 export async function resolverAcessoExternoAgrovias(): Promise<
   | { ok: true; acesso: AcessoExternoResolvido }
@@ -436,7 +423,7 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
   const clienteId = acesso.acesso.clienteId;
   const hoje = todayIsoSaoPaulo();
   await fecharPeriodosVencidos(admin, clienteId, hoje);
-  const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, documentosRes, eventosRes] =
+  const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, documentosRes] =
     await Promise.all([
       admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId),
       admin.from("gestao_plataformas").select("id, nome").eq("cliente_id", clienteId),
@@ -464,16 +451,10 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
         .eq("colaborador_id", colaborador.id),
       admin
         .from("gestao_plataforma_documentos_rh")
-        .select("id, identificacao, incluido_em, arquivo_nome, arquivo_path, situacao, observacao")
+        .select("id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente")
         .eq("cliente_id", clienteId)
         .eq("colaborador_id", colaborador.id)
         .order("incluido_em", { ascending: false }),
-      admin
-        .from("gestao_plataforma_documento_rh_eventos")
-        .select("id, documento_id, situacao, observacao, responsavel, registrado_em")
-        .eq("cliente_id", clienteId)
-        .order("registrado_em", { ascending: false })
-        .limit(200),
     ]);
 
   const alocacoes: AlocacaoRegistro[] = (alocacoesRes.data ?? []).map((row) => ({
@@ -515,7 +496,9 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
       validade: row.validade ? String(row.validade).slice(0, 10) : null,
     })),
   });
-  const eventos = eventosRes.data ?? [];
+  if (documentosRes.error) {
+    return { ok: false as const, status: 503, error: "Não foi possível carregar os documentos de RH." };
+  }
   const complementos = await complementosFichaPortal({
     clienteId,
     clienteNome: acesso.acesso.clienteNome,
@@ -551,25 +534,21 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
       cursos,
       documentos: (documentosRes.data ?? []).map((row) => {
         const situacao = (String(row.situacao || "recebido") as SituacaoDocumentoRh);
-        const historico = eventos
-          .filter((evento) => String(evento.documento_id) === String(row.id))
-          .map((evento) => ({
-            id: String(evento.id),
-            situacao: SITUACAO_DOCUMENTO_RH_LABEL[String(evento.situacao) as SituacaoDocumentoRh] ?? "Recebido",
-            observacao: evento.observacao ? String(evento.observacao) : null,
-            responsavel: evento.responsavel ? String(evento.responsavel) : null,
-            registradoEm: String(evento.registrado_em),
-          }));
+        const origem = row.origem === "navarro" || row.origem === "agrovias" ? row.origem : null;
         return {
           id: String(row.id),
-          identificacao: String(row.identificacao),
-          situacao,
-          situacaoLabel: SITUACAO_DOCUMENTO_RH_LABEL[situacao] ?? "Recebido",
-          observacao: row.observacao ? String(row.observacao) : null,
+          colaboradorId: colaborador.id,
+          identificacao: String(row.identificacao ?? ""),
+          categoria: row.categoria ? String(row.categoria) : null,
+          incluidoEm: String(row.incluido_em ?? ""),
           arquivoNome: row.arquivo_nome ? String(row.arquivo_nome) : "",
-          podeEnviar: podeEnviarDocumentoRh(situacao),
-          podeAbrir: Boolean(row.arquivo_path),
-          historico,
+          temArquivo: Boolean(row.arquivo_path),
+          situacao,
+          observacao: row.observacao ? String(row.observacao) : null,
+          enviadoEm: row.enviado_em ? String(row.enviado_em) : null,
+          enviadoPor: row.enviado_por ? String(row.enviado_por) : null,
+          origem,
+          vigente: row.vigente !== false,
         };
       }),
     },
@@ -577,75 +556,55 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
 }
 
 export async function enviarDocumentoPortalAgrovias(params: {
-  documentoId: string;
+  colaboradorId?: string | null;
+  documentoId?: string | null;
+  categoria?: string | null;
+  identificacao?: string | null;
+  substituirId?: string | null;
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
 }) {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
-  const erroArquivo = validarAnexoGestao({
-    nome: params.arquivo.nome,
-    tipo: params.arquivo.tipo,
-    tamanho: params.arquivo.bytes.byteLength,
-  });
-  if (erroArquivo) return { ok: false as const, status: 400, error: erroArquivo };
-
+  const categoriaBruta = String(params.categoria ?? "").trim();
+  const categoria = categoriaBruta && categoriaDocumentoRhValida(categoriaBruta) ? categoriaBruta : null;
+  if (categoriaBruta && !categoria) {
+    return { ok: false as const, status: 400, error: "Categoria de documento inválida." };
+  }
   const admin = createAdminClient();
-  const { data: documento } = await admin
-    .from("gestao_plataforma_documentos_rh")
-    .select("id, colaborador_id, situacao, cliente_id")
-    .eq("id", params.documentoId)
-    .eq("cliente_id", acesso.acesso.clienteId)
-    .maybeSingle();
-  if (!documento) return { ok: false as const, status: 404, error: "Documento não encontrado." };
-  const colaborador = await colaboradorDoEscopo(acesso.acesso.clienteId, String(documento.colaborador_id));
+  let colaboradorId = String(params.colaboradorId ?? "").trim();
+  const documentoId = String(params.documentoId ?? "").trim();
+  if (!colaboradorId && documentoId) {
+    const { data } = await admin
+      .from("gestao_plataforma_documentos_rh")
+      .select("colaborador_id")
+      .eq("id", documentoId)
+      .eq("cliente_id", acesso.acesso.clienteId)
+      .maybeSingle();
+    colaboradorId = data?.colaborador_id ? String(data.colaborador_id) : "";
+  }
+  const colaborador = await colaboradorDoEscopo(acesso.acesso.clienteId, colaboradorId);
   if (!colaborador) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
-  if (!podeEnviarDocumentoRh(String(documento.situacao) as SituacaoDocumentoRh)) {
-    return { ok: false as const, status: 409, error: "Este documento não está aguardando envio." };
-  }
-
-  const path = `${acesso.acesso.clienteId}/rh/${documento.id}/${randomUUID()}-${nomeSeguro(params.arquivo.nome)}`;
-  if (!caminhoAnexoGestaoPermitido({ path, clienteId: acesso.acesso.clienteId })) {
-    return { ok: false as const, status: 400, error: "Caminho de arquivo inválido." };
-  }
-  const { error: uploadErro } = await admin.storage.from(BUCKET).upload(path, params.arquivo.bytes, {
-    contentType: params.arquivo.tipo || "application/octet-stream",
-    upsert: false,
-  });
-  if (uploadErro) {
-    return { ok: false as const, status: 500, error: "Não foi possível guardar o documento." };
-  }
-  const agora = new Date().toISOString();
-  const { error } = await admin
-    .from("gestao_plataforma_documentos_rh")
-    .update({
-      arquivo_path: path,
-      arquivo_nome: params.arquivo.nome,
-      arquivo_tipo: params.arquivo.tipo || null,
-      arquivo_tamanho: params.arquivo.bytes.byteLength,
-      situacao: "recebido",
-      observacao: null,
-      enviado_em: agora,
-      enviado_por: acesso.acesso.nome,
-    })
-    .eq("id", documento.id)
-    .eq("cliente_id", acesso.acesso.clienteId);
-  if (error) return { ok: false as const, status: 409, error: "Não foi possível registrar o envio." };
-  await admin.from("gestao_plataforma_documento_rh_eventos").insert({
-    cliente_id: acesso.acesso.clienteId,
-    documento_id: documento.id,
-    situacao: "recebido",
+  return registrarDocumentoRhArquivo({
+    admin,
+    clienteId: acesso.acesso.clienteId,
+    colaboradorId,
+    categoria,
+    identificacao: params.identificacao ?? null,
+    documentoId: documentoId || null,
+    substituirId: String(params.substituirId ?? "").trim() || null,
+    origem: "agrovias",
     responsavel: acesso.acesso.nome,
+    arquivo: params.arquivo,
   });
-  return { ok: true as const };
 }
 
-export async function urlDocumentoPortalAgrovias(documentoId: string) {
+export async function urlDocumentoPortalAgrovias(documentoId: string, baixar = false) {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
   const admin = createAdminClient();
   const { data } = await admin
     .from("gestao_plataforma_documentos_rh")
-    .select("arquivo_path, colaborador_id, cliente_id")
+    .select("arquivo_path, arquivo_nome, colaborador_id, cliente_id")
     .eq("id", documentoId)
     .eq("cliente_id", acesso.acesso.clienteId)
     .maybeSingle();
@@ -656,7 +615,10 @@ export async function urlDocumentoPortalAgrovias(documentoId: string) {
   if (!arquivoRhLiberado({ path, clienteId: acesso.acesso.clienteId })) {
     return { ok: false as const, status: 403, error: "Arquivo fora do envio de RH." };
   }
-  const { data: assinado, error } = await admin.storage.from(BUCKET).createSignedUrl(path, 120);
+  const nome = String(data.arquivo_nome ?? "").trim() || "documento";
+  const { data: assinado, error } = await admin.storage
+    .from(BUCKET)
+    .createSignedUrl(path, 120, baixar ? { download: nome } : undefined);
   if (error || !assinado?.signedUrl) {
     return { ok: false as const, status: 404, error: "Arquivo não encontrado." };
   }
