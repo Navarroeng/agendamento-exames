@@ -741,7 +741,8 @@ await run("PDF pontual e mensalidade", async () => {
     assert.match(semDatas.texto, /pago à vista até 13\/10\/2026/);
     assert.doesNotMatch(semDatas.texto, /14\/10\/2026/);
     assert.doesNotMatch(semDatas.texto, /dia 10 de cada mês|dia 20 de cada mês/);
-    assert.match(semDatas.texto, /preparação da renovação/);
+    assert.match(semDatas.texto, /Não há cobrança automática de novo período/);
+    assert.doesNotMatch(semDatas.texto, /preparação da renovação/);
     buildContratoNavarroDocumento({
       orcamento: orcamentoAvista,
       aprovacao: makeAprovacao({
@@ -786,17 +787,23 @@ await run("PDF pontual e mensalidade", async () => {
       /Esse desconto refere-se apenas ao pagamento antecipado desta vigência/
     );
     assert.match(clausula4Avista, /Foi concedido desconto de/);
-    assert.match(clausula4Avista, /preparação da renovação/);
+    assert.match(clausula4Avista, /Não há cobrança automática de novo período/);
+    assert.doesNotMatch(clausula4Avista, /preparação da renovação/);
     assert.match(clausula4Avista, /quinto dia útil/);
-    assert.match(clausula7Avista, /Na renovação, o valor mensal será calculado/);
+    assert.match(
+      clausula7Avista,
+      /Se as partes ajustarem uma nova contratação por escrito, o valor mensal será calculado/
+    );
     assert.doesNotMatch(
       clausula7Avista,
       /O pagamento antecipado e o desconto são válidos somente para o período contratado/
     );
     assert.match(clausula4Avista, /válidos somente para a vigência paga/);
     assert.ok(
-      clausula7Avista.indexOf("automaticamente renovado") <
-        clausula7Avista.indexOf("Na renovação, o valor mensal será calculado")
+      clausula7Avista.indexOf("sem renovação automática") <
+        clausula7Avista.indexOf(
+          "Se as partes ajustarem uma nova contratação por escrito, o valor mensal será calculado"
+        )
     );
     assert.match(clausula7Avista, /desistência imotivada/);
     assert.match(semDatas.texto, /não gera devolução/);
@@ -804,7 +811,8 @@ await run("PDF pontual e mensalidade", async () => {
     assert.match(semDatas.texto, /limita-se ao período efetivamente pago antecipadamente/);
     assert.doesNotMatch(semDatas.texto, /mediante 12 \(doze\) mensalidades/);
     const renovacao = semDatas.texto.match(/automaticamente renovado/g) ?? [];
-    assert.equal(renovacao.length, 1);
+    assert.equal(renovacao.length, 0);
+    assert.match(semDatas.texto, /sem renovação automática/);
 
     const comDatas = buildContratoNavarroDocumento({
       orcamento: orcamentoAvista,
@@ -827,7 +835,8 @@ await run("PDF pontual e mensalidade", async () => {
     assert.match(comDatas.texto, /início em 01\/11\/2026/);
     assert.match(comDatas.texto, /término em 31\/10\/2027/);
     assert.doesNotMatch(comDatas.texto, /dia 10 de cada mês|dia 20 de cada mês/);
-    assert.match(comDatas.texto, /preparação da renovação/);
+    assert.match(comDatas.texto, /Não há cobrança automática de novo período/);
+    assert.doesNotMatch(comDatas.texto, /preparação da renovação/);
     assert.doesNotMatch(comDatas.texto, /não está definido nesta contratação/);
 
     const cinco = buildContratoNavarroDocumento({
@@ -910,7 +919,29 @@ await run("PDF pontual e mensalidade", async () => {
     assert.match(congelado.texto, /R\$ 150,00/);
     assert.match(congelado.texto, /R\$ 170,00/);
     assert.match(congelado.texto, /pago à vista até 13\/10\/2026/);
-    assert.match(congelado.texto, /preparação da renovação/);
+    assert.match(congelado.texto, /Não há cobrança automática de novo período/);
+    assert.doesNotMatch(congelado.texto, /preparação da renovação/);
+    const avistaEscolhaAutomatica = buildContratoNavarroDocumento({
+      orcamento: orcamentoAvista,
+      aprovacao: makeAprovacao({
+        quantidade_colaboradores: 1,
+        valor_final: 130,
+        mensalidade_pagamento: "avista",
+        mensalidade_valor_mensal: 130,
+        mensalidade_meses: 12,
+        mensalidade_valor_bruto: 1560,
+        mensalidade_desconto_valor: 160,
+        valor_avista: 1400,
+        mensalidade_renovacao_automatica: true,
+      }),
+      dataContrato: "2026-10-13",
+    });
+    assert.match(avistaEscolhaAutomatica.texto, /preparação da renovação/);
+    assert.match(avistaEscolhaAutomatica.texto, /automaticamente renovado/);
+    assert.doesNotMatch(
+      avistaEscolhaAutomatica.texto,
+      /será encerrado, sem renovação automática/
+    );
     assert.doesNotMatch(congelado.texto, /dia 10 de cada mês|dia 20 de cada mês/);
     assert.equal(congelado.parcelas.length, 1);
 
@@ -990,7 +1021,8 @@ await run("PDF pontual e mensalidade", async () => {
     assert.ok(rawAvista.includes("160"));
     assert.ok(rawAvista.includes("13/10/2026"));
     assert.ok(!rawAvista.includes("14/10/2026"));
-    assert.ok(rawAvista.includes("preparação da renovação") || rawAvista.includes("prepara"));
+    assert.ok(rawAvista.includes("sem renovação automática") || rawAvista.includes("renovacao automatica"));
+    assert.ok(!rawAvista.includes("preparação da renovação"));
     assert.ok(!rawAvista.includes("dia 10"));
     const espacamento = /([0-9.]+) Tc/g;
     let espaco: RegExpExecArray | null;

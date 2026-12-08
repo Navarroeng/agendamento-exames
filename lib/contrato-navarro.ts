@@ -107,6 +107,40 @@ export function renovacaoContratoSalva(
   return null;
 }
 
+/** Padrão só enquanto não há escolha gravada. Mensal segue automática; à vista, não. */
+export function padraoRenovacaoContratoGestao(
+  pagamento: string | null | undefined
+): RenovacaoContratoGestao {
+  return pagamento === "avista" ? "nao_automatica" : "automatica";
+}
+
+/**
+ * Opção exibida na aba Contrato.
+ * Escolha gravada vence o padrão. Contrato assinado sem escolha não inventa uma.
+ */
+export function exibicaoRenovacaoContrato(params: {
+  salva: boolean | null | undefined;
+  pagamento: string | null | undefined;
+  assinada: boolean;
+}): RenovacaoContratoGestao | null {
+  const salva = renovacaoContratoSalva(params.salva);
+  if (salva) return salva;
+  if (params.assinada) return null;
+  return padraoRenovacaoContratoGestao(params.pagamento);
+}
+
+/** Geração do PDF: escolha gravada; sem ela, o padrão da forma de pagamento. */
+export function renovacaoAutomaticaParaGeracao(params: {
+  salva: boolean | null | undefined;
+  pagamento: string | null | undefined;
+  mensalidade: boolean;
+}): boolean {
+  if (params.salva === true) return true;
+  if (params.salva === false) return false;
+  if (!params.mensalidade) return true;
+  return padraoRenovacaoContratoGestao(params.pagamento) === "automatica";
+}
+
 /** Rótulo da listagem e do modal. Não infere pela modalidade nem pelo pagamento. */
 export function labelRenovacaoContratoListagem(
   value: boolean | null | undefined

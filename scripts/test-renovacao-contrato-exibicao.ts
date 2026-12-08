@@ -3,8 +3,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  exibicaoRenovacaoContrato,
   labelRenovacaoContratoListagem,
+  padraoRenovacaoContratoGestao,
   paragrafosPropostaGestaoMensal,
+  renovacaoAutomaticaParaGeracao,
   renovacaoContratoSalva,
 } from "../lib/contrato-navarro";
 import {
@@ -98,13 +101,91 @@ const painel = readFileSync(
   "components/orcamentos/OrcamentoContratoGerarPanel.tsx",
   "utf8"
 );
+assert.equal(padraoRenovacaoContratoGestao("avista"), "nao_automatica");
+assert.equal(padraoRenovacaoContratoGestao("mensal"), "automatica");
+assert.equal(padraoRenovacaoContratoGestao(null), "automatica");
+assert.equal(
+  exibicaoRenovacaoContrato({
+    salva: null,
+    pagamento: "avista",
+    assinada: false,
+  }),
+  "nao_automatica"
+);
+assert.equal(
+  exibicaoRenovacaoContrato({
+    salva: null,
+    pagamento: "mensal",
+    assinada: false,
+  }),
+  "automatica"
+);
+assert.equal(
+  exibicaoRenovacaoContrato({
+    salva: true,
+    pagamento: "avista",
+    assinada: false,
+  }),
+  "automatica"
+);
+assert.equal(
+  exibicaoRenovacaoContrato({
+    salva: false,
+    pagamento: "mensal",
+    assinada: false,
+  }),
+  "nao_automatica"
+);
+assert.equal(
+  exibicaoRenovacaoContrato({
+    salva: null,
+    pagamento: "avista",
+    assinada: true,
+  }),
+  null
+);
+assert.equal(
+  renovacaoAutomaticaParaGeracao({
+    salva: null,
+    pagamento: "avista",
+    mensalidade: true,
+  }),
+  false
+);
+assert.equal(
+  renovacaoAutomaticaParaGeracao({
+    salva: null,
+    pagamento: "mensal",
+    mensalidade: true,
+  }),
+  true
+);
+assert.equal(
+  renovacaoAutomaticaParaGeracao({
+    salva: true,
+    pagamento: "avista",
+    mensalidade: true,
+  }),
+  true
+);
+assert.equal(
+  renovacaoAutomaticaParaGeracao({
+    salva: false,
+    pagamento: "mensal",
+    mensalidade: true,
+  }),
+  false
+);
+assert.match(painel, /À vista começa sem/);
+assert.match(painel, /padraoRenovacaoContratoGestao/);
+assert.doesNotMatch(painel, /Automática é o padrão das novas contratações/);
 assert.match(painel, /Renovação do contrato/);
 assert.match(painel, /RENOVACAO_CONTRATO_OPCOES/);
 assert.match(painel, /salvarRenovacaoContratoMensalidade/);
 assert.match(painel, /RENOVACAO_CONTRATO_MIGRATION_MSG/);
 assert.match(painel, /RENOVACAO_CONTRATO_NOVA_VERSAO_MSG/);
 assert.ok(
-  painel.indexOf("Renovação do contrato") < painel.indexOf("Gerar contrato"),
+  painel.indexOf("Renovação do contrato") < painel.indexOf("{rotuloGerar}"),
   "a renovação precisa aparecer antes dos botões de geração"
 );
 assert.match(

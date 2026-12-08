@@ -276,7 +276,8 @@ assert.match(
   /vigência de 12 \(doze\) meses contados da data de sua assinatura/
 );
 assert.match(texto, /Não haverá mensalidades no período já pago antecipadamente/);
-assert.match(texto, /preparação da renovação/);
+assert.match(texto, /Não há cobrança automática de novo período/);
+assert.doesNotMatch(texto, /preparação da renovação/);
 assert.doesNotMatch(texto, /dia 10 de cada mês|dia 20 de cada mês|\{dia escolhido\}/);
 assert.doesNotMatch(texto, /mediante 12 \(doze\) mensalidades/);
 assert.doesNotMatch(texto, /vencem mensalmente/);
