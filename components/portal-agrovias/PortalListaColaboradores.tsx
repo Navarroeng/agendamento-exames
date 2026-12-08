@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { IconSearch } from "@/components/ui/icons/OutlineIcons";
 import { estadoListaColaboradores } from "@/lib/gestao-plataformas";
 import {
@@ -43,6 +43,14 @@ export function PortalListaColaboradores({
 }) {
   const [filtro, setFiltro] = useState<FiltroColaboradorPortal>(FILTRO_COLABORADOR_VAZIO);
   const [aberto, setAberto] = useState(false);
+
+  useEffect(() => {
+    const valor = new URLSearchParams(window.location.search).get("situacao");
+    if (valor === "ativo" || valor === "demitido") {
+      setFiltro((atual) => ({ ...atual, situacaoColaborador: valor }));
+      setAberto(true);
+    }
+  }, []);
   const [pagina, setPagina] = useState(1);
   const falha = !carregando && colaboradores === null;
   const cadastro = colaboradores ?? [];

@@ -8,6 +8,8 @@ import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoP
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
+import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
+import type { VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
@@ -90,7 +92,16 @@ type Ficha = {
 };
 
 type Aba = "obras" | "agendamentos" | "cursos" | "rh" | "asos" | "esocial";
-type Secao = "colaboradores" | "documentos" | "periodicos" | "plataformas" | "obras";
+type Secao = "visao" | "colaboradores" | "documentos" | "periodicos" | "plataformas" | "obras";
+
+const TITULOS: Record<Secao, string> = {
+  visao: "Visão geral",
+  colaboradores: "Colaboradores",
+  documentos: "Documentos SST",
+  periodicos: "Periódicos futuros",
+  plataformas: "Plataformas",
+  obras: "Obras",
+};
 
 const ABAS: { id: Aba; label: string }[] = [
   { id: "obras", label: "Obras e plataformas" },
@@ -102,11 +113,12 @@ const ABAS: { id: Aba; label: string }[] = [
 ];
 
 function secaoDoCaminho(pathname: string): Secao {
+  if (pathname.startsWith("/portal-agrovias/colaboradores")) return "colaboradores";
   if (pathname.startsWith("/portal-agrovias/documentos")) return "documentos";
   if (pathname.startsWith("/portal-agrovias/periodicos")) return "periodicos";
   if (pathname.startsWith("/portal-agrovias/plataformas")) return "plataformas";
   if (pathname.startsWith("/portal-agrovias/obras")) return "obras";
-  return "colaboradores";
+  return "visao";
 }
 
 function RostoPadrao() {
@@ -130,6 +142,9 @@ export function PortalAgroviasPage() {
   const [periodicos, setPeriodicos] = useState<PeriodicoPortal[]>([]);
   const [plataformas, setPlataformas] = useState<PlataformaListaPortal[] | null>(null);
   const [obras, setObras] = useState<ObraListaPortal[] | null>(null);
+  const [visao, setVisao] = useState<VisaoPortalAgrovias | null>(null);
+  const listaPronta = useRef(false);
+  const pedidoLista = useRef(0);
   const pathname = usePathname();
   const secao = secaoDoCaminho(pathname);
   const [buscaPeriodico, setBuscaPeriodico] = useState("");
@@ -147,7 +162,7 @@ export function PortalAgroviasPage() {
   const tituloId = useId();
   const fecharRef = useRef<HTMLButtonElement>(null);
 
-  async function carregarLista() {
+  const carregarLista = useCallback(async (vigente: () => boolean) => {
     const resposta = await fetch("/api/portal-agrovias", { cache: "no-store" });
     const json = await lerJson<{
       colaboradores?: ColaboradorListaPortal[] | null;
@@ -156,31 +171,37 @@ export function PortalAgroviasPage() {
       periodicos?: PeriodicoPortal[];
       plataformas?: PlataformaListaPortal[] | null;
       obras?: ObraListaPortal[] | null;
+      visao?: VisaoPortalAgrovias | null;
       error?: string;
     }>(resposta, "Não foi possível abrir os colaboradores.");
     if (!resposta.ok) throw new Error(json.error || "Não foi possível abrir os colaboradores.");
+    if (!vigente()) return;
+    setErro("");
     setColaboradores(json.colaboradores ?? null);
     setOpcoesColaboradores(json.opcoesColaboradores ?? null);
     setDocumentosSst(json.documentosSst ?? []);
     setPeriodicos(json.periodicos ?? []);
     setPlataformas(json.plataformas === undefined ? null : json.plataformas);
     setObras(json.obras === undefined ? null : json.obras);
-  }
+    if (json.visao) setVisao(json.visao);
+  }, []);
 
   useEffect(() => {
-    let ativo = true;
-    setCarregando(true);
-    void carregarLista()
+    const pedido = ++pedidoLista.current;
+    if (!listaPronta.current) setCarregando(true);
+    void carregarLista(() => pedido === pedidoLista.current)
+      .then(() => {
+        if (pedido === pedidoLista.current) listaPronta.current = true;
+      })
       .catch((falha: unknown) => {
-        if (ativo) setErro(falha instanceof Error ? falha.message : "Não foi possível abrir os colaboradores.");
+        if (pedido === pedidoLista.current) {
+          setErro(falha instanceof Error ? falha.message : "Não foi possível abrir os colaboradores.");
+        }
       })
       .finally(() => {
-        if (ativo) setCarregando(false);
+        if (pedido === pedidoLista.current) setCarregando(false);
       });
-    return () => {
-      ativo = false;
-    };
-  }, []);
+  }, [pathname, carregarLista]);
 
   const fechar = useCallback(() => {
     const id = fichaId;
@@ -217,12 +238,12 @@ export function PortalAgroviasPage() {
     return () => window.removeEventListener("keydown", aoTeclar, true);
   }, [fichaId, fechar]);
 
-  async function abrir(id: string) {
+  async function abrir(id: string, abaInicial: Aba = "obras") {
     const pedido = ++pedidoFicha.current;
     scrollRef.current = listaRef.current?.scrollTop ?? 0;
     setFicha(null);
     setFichaId(id);
-    setAba("obras");
+    setAba(abaInicial);
     setErro("");
     try {
       const resposta = await fetch(`/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}`, {
@@ -259,7 +280,7 @@ export function PortalAgroviasPage() {
       setErro(json.error || "Não foi possível enviar o documento.");
       return;
     }
-    if (fichaId) await abrir(fichaId);
+    if (fichaId) await abrir(fichaId, aba);
   }
 
   async function abrirArquivo(id: string) {
@@ -344,6 +365,32 @@ export function PortalAgroviasPage() {
             className=""
           />
         ) : null}
+        {secao === "visao" ? (
+          <>
+            <PortalVisaoGeral
+              visao={visao}
+              carregando={carregando}
+              fichaAberta={Boolean(fichaId)}
+              onAbrirColaborador={(id, abaDestino) => void abrir(id, abaDestino)}
+              onBaixar={(caminho) => void baixarPublicacao(caminho)}
+            />
+            <FichaPortalColaborador
+              aberta={Boolean(fichaId)}
+              modal
+              ficha={fichaVisivel}
+              tituloId={tituloId}
+              fecharRef={fecharRef}
+              fechar={fechar}
+              aba={aba}
+              setAba={setAba}
+              enviando={enviando}
+              onAbrirArquivo={(id) => void abrirArquivo(id)}
+              onEnviar={(id, arquivo) => void enviar(id, arquivo)}
+              onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
+              className=""
+            />
+          </>
+        ) : null}
         {secao === "colaboradores" ? (
           <>
             <PortalListaColaboradores
@@ -376,7 +423,7 @@ export function PortalAgroviasPage() {
   );
 
   return (
-    <AppShell semTitulo title="Colaboradores" subtitle="Consulta e envio de documentos da AGROVIAS.">
+    <AppShell semTitulo title={TITULOS[secao]} subtitle="Consulta e envio de documentos da AGROVIAS.">
       {conteudo}
     </AppShell>
   );
