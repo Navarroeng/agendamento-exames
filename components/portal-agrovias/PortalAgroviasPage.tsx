@@ -47,6 +47,11 @@ import {
   extrairPedacoFicha,
   mesclarPedacoFicha,
 } from "@/lib/portal-agrovias-ficha-merge";
+import {
+  abasParaAtualizarAposDocumentoRh,
+  deveAplicarRespostaAbaFicha,
+  deveUsarCacheAbaFicha,
+} from "@/lib/portal-agrovias-docs-sync";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
   const tipo = (resposta.headers.get("content-type") ?? "").toLowerCase();
@@ -202,6 +207,8 @@ export function PortalAgroviasPage() {
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
   const pedidoFicha = useRef(0);
+  const geracaoDocumentosRh = useRef(0);
+  const [modalDocsRefresh, setModalDocsRefresh] = useState(0);
   const tituloId = useId();
   const fecharRef = useRef<HTMLButtonElement>(null);
   const secoesProntas = useRef<Partial<Record<SecaoPortalAgrovias, boolean>>>({});
@@ -322,12 +329,13 @@ export function PortalAgroviasPage() {
   async function carregarAbaFicha(
     id: string,
     abaAlvo: Aba,
-    pedido: number
+    pedido: number,
+    geracao = geracaoDocumentosRh.current
   ): Promise<string | null> {
     if (chaveSessao) {
       const cache = lerFichaCachePortal(chaveSessao, id);
-      if (cache && cache[`_aba_${abaAlvo}`]) {
-        const pedaco = extrairPedacoFicha(cache, abaAlvo);
+      if (deveUsarCacheAbaFicha({ cache, aba: abaAlvo })) {
+        const pedaco = extrairPedacoFicha(cache!, abaAlvo);
         setFicha((atual) =>
           mesclarPedacoFicha(
             (atual ?? { colaborador: { id, nome: "", cargo: "" } }) as Record<string, unknown>,
@@ -351,7 +359,16 @@ export function PortalAgroviasPage() {
         { cache: "no-store" }
       );
       const json = await lerJson<{ ficha?: Ficha; error?: string }>(resposta, "Não foi possível abrir a ficha.");
-      if (pedido !== pedidoFicha.current) return null;
+      if (
+        !deveAplicarRespostaAbaFicha({
+          pedidoAtual: pedidoFicha.current,
+          pedidoResposta: pedido,
+          geracaoAtual: geracaoDocumentosRh.current,
+          geracaoResposta: geracao,
+        })
+      ) {
+        return null;
+      }
       if (!resposta.ok || !json.ficha || json.ficha.colaborador.id !== id) {
         const mensagem = json.error || "Não foi possível abrir a ficha.";
         setErrosAba((atual) => ({ ...atual, [abaAlvo]: mensagem }));
@@ -363,7 +380,15 @@ export function PortalAgroviasPage() {
           (atual ?? { colaborador: json.ficha!.colaborador }) as Record<string, unknown>,
           pedaco
         ) as Ficha;
-        if (chaveSessao) {
+        if (
+          chaveSessao &&
+          deveAplicarRespostaAbaFicha({
+            pedidoAtual: pedidoFicha.current,
+            pedidoResposta: pedido,
+            geracaoAtual: geracaoDocumentosRh.current,
+            geracaoResposta: geracao,
+          })
+        ) {
           mesclarFichaCachePortal(chaveSessao, id, { ...pedaco, [`_aba_${abaAlvo}`]: true });
         }
         return mesclado;
@@ -377,7 +402,16 @@ export function PortalAgroviasPage() {
       });
       return null;
     } catch (falha: unknown) {
-      if (pedido !== pedidoFicha.current) return null;
+      if (
+        !deveAplicarRespostaAbaFicha({
+          pedidoAtual: pedidoFicha.current,
+          pedidoResposta: pedido,
+          geracaoAtual: geracaoDocumentosRh.current,
+          geracaoResposta: geracao,
+        })
+      ) {
+        return null;
+      }
       const mensagem = falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
       setErrosAba((atual) => ({ ...atual, [abaAlvo]: mensagem }));
       return mensagem;
@@ -430,10 +464,21 @@ export function PortalAgroviasPage() {
     await carregarAbaFicha(fichaId, aba, pedido);
   }
 
-  async function atualizarDocumentosRh(): Promise<string | null> {
-    if (!fichaId) return "Abra a ficha novamente.";
-    const pedido = pedidoFicha.current;
-    if (chaveSessao) invalidarFichaCachePortal(chaveSessao, fichaId);
+  function invalidarCachesDocumentosRh(colaboradorId: string) {
+    geracaoDocumentosRh.current += 1;
+    if (chaveSessao) {
+      invalidarFichaCachePortal(chaveSessao, colaboradorId);
+      invalidarSecoesCachePortal(chaveSessao, ["visao"]);
+    }
+    secoesProntas.current.visao = false;
+  }
+
+  async function recarregarAbasDocumentosRh(
+    colaboradorId: string,
+    categoria?: string | null
+  ): Promise<string | null> {
+    const geracao = geracaoDocumentosRh.current;
+    const pedido = ++pedidoFicha.current;
     setAbasCarregadas((atual) => {
       const proximo = { ...atual };
       delete proximo.rh;
@@ -446,15 +491,42 @@ export function PortalAgroviasPage() {
       delete proximo.asos;
       return proximo;
     });
-    const abaAtual = aba;
-    const mensagemRh = await carregarAbaFicha(fichaId, "rh", pedido);
-    const mensagemAsos =
-      abaAtual === "asos" || abaAtual === "rh"
-        ? await carregarAbaFicha(fichaId, "asos", pedido)
-        : null;
-    if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["visao"]);
-    secoesProntas.current.visao = false;
-    return mensagemRh || mensagemAsos;
+    const abas = abasParaAtualizarAposDocumentoRh({
+      categoria,
+      abaAtual: aba,
+      fichaAbertaParaColaborador: fichaId === colaboradorId,
+    });
+    let erro: string | null = null;
+    for (const abaAlvo of abas) {
+      const mensagem = await carregarAbaFicha(colaboradorId, abaAlvo, pedido, geracao);
+      if (mensagem) erro = mensagem;
+    }
+    return erro;
+  }
+
+  async function sincronizarAposDocumentoRh(params: {
+    colaboradorId: string;
+    categoria?: string | null;
+    origem: "ficha" | "modal";
+  }): Promise<string | null> {
+    invalidarCachesDocumentosRh(params.colaboradorId);
+    void carregarLista("visao", () => true, true).catch(() => undefined);
+    if (params.origem === "ficha") {
+      setModalDocsRefresh((atual) => atual + 1);
+    }
+    if (fichaId === params.colaboradorId) {
+      return recarregarAbasDocumentosRh(params.colaboradorId, params.categoria);
+    }
+    return null;
+  }
+
+  async function atualizarDocumentosRh(categoria?: string | null): Promise<string | null> {
+    if (!fichaId) return "Abra a ficha novamente.";
+    return sincronizarAposDocumentoRh({
+      colaboradorId: fichaId,
+      categoria,
+      origem: "ficha",
+    });
   }
 
   async function removerRh(id: string): Promise<string | null> {
@@ -485,7 +557,7 @@ export function PortalAgroviasPage() {
       const resposta = await fetch("/api/portal-agrovias/documento", { method: "POST", body: dados });
       const json = await lerJson<{ error?: string }>(resposta, "Não foi possível enviar o documento.");
       if (!resposta.ok) return json.error || "Não foi possível enviar o documento.";
-      const atualizacao = await atualizarDocumentosRh();
+      const atualizacao = await atualizarDocumentosRh(envio.categoria);
       return atualizacao ? "O arquivo foi enviado, mas a lista não atualizou." : null;
     } catch (falha: unknown) {
       return falha instanceof Error ? falha.message : "Não foi possível enviar o documento.";
@@ -589,12 +661,20 @@ export function PortalAgroviasPage() {
               visao={visao}
               carregando={carregando}
               fichaAberta={Boolean(fichaId)}
+              recargaPendencias={modalDocsRefresh}
               onAbrirColaborador={(id, abaDestino) => void abrir(id, { aba: abaDestino })}
               onBaixar={(caminho) => void baixarPublicacao(caminho)}
               onAtualizarVisao={() => {
                 if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["visao"]);
                 secoesProntas.current.visao = false;
                 void carregarLista("visao", () => true, true).catch(() => undefined);
+              }}
+              onDocumentoRhAlterado={(colaboradorId, categoria) => {
+                void sincronizarAposDocumentoRh({
+                  colaboradorId,
+                  categoria,
+                  origem: "modal",
+                });
               }}
             />
             <FichaPortalColaborador

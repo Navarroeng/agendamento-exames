@@ -101,16 +101,20 @@ export function PortalVisaoGeral({
   visao,
   carregando,
   fichaAberta,
+  recargaPendencias = 0,
   onAbrirColaborador,
   onBaixar,
   onAtualizarVisao,
+  onDocumentoRhAlterado,
 }: {
   visao: VisaoPortalAgrovias | null;
   carregando: boolean;
   fichaAberta: boolean;
+  recargaPendencias?: number;
   onAbrirColaborador: (id: string, aba: AbaVisao | "obras") => void;
   onBaixar: (caminho: string) => void;
   onAtualizarVisao?: () => void;
+  onDocumentoRhAlterado?: (colaboradorId: string, categoria?: string | null) => void;
 }) {
   const [lista, setLista] = useState<"pendencias" | "vencimentos" | null>(null);
   const [obraId, setObraId] = useState<string | null>(null);
@@ -340,9 +344,13 @@ export function PortalVisaoGeral({
       <ModalDocumentosPendentes
         aberto={lista === "pendencias"}
         fichaAberta={fichaAberta}
+        recargaExterna={recargaPendencias}
         onFechar={() => setLista(null)}
         onAbrirFicha={(id) => onAbrirColaborador(id, "rh")}
         onAtualizarIndicador={() => onAtualizarVisao?.()}
+        onDocumentoAlterado={(colaboradorId, categoria) => {
+          onDocumentoRhAlterado?.(colaboradorId, categoria);
+        }}
       />
       {montado && lista === "vencimentos" && itensLista
         ? createPortal(

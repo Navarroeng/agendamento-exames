@@ -76,15 +76,19 @@ function metaColaborador(grupo: GrupoPendenciaDocumental): string {
 export function ModalDocumentosPendentes({
   aberto,
   fichaAberta,
+  recargaExterna = 0,
   onFechar,
   onAbrirFicha,
   onAtualizarIndicador,
+  onDocumentoAlterado,
 }: {
   aberto: boolean;
   fichaAberta: boolean;
+  recargaExterna?: number;
   onFechar: () => void;
   onAbrirFicha: (colaboradorId: string) => void;
   onAtualizarIndicador: () => void;
+  onDocumentoAlterado?: (colaboradorId: string, categoria?: string | null) => void;
 }) {
   const tituloId = useId();
   const [montado, setMontado] = useState(false);
@@ -185,7 +189,7 @@ export function ModalDocumentosPendentes({
     if (!aberto) return;
     void carregar({ pagina: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aberto, buscaAplicada, categorias, obras, plataformas, demitidos]);
+  }, [aberto, buscaAplicada, categorias, obras, plataformas, demitidos, recargaExterna]);
 
   useLayoutEffect(() => {
     if (!listaRef.current || rolagemRef.current <= 0) return;
@@ -253,7 +257,8 @@ export function ModalDocumentosPendentes({
       );
       setConfirmacao("Documento anexado.");
       window.setTimeout(() => setConfirmacao(""), 2500);
-      onAtualizarIndicador();
+      if (onDocumentoAlterado) onDocumentoAlterado(colaboradorId, categoria);
+      else onAtualizarIndicador();
     } catch (falha: unknown) {
       setErrosEnvio((atual) => ({
         ...atual,
