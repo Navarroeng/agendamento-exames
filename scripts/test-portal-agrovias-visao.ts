@@ -351,5 +351,9 @@ assert.match(servidor, /consultarDocumentosRhVisao/);
 assert.match(servidor, /listarDocumentosPendentesPortal/);
 assert.match(visaoUi, /ModalDocumentosPendentes/);
 assert.match(visaoUi, /Documentos pendentes/);
+assert.match(visaoUi, /Próximos exames/);
+assert.match(visaoUi, /Equipe por obra/);
+assert.match(visaoUi, /sidebar:grid-cols-2/);
+assert.doesNotMatch(visaoUi, /Pendências para acompanhar/);
 
 console.log("portal visao ok");
