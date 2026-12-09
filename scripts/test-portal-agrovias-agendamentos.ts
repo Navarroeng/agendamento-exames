@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   formatarEnderecoAtendimentoPortal,
+  linhasEnderecoAtendimentoPortal,
   montarAtendimentosFichaPortal,
   payloadAtendimentoSemClinica,
   urlMapaEnderecoPortal,
 } from "../lib/portal-agrovias-agendamentos";
 
-const endereco = formatarEnderecoAtendimentoPortal({
+const enderecoFonte = {
   rua: "Rua das Flores",
   numero: "120",
   complemento: "Sala 2",
@@ -16,7 +17,13 @@ const endereco = formatarEnderecoAtendimentoPortal({
   cidade: "Vitória",
   estado: "ES",
   cep: "29000-000",
+};
+const linhas = linhasEnderecoAtendimentoPortal(enderecoFonte);
+assert.deepEqual(linhas, {
+  linha1: "Rua das Flores, nº 120, Sala 2",
+  linha2: "Centro, Vitória/ES, CEP 29000-000",
 });
+const endereco = formatarEnderecoAtendimentoPortal(enderecoFonte);
 assert.equal(
   endereco,
   "Rua das Flores, nº 120, Sala 2, Centro, Vitória/ES, CEP 29000-000"
@@ -116,6 +123,14 @@ assert.equal(
   montados.proximos.find((item) => item.id === "ag-1")?.endereco,
   "Rua A, nº 10, Centro, Vitória/ES, CEP 29000-000"
 );
+assert.deepEqual(montados.proximos.find((item) => item.id === "ag-1")?.enderecoLinhas, {
+  linha1: "Rua A, nº 10",
+  linha2: "Centro, Vitória/ES, CEP 29000-000",
+});
+assert.deepEqual(montados.proximos.find((item) => item.id === "periodico:p1")?.enderecoLinhas, {
+  linha1: null,
+  linha2: null,
+});
 assert.equal(montados.proximos.find((item) => item.id === "periodico:p1")?.situacao, "Aguardando agendamento");
 assert.equal(montados.proximos.find((item) => item.id === "periodico:p1")?.horarioLabel, null);
 assert.equal(montados.historico.find((item) => item.id === "ag-2")?.situacao, "Agendado");
@@ -134,12 +149,19 @@ const card = readFileSync(join(process.cwd(), "components/portal-agrovias/Portal
 const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
 const publicacoes = readFileSync(join(process.cwd(), "services/portal-agrovias-publicacoes.server.ts"), "utf8");
 assert.match(pagina, /PortalAgendamentosFicha/);
+assert.match(card, /Exames a realizar/);
+assert.match(card, /md:grid-cols-2/);
+assert.match(card, /Ver orientações de preparo/);
+assert.match(card, /<details/);
+assert.match(card, /IconMapPin/);
+assert.match(card, /enderecoLinhas\.linha1/);
+assert.match(card, /enderecoLinhas\.linha2/);
 assert.match(card, /Copiar endereço/);
 assert.match(card, /Ver no mapa/);
 assert.match(card, /Local de atendimento ainda não informado/);
 assert.match(card, /Exames ainda não informados/);
 assert.match(card, /target="_blank"/);
-assert.doesNotMatch(card, /clinica_nome|nome_fantasia|Clínica/);
+assert.doesNotMatch(card, /Ver mais|clinica_nome|nome_fantasia|Clínica/);
 assert.match(servidor, /agendamento_exames\(id, tipo_exame\)/);
 assert.match(publicacoes, /montarAtendimentosFichaPortal/);
 assert.doesNotMatch(publicacoes, /clinicaNome:/);

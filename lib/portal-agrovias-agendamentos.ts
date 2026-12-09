@@ -16,6 +16,7 @@ export type AtendimentoFichaPortal = {
   horarioLabel: string | null;
   exames: { id: string; nome: string }[];
   endereco: string | null;
+  enderecoLinhas: { linha1: string | null; linha2: string | null };
   mapaUrl: string | null;
   preparos: { nome: string; preparo: string }[];
   secao: "proximos" | "historico";
@@ -36,22 +37,34 @@ const SITUACAO: Record<string, string> = {
   aso_retido: "ASO retido",
 };
 
-export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string | null {
-  if (!endereco) return null;
+export function linhasEnderecoAtendimentoPortal(
+  endereco: EnderecoClinicaPortal | null | undefined
+): { linha1: string | null; linha2: string | null } {
+  if (!endereco) return { linha1: null, linha2: null };
   const cidadeUf =
     endereco.cidade && endereco.estado
       ? `${String(endereco.cidade).trim()}/${String(endereco.estado).trim()}`
       : String(endereco.cidade ?? endereco.estado ?? "").trim() || null;
-  const texto = [
+  const linha1 = [
     String(endereco.rua ?? "").trim() || null,
     String(endereco.numero ?? "").trim() ? `nº ${String(endereco.numero).trim()}` : null,
     String(endereco.complemento ?? "").trim() || null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const linha2 = [
     String(endereco.bairro ?? "").trim() || null,
     cidadeUf,
     String(endereco.cep ?? "").trim() ? `CEP ${String(endereco.cep).trim()}` : null,
   ]
     .filter(Boolean)
     .join(", ");
+  return { linha1: linha1 || null, linha2: linha2 || null };
+}
+
+export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string | null {
+  const linhas = linhasEnderecoAtendimentoPortal(endereco);
+  const texto = [linhas.linha1, linhas.linha2].filter(Boolean).join(", ");
   return texto || null;
 }
 
@@ -144,6 +157,7 @@ export function montarAtendimentosFichaPortal(params: {
       horarioLabel: null,
       exames: [],
       endereco: null,
+      enderecoLinhas: { linha1: null, linha2: null },
       mapaUrl: null,
       preparos: [],
       secao: "proximos",
@@ -166,9 +180,9 @@ export function montarAtendimentosFichaPortal(params: {
     if (!data) continue;
 
     const clinicaChave = String(agendamento.clinica_nome ?? "").trim();
-    const endereco = formatarEnderecoAtendimentoPortal(
-      clinicaChave ? params.enderecosPorClinica.get(clinicaChave) ?? null : null
-    );
+    const enderecoFonte = clinicaChave ? params.enderecosPorClinica.get(clinicaChave) ?? null : null;
+    const enderecoLinhas = linhasEnderecoAtendimentoPortal(enderecoFonte);
+    const endereco = formatarEnderecoAtendimentoPortal(enderecoFonte);
     const exames = (agendamento.agendamento_exames ?? [])
       .map((exame, indice) => ({
         id: String(exame.id ?? `${id}-exame-${indice}`),
@@ -190,6 +204,7 @@ export function montarAtendimentosFichaPortal(params: {
       horarioLabel: horarioLabel(agendamento.horario),
       exames,
       endereco,
+      enderecoLinhas,
       mapaUrl: urlMapaEnderecoPortal(endereco),
       preparos,
       secao: status === "aso_retido" || data < params.hoje ? "historico" : "proximos",
@@ -218,6 +233,10 @@ export function payloadAtendimentoSemClinica(atendimento: AtendimentoFichaPortal
     horarioLabel: atendimento.horarioLabel,
     exames: atendimento.exames.map((exame) => ({ id: exame.id, nome: exame.nome })),
     endereco: atendimento.endereco,
+    enderecoLinhas: {
+      linha1: atendimento.enderecoLinhas.linha1,
+      linha2: atendimento.enderecoLinhas.linha2,
+    },
     mapaUrl: atendimento.mapaUrl,
     preparos: atendimento.preparos.map((item) => ({ nome: item.nome, preparo: item.preparo })),
     secao: atendimento.secao,
