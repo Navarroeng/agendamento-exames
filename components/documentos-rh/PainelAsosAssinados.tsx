@@ -17,6 +17,7 @@ const BOTAO_PRIMARIO =
   "rounded-lg bg-[#4945FF] px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60";
 
 export function PainelAsosAssinados({
+  modo = "interno",
   linhas,
   publicados = [],
   salvando = false,
@@ -25,14 +26,16 @@ export function PainelAsosAssinados({
   onRemover,
   onBaixarPublicado,
 }: {
+  modo?: "portal" | "interno";
   linhas: LinhaAsoAssinadoFicha[];
   publicados?: { id: string; tipoExame: string; data: string; arquivoNome: string }[];
   salvando?: boolean;
-  onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
+  onEnviar?: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onAbrir: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
-  onRemover: (id: string) => Promise<string | null>;
+  onRemover?: (id: string) => Promise<string | null>;
   onBaixarPublicado?: (id: string) => void;
 }) {
+  const somenteConsulta = modo === "portal";
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [previa, setPrevia] = useState<PedidoPreviaRh | null>(null);
@@ -40,6 +43,7 @@ export function PainelAsosAssinados({
   const focoPrevia = useRef<HTMLElement | null>(null);
 
   async function enviar(chave: string, arquivo: File, envio: Omit<EnvioDocumentoRh, "arquivo">) {
+    if (!onEnviar) return;
     const erroLocal = validarAnexoDocumentoRh({
       nome: arquivo.name,
       tipo: arquivo.type,
@@ -85,6 +89,7 @@ export function PainelAsosAssinados({
   }
 
   async function remover(chave: string, id: string) {
+    if (!onRemover) return;
     setOcupado(chave);
     try {
       const erro = await onRemover(id);
@@ -102,7 +107,7 @@ export function PainelAsosAssinados({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-slate-500">{LIMITE_ANEXO_RH_TEXTO}</p>
+      {somenteConsulta ? null : <p className="text-xs text-slate-500">{LIMITE_ANEXO_RH_TEXTO}</p>}
       <section className="space-y-3">
         <h3 className="font-semibold text-[#101D4A]">ASOs assinados</h3>
         <ul className="divide-y divide-[#E6EAF2] rounded-xl border border-[#E6EAF2]">
@@ -125,27 +130,29 @@ export function PainelAsosAssinados({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {linha.situacao === "aguardando" ? (
-                    <label className={`${BOTAO_PRIMARIO} cursor-pointer`}>
-                      {ocupado === chave ? "Enviando…" : "Anexar ASO assinado"}
-                      <input
-                        type="file"
-                        accept={ACCEPT_ANEXO_RH}
-                        className="sr-only"
-                        disabled={ocupado !== null || salvando}
-                        onChange={(event) => {
-                          const arquivo = event.target.files?.[0];
-                          event.target.value = "";
-                          if (!arquivo) return;
-                          void enviar(chave, arquivo, {
-                            categoria: "aso_assinado",
-                            identificacao: "",
-                            substituirId: null,
-                            documentoId: null,
-                            agendamentoId: linha.agendamentoId,
-                          });
-                        }}
-                      />
-                    </label>
+                    somenteConsulta ? null : (
+                      <label className={`${BOTAO_PRIMARIO} cursor-pointer`}>
+                        {ocupado === chave ? "Enviando…" : "Anexar ASO assinado"}
+                        <input
+                          type="file"
+                          accept={ACCEPT_ANEXO_RH}
+                          className="sr-only"
+                          disabled={ocupado !== null || salvando}
+                          onChange={(event) => {
+                            const arquivo = event.target.files?.[0];
+                            event.target.value = "";
+                            if (!arquivo) return;
+                            void enviar(chave, arquivo, {
+                              categoria: "aso_assinado",
+                              identificacao: "",
+                              substituirId: null,
+                              documentoId: null,
+                              agendamentoId: linha.agendamentoId,
+                            });
+                          }}
+                        />
+                      </label>
+                    )
                   ) : (
                     <>
                       <button
@@ -176,38 +183,42 @@ export function PainelAsosAssinados({
                       >
                         Baixar
                       </button>
-                      <label className={`${BOTAO} cursor-pointer`}>
-                        {ocupado === `sub:${chave}` ? "Enviando…" : "Substituir"}
-                        <input
-                          type="file"
-                          accept={ACCEPT_ANEXO_RH}
-                          className="sr-only"
-                          disabled={!linha.documentoId || ocupado !== null || salvando}
-                          onChange={(event) => {
-                            const arquivo = event.target.files?.[0];
-                            event.target.value = "";
-                            if (!arquivo || !linha.documentoId) return;
-                            void enviar(`sub:${chave}`, arquivo, {
-                              categoria: "aso_assinado",
-                              identificacao: "",
-                              substituirId: linha.documentoId,
-                              documentoId: null,
-                              agendamentoId: linha.agendamentoId,
-                            });
-                          }}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className={BOTAO}
-                        disabled={!linha.documentoId || ocupado !== null || salvando}
-                        onClick={() => {
-                          if (!linha.documentoId) return;
-                          void remover(chave, linha.documentoId);
-                        }}
-                      >
-                        Remover
-                      </button>
+                      {somenteConsulta ? null : (
+                        <>
+                          <label className={`${BOTAO} cursor-pointer`}>
+                            {ocupado === `sub:${chave}` ? "Enviando…" : "Substituir"}
+                            <input
+                              type="file"
+                              accept={ACCEPT_ANEXO_RH}
+                              className="sr-only"
+                              disabled={!linha.documentoId || ocupado !== null || salvando}
+                              onChange={(event) => {
+                                const arquivo = event.target.files?.[0];
+                                event.target.value = "";
+                                if (!arquivo || !linha.documentoId) return;
+                                void enviar(`sub:${chave}`, arquivo, {
+                                  categoria: "aso_assinado",
+                                  identificacao: "",
+                                  substituirId: linha.documentoId,
+                                  documentoId: null,
+                                  agendamentoId: linha.agendamentoId,
+                                });
+                              }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className={BOTAO}
+                            disabled={!linha.documentoId || ocupado !== null || salvando}
+                            onClick={() => {
+                              if (!linha.documentoId) return;
+                              void remover(chave, linha.documentoId);
+                            }}
+                          >
+                            Remover
+                          </button>
+                        </>
+                      )}
                     </>
                   )}
                 </div>

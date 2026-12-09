@@ -31,6 +31,9 @@ assert.match(pagina, /identidadeDaLista/);
 assert.match(pagina, /atualizarDocumentosRh/);
 assert.match(pagina, /SkeletonPainel/);
 assert.match(pagina, /mesclarFichaCachePortal/);
+assert.match(pagina, /extrairPedacoFicha/);
+assert.match(pagina, /mesclarPedacoFicha/);
 assert.doesNotMatch(pagina, /await abrir\(fichaId, \{ manterAba: true \}\)/);
+assert.doesNotMatch(pagina, /\.\.\.json\.ficha!/);
 
 console.log("portal agrovias desempenho ok");

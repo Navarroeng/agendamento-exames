@@ -761,7 +761,9 @@ export async function fichaPortalAgrovias(
     userId: acesso.acesso.userId,
     ficha: {
       colaborador: identidade,
-      obras: [] as {
+    } as {
+      colaborador: typeof identidade;
+      obras?: {
         id: string;
         nome: string;
         plataforma: string;
@@ -770,22 +772,22 @@ export async function fichaPortalAgrovias(
         fim: string | null;
         situacao: string;
         atual: boolean;
-      }[],
-      proximos: [] as ReturnType<typeof agendamentosVisiveisExternos>["proximos"],
-      realizados: [] as ReturnType<typeof agendamentosVisiveisExternos>["realizados"],
-      atendimentos: { proximos: [] as never[], historico: [] as never[] },
-      exames: [] as never[],
-      asos: [] as never[],
-      asosAssinados: [] as ReturnType<typeof montarLinhasAsoAssinadoFicha>,
-      esocial: [] as never[],
-      cursos: [] as { id: string; nome: string; realizadoEm: string; validade: string | null }[],
-      documentos: [] as ReturnType<typeof mapDocumentosRhFicha>,
-      agendamentosAso: [] as {
+      }[];
+      proximos?: ReturnType<typeof agendamentosVisiveisExternos>["proximos"];
+      realizados?: ReturnType<typeof agendamentosVisiveisExternos>["realizados"];
+      atendimentos?: { proximos: never[]; historico: never[] };
+      exames?: never[];
+      asos?: never[];
+      asosAssinados?: ReturnType<typeof montarLinhasAsoAssinadoFicha>;
+      esocial?: never[];
+      cursos?: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
+      documentos?: ReturnType<typeof mapDocumentosRhFicha>;
+      agendamentosAso?: {
         id: string;
         tipoExame: string;
         dataIso: string | null;
         situacao: string;
-      }[],
+      }[];
     },
   };
 
@@ -847,16 +849,18 @@ export async function fichaPortalAgrovias(
       agendamentoId: colaborador.historicoAgendamentoId,
       hoje,
     });
-    if (aba === "agendamentos" || aba === "esocial" || aba === "asos") {
+    if (aba === "agendamentos") {
       base.ficha.proximos = exames.proximos;
       base.ficha.realizados = exames.realizados;
     }
-    base.ficha.agendamentosAso = historicoAso.map((item) => ({
-      id: item.id,
-      tipoExame: item.tipoExame,
-      dataIso: item.dataIso,
-      situacao: item.situacao,
-    }));
+    if (aba === "rh") {
+      base.ficha.agendamentosAso = historicoAso.map((item) => ({
+        id: item.id,
+        tipoExame: item.tipoExame,
+        dataIso: item.dataIso,
+        situacao: item.situacao,
+      }));
+    }
     if (aba === "agendamentos" || aba === "asos" || aba === "esocial") {
       const abasComplemento =
         aba === "agendamentos"
@@ -890,11 +894,11 @@ export async function fichaPortalAgrovias(
         abas: [...abasComplemento],
       });
       if (aba === "agendamentos") {
-        base.ficha.atendimentos = complementos.atendimentos as typeof base.ficha.atendimentos;
-        base.ficha.exames = complementos.exames as typeof base.ficha.exames;
+        base.ficha.atendimentos = complementos.atendimentos as NonNullable<typeof base.ficha.atendimentos>;
+        base.ficha.exames = complementos.exames as NonNullable<typeof base.ficha.exames>;
       }
-      if (aba === "asos") base.ficha.asos = complementos.asos as typeof base.ficha.asos;
-      if (aba === "esocial") base.ficha.esocial = complementos.esocial as typeof base.ficha.esocial;
+      if (aba === "asos") base.ficha.asos = complementos.asos as NonNullable<typeof base.ficha.asos>;
+      if (aba === "esocial") base.ficha.esocial = complementos.esocial as NonNullable<typeof base.ficha.esocial>;
     }
   }
 
@@ -919,7 +923,7 @@ export async function fichaPortalAgrovias(
       colaborador.id
     );
     if (aba === "rh") base.ficha.documentos = documentos;
-    if (aba === "asos" || aba === "rh") {
+    if (aba === "asos") {
       base.ficha.asosAssinados = montarLinhasAsoAssinadoFicha({
         agendamentos: historicoAso,
         documentos: documentos.map((doc) => ({
