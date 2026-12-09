@@ -21,6 +21,9 @@ export type DocumentoAsoAssinadoFonte = {
   temArquivo: boolean;
   removidoEm: string | null;
   substituidoEm: string | null;
+  enviadoEm?: string | null;
+  enviadoPor?: string | null;
+  origem?: "navarro" | "agrovias" | null;
 };
 
 export type AsoPublicadoFonteFicha = {
@@ -42,6 +45,9 @@ export type LinhaAsoAssinadoFicha = {
   situacaoLabel: string;
   arquivoNome: string | null;
   vigenteRh: boolean;
+  enviadoEm: string | null;
+  enviadoPor: string | null;
+  origem: "navarro" | "agrovias" | null;
 };
 
 export type OpcaoVinculoAsoAssinado = {
@@ -125,6 +131,9 @@ export function montarLinhasAsoAssinadoFicha(params: {
         situacaoLabel: anexado ? "ASO assinado anexado" : "Aguardando ASO assinado",
         arquivoNome: doc?.arquivoNome ?? null,
         vigenteRh: Boolean(doc?.vigente),
+        enviadoEm: doc?.enviadoEm ?? null,
+        enviadoPor: doc?.enviadoPor ?? null,
+        origem: doc?.origem ?? null,
       };
     })
     .sort((a, b) => {

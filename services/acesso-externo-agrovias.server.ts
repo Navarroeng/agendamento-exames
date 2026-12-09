@@ -934,6 +934,9 @@ export async function fichaPortalAgrovias(
           temArquivo: doc.temArquivo,
           removidoEm: doc.removidoEm,
           substituidoEm: doc.substituidoEm,
+          enviadoEm: doc.enviadoEm,
+          enviadoPor: doc.enviadoPor,
+          origem: doc.origem === "navarro" || doc.origem === "agrovias" ? doc.origem : null,
         })),
       });
     }
