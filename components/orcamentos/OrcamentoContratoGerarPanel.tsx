@@ -77,12 +77,17 @@ import {
   textoAcompanhamentoVersaoAnterior,
   type OrcamentoContratoDocumentoRecord,
 } from "@/lib/orcamento-contrato-documento";
+import {
+  contatosDoCadastroCliente,
+  orcamentoComContatosParaGeracao,
+} from "@/lib/contato-cliente-orcamento";
 import type { OrcamentoComItens } from "@/lib/orcamento-types";
 import {
   existeAlteracaoContratacao,
   prepararNovaVersaoContrato,
 } from "@/services/alterar-contratacao.service";
 import { registrarAuditoria } from "@/services/auditoria.service";
+import { buscarClientePorId } from "@/services/cliente.service";
 import { salvarCondicaoContratoParecer } from "@/services/orcamento-aprovacao.service";
 import {
   buscarAprovacaoPorOrcamentoId,
@@ -105,11 +110,14 @@ type EtapaFluxo = "idle" | "conferencia" | "preview";
 export function OrcamentoContratoGerarPanel({
   orcamento,
   aprovacao,
+  clienteIdVinculado = null,
   disabled = false,
   onAprovacaoAtualizada,
 }: {
   orcamento: OrcamentoComItens;
   aprovacao: OrcamentoAprovacaoRecord;
+  /** Cliente da contratação; na geração, e-mail e telefone saem do cadastro atual. */
+  clienteIdVinculado?: string | null;
   disabled?: boolean;
   onAprovacaoAtualizada?: (aprovacao: OrcamentoAprovacaoRecord) => void;
 }) {
@@ -216,6 +224,32 @@ export function OrcamentoContratoGerarPanel({
       : parseQuantidadeParcelasInteira(orcamento.quantidade_parcelas) ??
         quantidadeParcelas
     : quantidadeParcelas;
+  const clienteIdParaContatos =
+    String(clienteIdVinculado ?? "").trim() ||
+    String(orcamento.cliente_id ?? "").trim() ||
+    null;
+
+  async function orcamentoParaGeracaoPdf(): Promise<OrcamentoComItens> {
+    const base: OrcamentoComItens = isParecer
+      ? {
+          ...orcamento,
+          parecer_pagamento_escolhido: formaEfetiva,
+        }
+      : orcamento;
+    if (!clienteIdParaContatos) return base;
+    try {
+      const cliente = await buscarClientePorId(clienteIdParaContatos);
+      return orcamentoComContatosParaGeracao(
+        base,
+        clienteIdParaContatos,
+        cliente ? contatosDoCadastroCliente(cliente) : null
+      );
+    } catch (err) {
+      console.error(err);
+      return orcamentoComContatosParaGeracao(base, clienteIdParaContatos, null);
+    }
+  }
+
   const orcamentoContrato = useMemo(
     () =>
       isParecer
@@ -561,9 +595,12 @@ export function OrcamentoContratoGerarPanel({
       if (usaCronograma) {
         await persistirVencimentosAtuais(vencimentos);
       }
-      const vigencia = await obterVigenciaContratualOrcamento(orcamento.id);
+      const [vigencia, orcamentoGeracao] = await Promise.all([
+        obterVigenciaContratualOrcamento(orcamento.id),
+        orcamentoParaGeracaoPdf(),
+      ]);
       const documento = buildContratoNavarroDocumento({
-        orcamento: orcamentoContrato,
+        orcamento: orcamentoGeracao,
         aprovacao: aprovacaoGeracao,
         dataContrato,
         vencimentosIso: usaCronograma ? vencimentos : null,

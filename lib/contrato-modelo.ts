@@ -381,6 +381,8 @@ export function buildContratoNavarroDocumento(params: {
     razaoSocial: orcamento.cliente_nome.trim(),
     cnpj: orcamento.cliente_cnpj?.trim() || null,
     endereco: orcamento.cliente_endereco?.trim() || null,
+    // E-mail e telefone: o chamador aplica o cadastro atual do cliente vinculado.
+    // Aqui não há fallback para outro contato.
     telefone: orcamento.telefone?.trim() || null,
     email: orcamento.email?.trim() || null,
     setor: orcamento.cliente_setor?.trim() || null,

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconUser } from "@/components/ui/icons/OutlineIcons";
+import { useContatosClienteOrcamento } from "@/hooks/useContatosClienteOrcamento";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { orcamentoComContatosParaExibicao } from "@/lib/contato-cliente-orcamento";
 import { resolveValidadePropostaIso } from "@/lib/orcamento-validade";
 import {
   ORCAMENTO_STATUS_BADGE,
@@ -33,6 +35,17 @@ export function OrcamentoViewModal({
   onAprovar,
 }: OrcamentoViewModalProps) {
   const [mounted, setMounted] = useState(false);
+  const { estado: contatosClienteEstado } = useContatosClienteOrcamento(
+    orcamento?.cliente_id
+  );
+  const orcamentoComContatos = useMemo(() => {
+    if (!orcamento) return null;
+    return orcamentoComContatosParaExibicao(
+      orcamento,
+      orcamento.cliente_id,
+      contatosClienteEstado
+    );
+  }, [orcamento, contatosClienteEstado]);
 
   useEffect(() => {
     setMounted(true);
@@ -137,7 +150,10 @@ export function OrcamentoViewModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-[#f7f9fc] p-4 sm:p-6">
-          <OrcamentoViewBody orcamento={orcamento} servicos={servicos} />
+          <OrcamentoViewBody
+            orcamento={orcamentoComContatos ?? orcamento}
+            servicos={servicos}
+          />
         </div>
 
         <div className="flex shrink-0 flex-col gap-2 border-t border-[#e4ebf4] bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
