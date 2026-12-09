@@ -23,6 +23,23 @@ export async function postarDocumentoRhGestao(
   return { erro: null, json };
 }
 
+export async function removerDocumentoRhGestao(
+  id: string
+): Promise<{ erro: string | null; json: { escopo?: { clienteId: string } } | null }> {
+  const resposta = await fetch(
+    `/api/gestao-plataformas/anexos?tipo=rh&id=${encodeURIComponent(id)}`,
+    { method: "DELETE" }
+  );
+  const json = (await resposta.json().catch(() => ({}))) as {
+    error?: string;
+    escopo?: { clienteId: string };
+  };
+  if (!resposta.ok) {
+    return { erro: json.error || "Não foi possível remover o arquivo.", json: null };
+  }
+  return { erro: null, json };
+}
+
 export async function abrirDocumentoRhGestao(id: string, baixar: boolean): Promise<ResultadoUrlRh> {
   const resposta = await fetch(
     `/api/gestao-plataformas/anexos?tipo=rh&id=${encodeURIComponent(id)}&baixar=${baixar ? "1" : "0"}`

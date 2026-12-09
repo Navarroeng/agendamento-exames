@@ -3,6 +3,7 @@ import "server-only";
 import { erroConferenciaDocumento } from "@/lib/acesso-externo-agrovias";
 import {
   categoriaClaraDocumentoRh,
+  lerRemocaoDocumentoRh,
   nomeCategoriaDocumentoRh,
 } from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
@@ -276,6 +277,31 @@ function mapLiberacao(row: Record<string, unknown>): LiberacaoRegistro {
   };
 }
 
+const COLUNAS_DOCUMENTO_RH_GESTAO =
+  "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por";
+const COLUNAS_DOCUMENTO_RH_GESTAO_BASE =
+  "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente";
+
+async function consultarDocumentosRhGestao(
+  admin: ReturnType<typeof createAdminClient>,
+  clienteId: string
+) {
+  const consultar = (colunas: string) =>
+    admin
+      .from("gestao_plataforma_documentos_rh")
+      .select(colunas)
+      .eq("cliente_id", clienteId)
+      .order("incluido_em", { ascending: false });
+  const completo = await consultar(COLUNAS_DOCUMENTO_RH_GESTAO);
+  if (
+    completo.error &&
+    (completo.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(completo.error.message ?? ""))
+  ) {
+    return consultar(COLUNAS_DOCUMENTO_RH_GESTAO_BASE);
+  }
+  return completo;
+}
+
 export async function carregarGestaoPlataformas(params: {
   actor: AuditoriaUsuarioContext;
 }): Promise<
@@ -354,13 +380,7 @@ export async function carregarGestaoPlataformas(params: {
       )
       .eq("cliente_id", clienteId)
       .order("realizado_em", { ascending: false }),
-    admin
-      .from("gestao_plataforma_documentos_rh")
-      .select(
-        "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente"
-      )
-      .eq("cliente_id", clienteId)
-      .order("incluido_em", { ascending: false }),
+    consultarDocumentosRhGestao(admin, clienteId),
     admin
       .from("gestao_plataforma_documento_rh_eventos")
       .select("id, documento_id, situacao, observacao, responsavel, registrado_em")
@@ -492,6 +512,7 @@ export async function carregarGestaoPlataformas(params: {
           enviadoPor: row.enviado_por ? texto(row.enviado_por) || null : null,
           origem: row.origem === "navarro" || row.origem === "agrovias" ? row.origem : null,
           vigente: row.vigente !== false,
+          ...lerRemocaoDocumentoRh(row),
         })
       ),
       documentosRhEventos: (eventosDocumento ?? []).map(

@@ -7,7 +7,7 @@ import {
   colaboradorNoCadastro,
   cursosVisiveisExternos,
 } from "@/lib/acesso-externo-agrovias";
-import { categoriaDocumentoRhValida } from "@/lib/documentos-rh";
+import { categoriaDocumentoRhValida, lerRemocaoDocumentoRh } from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
   rotuloSituacaoPeriodo,
@@ -26,7 +26,7 @@ import {
   fecharPeriodosVencidos,
   resolverEscopoGestaoPlataformas,
 } from "@/services/gestao-plataformas.server";
-import { registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
+import { marcarDocumentoRhRemovido, registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
 import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
@@ -471,6 +471,33 @@ export async function obraPortalAgrovias(obraId: string) {
   };
 }
 
+const COLUNAS_DOCUMENTO_RH =
+  "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por";
+const COLUNAS_DOCUMENTO_RH_BASE =
+  "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente";
+
+async function consultarDocumentosRhPortal(
+  admin: ReturnType<typeof createAdminClient>,
+  clienteId: string,
+  colaboradorId: string
+) {
+  const consultar = (colunas: string) =>
+    admin
+      .from("gestao_plataforma_documentos_rh")
+      .select(colunas)
+      .eq("cliente_id", clienteId)
+      .eq("colaborador_id", colaboradorId)
+      .order("incluido_em", { ascending: false });
+  const completo = await consultar(COLUNAS_DOCUMENTO_RH);
+  if (
+    completo.error &&
+    (completo.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(completo.error.message ?? ""))
+  ) {
+    return consultar(COLUNAS_DOCUMENTO_RH_BASE);
+  }
+  return completo;
+}
+
 export async function fichaPortalAgrovias(colaboradorId: string) {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
@@ -507,12 +534,7 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
         .select("id, curso_id, realizado_em, validade")
         .eq("cliente_id", clienteId)
         .eq("colaborador_id", colaborador.id),
-      admin
-        .from("gestao_plataforma_documentos_rh")
-        .select("id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente")
-        .eq("cliente_id", clienteId)
-        .eq("colaborador_id", colaborador.id)
-        .order("incluido_em", { ascending: false }),
+      consultarDocumentosRhPortal(admin, clienteId, colaborador.id),
     ]);
 
   const alocacoes: AlocacaoRegistro[] = (alocacoesRes.data ?? []).map((row) => ({
@@ -590,9 +612,10 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
       asos: complementos.asos,
       esocial: complementos.esocial,
       cursos,
-      documentos: (documentosRes.data ?? []).map((row) => {
+      documentos: ((documentosRes.data ?? []) as unknown as Record<string, unknown>[]).map((row) => {
         const situacao = (String(row.situacao || "recebido") as SituacaoDocumentoRh);
         const origem = row.origem === "navarro" || row.origem === "agrovias" ? row.origem : null;
+        const remocao = lerRemocaoDocumentoRh(row);
         return {
           id: String(row.id),
           colaboradorId: colaborador.id,
@@ -607,6 +630,8 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
           enviadoPor: row.enviado_por ? String(row.enviado_por) : null,
           origem,
           vigente: row.vigente !== false,
+          removidoEm: remocao.removidoEm,
+          removidoPor: remocao.removidoPor,
         };
       }),
     },
@@ -653,6 +678,28 @@ export async function enviarDocumentoPortalAgrovias(params: {
     origem: "agrovias",
     responsavel: acesso.acesso.nome,
     arquivo: params.arquivo,
+  });
+}
+
+export async function removerDocumentoPortalAgrovias(documentoId: string) {
+  const acesso = await resolverAcessoExternoAgrovias();
+  if (!acesso.ok) return acesso;
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("gestao_plataforma_documentos_rh")
+    .select("colaborador_id")
+    .eq("id", documentoId)
+    .eq("cliente_id", acesso.acesso.clienteId)
+    .maybeSingle();
+  if (!data?.colaborador_id) return { ok: false as const, status: 404, error: "Documento não encontrado." };
+  const colaborador = await colaboradorDoEscopo(acesso.acesso.clienteId, String(data.colaborador_id));
+  if (!colaborador) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
+  return marcarDocumentoRhRemovido({
+    admin,
+    clienteId: acesso.acesso.clienteId,
+    colaboradorId: colaborador.id,
+    documentoId,
+    responsavel: acesso.acesso.nome,
   });
 }
 

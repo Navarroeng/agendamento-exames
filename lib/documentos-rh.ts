@@ -48,6 +48,8 @@ export type DocumentoRhVisao = {
   enviadoPor: string | null;
   origem: OrigemDocumentoRh | null;
   vigente: boolean;
+  removidoEm: string | null;
+  removidoPor: string | null;
 };
 
 export type EnvioDocumentoRh = {
@@ -130,6 +132,52 @@ export function descricaoEnvioRh(
   const origem = rotuloOrigemDocumentoRh(doc.origem);
   const quando = formatarDataHoraRh(doc.enviadoEm || doc.incluidoEm);
   return [quem, origem, quando].filter(Boolean).join(" · ");
+}
+
+export function lerRemocaoDocumentoRh(row: {
+  removido_em?: unknown;
+  removido_por?: unknown;
+  observacao?: unknown;
+  substituido_em?: unknown;
+  vigente?: unknown;
+}): { removidoEm: string | null; removidoPor: string | null } {
+  if (row.removido_em || row.removido_por) {
+    return {
+      removidoEm: row.removido_em ? String(row.removido_em) : null,
+      removidoPor: row.removido_por ? String(row.removido_por).trim() || null : null,
+    };
+  }
+  const texto = String(row.observacao ?? "");
+  const autor = /^Removido por (.+)\.$/.exec(texto);
+  if (autor && row.vigente === false && row.substituido_em) {
+    return { removidoEm: String(row.substituido_em), removidoPor: autor[1] };
+  }
+  return { removidoEm: null, removidoPor: null };
+}
+
+export function descricaoRemocaoRh(
+  doc: Pick<DocumentoRhVisao, "removidoEm" | "removidoPor">
+): string | null {
+  if (!doc.removidoEm && !doc.removidoPor) return null;
+  return `Removido por ${doc.removidoPor?.trim() || "Não informado"} · ${formatarDataHoraRh(doc.removidoEm)}`;
+}
+
+export function observacaoVisivelRh(
+  doc: Pick<DocumentoRhVisao, "observacao" | "removidoPor">
+): string | null {
+  if (!doc.observacao) return null;
+  if (doc.removidoPor && doc.observacao === `Removido por ${doc.removidoPor}.`) return null;
+  return doc.observacao;
+}
+
+export function aplicarRemocaoDocumentoRh<T extends { id: string; vigente: boolean }>(
+  documentos: readonly T[],
+  id: string,
+  remocao: { em: string; por: string }
+): T[] {
+  return documentos.map((doc) =>
+    doc.id === id ? { ...doc, vigente: false, removidoEm: remocao.em, removidoPor: remocao.por } : doc
+  );
 }
 
 export function grupoDocumentoRh(doc: {
@@ -217,6 +265,8 @@ export function visaoDocumentoRh(doc: DocumentoRhRegistro): DocumentoRhVisao {
     enviadoPor: doc.enviadoPor,
     origem: doc.origem,
     vigente: doc.vigente,
+    removidoEm: doc.removidoEm ?? null,
+    removidoPor: doc.removidoPor ?? null,
   };
 }
 

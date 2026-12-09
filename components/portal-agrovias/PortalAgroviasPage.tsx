@@ -8,7 +8,7 @@ import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoP
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
-import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
@@ -42,6 +42,8 @@ type Documento = {
   enviadoPor: string | null;
   origem: "navarro" | "agrovias" | null;
   vigente: boolean;
+  removidoEm: string | null;
+  removidoPor: string | null;
 };
 
 type DocumentoSst = {
@@ -230,7 +232,7 @@ export function PortalAgroviasPage() {
   useEffect(() => {
     if (!fichaId) return;
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape" || previaDocumentoRhAberta()) return;
+      if (event.key !== "Escape" || previaDocumentoRhAberta() || confirmacaoDocumentoRhAberta()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       fechar();
@@ -275,6 +277,19 @@ export function PortalAgroviasPage() {
         setFichaId(null);
       }
       return mensagem;
+    }
+  }
+
+  async function removerRh(id: string): Promise<string | null> {
+    if (!fichaId) return "Abra a ficha novamente.";
+    try {
+      const resposta = await fetch(`/api/portal-agrovias/documento?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const json = await lerJson<{ error?: string }>(resposta, "Não foi possível remover o arquivo.");
+      if (!resposta.ok) return json.error || "Não foi possível remover o arquivo.";
+      const atualizacao = await abrir(fichaId, { manterAba: true });
+      return atualizacao ? "O arquivo foi removido, mas a lista não atualizou." : null;
+    } catch (falha: unknown) {
+      return falha instanceof Error ? falha.message : "Não foi possível remover o arquivo.";
     }
   }
 
@@ -380,6 +395,7 @@ export function PortalAgroviasPage() {
             setAba={setAba}
             onAbrirArquivo={abrirArquivo}
             onEnviar={enviarRh}
+            onRemover={removerRh}
             onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
             className=""
           />
@@ -404,6 +420,7 @@ export function PortalAgroviasPage() {
               setAba={setAba}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
+              onRemover={removerRh}
               onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
               className=""
             />
@@ -430,6 +447,7 @@ export function PortalAgroviasPage() {
               setAba={setAba}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
+              onRemover={removerRh}
               onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
               className=""
             />
@@ -628,6 +646,7 @@ function FichaPortalColaborador({
   setAba,
   onAbrirArquivo,
   onEnviar,
+  onRemover,
   onBaixarAso,
   className,
 }: {
@@ -641,6 +660,7 @@ function FichaPortalColaborador({
   setAba: (aba: Aba) => void;
   onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
+  onRemover: (id: string) => Promise<string | null>;
   onBaixarAso: (id: string) => void;
   className: string;
 }) {
@@ -774,6 +794,7 @@ function FichaPortalColaborador({
                     modo="portal"
                     documentos={ficha.documentos}
                     onEnviar={onEnviar}
+                    onRemover={onRemover}
                     onAbrir={onAbrirArquivo}
                   />
                 </div>

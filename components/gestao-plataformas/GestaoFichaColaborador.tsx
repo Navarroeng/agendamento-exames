@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
-import { abrirDocumentoRhGestao, postarDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
+import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
@@ -284,7 +284,7 @@ export function GestaoFichaColaborador({
 
   useEffect(() => {
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape" || escBloqueado || previaDocumentoRhAberta()) return;
+      if (event.key !== "Escape" || escBloqueado || previaDocumentoRhAberta() || confirmacaoDocumentoRhAberta()) return;
       event.preventDefault();
       onFechar();
     }
@@ -700,6 +700,11 @@ export function GestaoFichaColaborador({
                   return resultado.erro;
                 }}
                 onAbrir={abrirDocumentoRhGestao}
+                onRemover={async (id) => {
+                  const resultado = await removerDocumentoRhGestao(id);
+                  if (resultado.json) onRecarregar(resultado.json);
+                  return resultado.erro;
+                }}
                 onConferir={async (id) => {
                   const ok = await onEnviar({ acao: "conferir_documento", id });
                   return ok === false ? "Não foi possível conferir o documento." : null;
