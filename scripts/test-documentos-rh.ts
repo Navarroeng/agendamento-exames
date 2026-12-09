@@ -5,7 +5,10 @@ import { ANEXO_GESTAO_MAX_BYTES } from "../lib/gestao-plataformas";
 import {
   CATEGORIAS_DOCUMENTO_RH,
   categoriaClaraDocumentoRh,
+  aplicarRemocaoDocumentoRh,
+  descricaoRemocaoRh,
   erroArquivoVigenteRh,
+  lerRemocaoDocumentoRh,
   mensagemOrganizacaoCategoriaRh,
   midiaDocumentoRh,
   montarDocumentosRh,
@@ -30,6 +33,8 @@ function doc(parcial: Partial<DocumentoRhVisao> & Pick<DocumentoRhVisao, "id" | 
     enviadoPor: null,
     origem: null,
     vigente: true,
+    removidoEm: null,
+    removidoPor: null,
     ...parcial,
   };
 }
@@ -88,6 +93,52 @@ assert.match(
   /verso\.jpg, frente\.jpg/
 );
 assert.equal(mensagemOrganizacaoCategoriaRh(["rg.jpg"]), null);
+const removidos = aplicarRemocaoDocumentoRh(
+  [
+    doc({ id: "rg-atual", identificacao: "RG", arquivoNome: "atual.jpg", temArquivo: true, enviadoEm: "2026-12-04T15:00:00.000Z" }),
+    doc({
+      id: "rg-antigo-2",
+      identificacao: "RG",
+      arquivoNome: "antigo-2.jpg",
+      temArquivo: true,
+      vigente: false,
+      enviadoEm: "2026-10-01T15:00:00.000Z",
+    }),
+  ],
+  "rg-atual",
+  { em: "2026-12-09T15:00:00.000Z", por: "Maria" }
+);
+assert.equal(removidos.find((item) => item.id === "rg-atual")?.vigente, false);
+assert.equal(removidos.find((item) => item.id === "rg-antigo-2")?.vigente, false);
+assert.equal(removidos.find((item) => item.id === "rg-atual")?.removidoPor, "Maria");
+const aposRemocao = montarDocumentosRh(removidos);
+assert.equal(aposRemocao.categorias.find((item) => item.id === "rg")?.arquivos.length, 0);
+assert.deepEqual(
+  aposRemocao.categorias.find((item) => item.id === "rg")?.historico.map((item) => item.id),
+  ["rg-atual", "rg-antigo-2"]
+);
+assert.equal(
+  descricaoRemocaoRh({ removidoEm: "2026-12-09T15:00:00.000Z", removidoPor: "Maria" })?.includes("Maria"),
+  true
+);
+assert.deepEqual(
+  lerRemocaoDocumentoRh({
+    vigente: false,
+    substituido_em: "2026-12-09T15:00:00.000Z",
+    observacao: "Removido por Maria.",
+  }),
+  { removidoEm: "2026-12-09T15:00:00.000Z", removidoPor: "Maria" }
+);
+const dois = aplicarRemocaoDocumentoRh(
+  [
+    doc({ id: "a", identificacao: "CPF", arquivoNome: "a.jpg", temArquivo: true, categoria: "cpf" }),
+    doc({ id: "b", identificacao: "CPF", arquivoNome: "b.jpg", temArquivo: true, categoria: "cpf", enviadoEm: "2026-12-08T15:00:00.000Z" }),
+  ],
+  "a",
+  { em: "2026-12-09T15:00:00.000Z", por: "João" }
+);
+assert.equal(dois.find((item) => item.id === "b")?.vigente, true);
+assert.equal(montarDocumentosRh(dois).categorias.find((item) => item.id === "cpf")?.arquivos.length, 1);
 assert.equal(erroArquivoVigenteRh({ vigentes: [], substituirId: null }), null);
 assert.equal(
   erroArquivoVigenteRh({ vigentes: [{ id: "rg-1", nome: "rg.jpg" }], substituirId: null }),
@@ -187,7 +238,21 @@ assert.match(previa, /zoomPreviaRh/);
 assert.match(listaFonte, /PreviaDocumentoRh/);
 assert.match(listaFonte, /onVisualizar/);
 assert.match(listaFonte, /mensagemOrganizacaoCategoriaRh/);
+assert.match(listaFonte, /data-confirmacao-rh/);
+assert.match(listaFonte, />\s*Remover\s*</);
 assert.doesNotMatch(listaFonte, /Adicionar arquivo/);
+const marcar = anexos.match(/export async function marcarDocumentoRhRemovido[\s\S]*?\nexport async function removerDocumentoRhGestao/)?.[0] ?? "";
+assert.match(marcar, /vigente: false/);
+assert.doesNotMatch(marcar, /vigente: true/);
+assert.match(marcar, /arquivoRhLiberado/);
+assert.match(readFileSync(join(raiz, "app/api/gestao-plataformas/anexos/route.ts"), "utf8"), /export async function DELETE/);
+assert.match(readFileSync(join(raiz, "app/api/portal-agrovias/documento/route.ts"), "utf8"), /export async function DELETE/);
+assert.match(portal, /confirmacaoDocumentoRhAberta\(\)/);
+assert.match(portal, /method: "DELETE"/);
+assert.match(portal, /manterAba: true/);
+assert.match(ficha, /confirmacaoDocumentoRhAberta\(\)/);
+assert.match(painel, /confirmacaoDocumentoRhAberta\(\)/);
+assert.match(readFileSync(join(raiz, "supabase/migrations/174_documento_rh_remocao.sql"), "utf8"), /removido_em/);
 assert.match(anexos, /publicar_documento_rh_vigente/);
 assert.match(anexos, /erroArquivoVigenteRh/);
 assert.match(anexos, /A versão anterior foi mantida/);

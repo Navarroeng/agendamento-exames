@@ -1,8 +1,26 @@
 import { NextResponse } from "next/server";
-import { enviarDocumentoPortalAgrovias } from "@/services/acesso-externo-agrovias.server";
+import {
+  enviarDocumentoPortalAgrovias,
+  removerDocumentoPortalAgrovias,
+} from "@/services/acesso-externo-agrovias.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function DELETE(request: Request) {
+  try {
+    const id = String(new URL(request.url).searchParams.get("id") ?? "");
+    if (!id) return NextResponse.json({ error: "Arquivo inválido." }, { status: 400 });
+    const resultado = await removerDocumentoPortalAgrovias(id);
+    if (!resultado.ok) {
+      return NextResponse.json({ error: resultado.error }, { status: resultado.status });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("[api/portal-agrovias/documento] DELETE", err);
+    return NextResponse.json({ error: "Não foi possível remover o arquivo." }, { status: 500 });
+  }
+}
 
 export async function POST(request: Request) {
   try {

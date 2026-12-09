@@ -13,6 +13,7 @@ import {
   type CategoriaDocumentoRh,
   type OrigemDocumentoRh,
 } from "@/lib/documentos-rh";
+import { arquivoRhLiberado } from "@/lib/acesso-externo-agrovias";
 import {
   caminhoAnexoGestaoPermitido,
   examesProximosDoColaborador,
@@ -698,6 +699,95 @@ export async function gravarAnexoGestao(params: {
     origem: "navarro",
     responsavel: String(params.responsavel ?? "").trim() || "Navarro",
     arquivo: params.arquivo,
+  });
+}
+
+function colunaRemocaoAusente(erro: { code?: string; message?: string } | null): boolean {
+  if (!erro) return false;
+  return erro.code === "42703" || /removido_em|removido_por|schema cache/i.test(erro.message ?? "");
+}
+
+export async function marcarDocumentoRhRemovido(params: {
+  admin: AdminGestao;
+  clienteId: string;
+  colaboradorId: string;
+  documentoId: string;
+  responsavel: string;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const atual = await carregarDocumentoRh(params.admin, params.clienteId, params.documentoId);
+  if (!atual || atual.colaborador_id !== params.colaboradorId) {
+    return { ok: false, status: 404, error: "Documento não encontrado." };
+  }
+  if (!atual.arquivo_path || !atual.vigente) {
+    return { ok: false, status: 409, error: "Este arquivo não está vigente." };
+  }
+  if (!arquivoRhLiberado({ path: atual.arquivo_path, clienteId: params.clienteId })) {
+    return { ok: false, status: 403, error: "Arquivo fora do envio de RH." };
+  }
+  const agora = new Date().toISOString();
+  const responsavel = params.responsavel.trim() || "Não informado";
+  const filtro = params.admin
+    .from("gestao_plataforma_documentos_rh")
+    .update({
+      vigente: false,
+      situacao: "recebido",
+      substituido_em: agora,
+      removido_em: agora,
+      removido_por: responsavel,
+    })
+    .eq("id", atual.id)
+    .eq("cliente_id", params.clienteId)
+    .eq("colaborador_id", params.colaboradorId)
+    .eq("vigente", true)
+    .select("id");
+  let resultado = await filtro;
+  if (colunaRemocaoAusente(resultado.error)) {
+    resultado = await params.admin
+      .from("gestao_plataforma_documentos_rh")
+      .update({
+        vigente: false,
+        situacao: "recebido",
+        substituido_em: agora,
+        observacao: `Removido por ${responsavel}.`,
+      })
+      .eq("id", atual.id)
+      .eq("cliente_id", params.clienteId)
+      .eq("colaborador_id", params.colaboradorId)
+      .eq("vigente", true)
+      .select("id");
+  }
+  if (resultado.error || !resultado.data?.length) {
+    return { ok: false, status: 409, error: "Este arquivo não está vigente." };
+  }
+  await params.admin.from("gestao_plataforma_documento_rh_eventos").insert({
+    cliente_id: params.clienteId,
+    documento_id: atual.id,
+    situacao: atual.situacao,
+    observacao: "Arquivo removido da categoria.",
+    responsavel,
+  });
+  return { ok: true };
+}
+
+export async function removerDocumentoRhGestao(params: {
+  id: string;
+  responsavel: string;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const escopo = await resolverEscopoGestaoPlataformas();
+  if (!escopo.ok) return escopo;
+  const admin = createAdminClient();
+  const atual = await carregarDocumentoRh(admin, escopo.escopo.clienteId, params.id);
+  if (!atual) return { ok: false, status: 404, error: "Documento não encontrado." };
+  const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
+  if (!colaboradores.some((linha) => linha.id === atual.colaborador_id)) {
+    return { ok: false, status: 404, error: "Colaborador não encontrado no cadastro da AGROVIAS." };
+  }
+  return marcarDocumentoRhRemovido({
+    admin,
+    clienteId: escopo.escopo.clienteId,
+    colaboradorId: atual.colaborador_id,
+    documentoId: params.id,
+    responsavel: params.responsavel,
   });
 }
 
