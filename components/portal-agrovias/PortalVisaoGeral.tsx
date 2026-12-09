@@ -189,7 +189,6 @@ export function PortalVisaoGeral({
     return <p className="text-sm text-rose-700">Não foi possível carregar a visão geral.</p>;
   }
 
-  const pendencias = visao.pendencias;
   const exames = visao.exames;
   const obras = visao.obras;
   const vencimentos = visao.vencimentos;
@@ -225,37 +224,7 @@ export function PortalVisaoGeral({
           onClick={() => setLista("vencimentos")}
         />
       </div>
-      <div className="grid gap-3 sidebar:grid-cols-2">
-        <section className={CARTAO}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#101D4A]">Pendências para acompanhar</h2>
-            {pendencias && pendencias.length > LIMITE ? (
-              <button type="button" className="text-sm font-semibold text-[#C4A15A]" onClick={() => setLista("pendencias")}>
-                Ver todas
-              </button>
-            ) : null}
-          </div>
-          {pendencias === null ? (
-            <div className="mt-3 space-y-2">
-              <p className="text-sm text-rose-700">Não foi possível carregar as pendências.</p>
-              {onAtualizarVisao ? (
-                <button type="button" className="text-sm font-semibold text-[#C4A15A]" onClick={onAtualizarVisao}>
-                  Tentar novamente
-                </button>
-              ) : null}
-            </div>
-          ) : pendencias.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-500">Nenhuma pendência para acompanhar.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-[#E6EAF2]">
-              {pendencias.slice(0, LIMITE).map((item) => (
-                <li key={item.id}>
-                  <ItemPendencia item={item} onPessoa={abrirPessoa} onObra={abrirObra} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-2">
         <section className={CARTAO}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#101D4A]">Próximos exames</h2>
@@ -294,43 +263,43 @@ export function PortalVisaoGeral({
             </ul>
           )}
         </section>
+        <section className={CARTAO}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#101D4A]">Equipe por obra</h2>
+            {obras && obras.length > LIMITE ? (
+              <Link href="/portal-agrovias/obras?situacao=em_andamento" className="text-sm font-semibold text-[#C4A15A]">
+                Ver todas as obras
+              </Link>
+            ) : null}
+          </div>
+          {obras === null ? (
+            <p className="mt-3 text-sm text-rose-700">Não foi possível carregar as obras.</p>
+          ) : obras.length === 0 ? (
+            <p className="mt-3 text-sm text-slate-500">Nenhuma obra em andamento.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-[#E6EAF2]">
+              {obras.slice(0, LIMITE).map((obra) => (
+                <li key={obra.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-bold uppercase tracking-wide text-[#101D4A]">{obra.nome}</p>
+                    <p className="break-words text-sm text-slate-500">{obra.plataforma}</p>
+                    <p className="mt-1 break-words text-sm text-[#101D4A]">
+                      {quantidade(obra.vinculados, "vinculado", "vinculados")}
+                      {" · "}
+                      {quantidade(obra.liberados, "liberado", "liberados")}
+                      {" · "}
+                      {quantidade(obra.aguardando, "aguardando liberação", "aguardando liberação")}
+                    </p>
+                  </div>
+                  <button type="button" className="shrink-0 text-sm font-semibold text-[#C4A15A]" onClick={() => abrirObra(obra.id)}>
+                    Ver obra →
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-      <section className={CARTAO}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#101D4A]">Equipe por obra</h2>
-          {obras && obras.length > LIMITE ? (
-            <Link href="/portal-agrovias/obras?situacao=em_andamento" className="text-sm font-semibold text-[#C4A15A]">
-              Ver todas as obras
-            </Link>
-          ) : null}
-        </div>
-        {obras === null ? (
-          <p className="mt-3 text-sm text-rose-700">Não foi possível carregar as obras.</p>
-        ) : obras.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">Nenhuma obra em andamento.</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-[#E6EAF2]">
-            {obras.slice(0, LIMITE).map((obra) => (
-              <li key={obra.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-bold uppercase tracking-wide text-[#101D4A]">{obra.nome}</p>
-                  <p className="break-words text-sm text-slate-500">{obra.plataforma}</p>
-                  <p className="mt-1 break-words text-sm text-[#101D4A]">
-                    {quantidade(obra.vinculados, "vinculado", "vinculados")}
-                    {" · "}
-                    {quantidade(obra.liberados, "liberado", "liberados")}
-                    {" · "}
-                    {quantidade(obra.aguardando, "aguardando liberação", "aguardando liberação")}
-                  </p>
-                </div>
-                <button type="button" className="shrink-0 text-sm font-semibold text-[#C4A15A]" onClick={() => abrirObra(obra.id)}>
-                  Ver obra →
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
       <Link
         href="/portal-agrovias/documentos"
         className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6EAF2] bg-white px-4 py-4 text-[#101D4A] shadow-[0_4px_16px_rgba(15,23,42,0.04)]"
