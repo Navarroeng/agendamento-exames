@@ -1,12 +1,28 @@
 import { NextResponse } from "next/server";
-import { listarPortalAgrovias } from "@/services/acesso-externo-agrovias.server";
+import {
+  listarPortalAgrovias,
+  type SecaoPortalAgroviasApi,
+} from "@/services/acesso-externo-agrovias.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+const SECOES = new Set<SecaoPortalAgroviasApi>([
+  "visao",
+  "colaboradores",
+  "documentos",
+  "periodicos",
+  "plataformas",
+  "obras",
+]);
+
+export async function GET(request: Request) {
   try {
-    const resultado = await listarPortalAgrovias();
+    const secaoBruta = new URL(request.url).searchParams.get("secao") ?? "visao";
+    const secao = SECOES.has(secaoBruta as SecaoPortalAgroviasApi)
+      ? (secaoBruta as SecaoPortalAgroviasApi)
+      : "visao";
+    const resultado = await listarPortalAgrovias(secao);
     if (!resultado.ok) {
       return NextResponse.json({ error: resultado.error }, { status: resultado.status });
     }

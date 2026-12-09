@@ -29,6 +29,18 @@ import {
 import type { ColaboradorListaPortal, OpcoesFiltroColaboradorPortal } from "@/lib/portal-agrovias-colaboradores";
 import type { ObraListaPortal, PlataformaListaPortal } from "@/lib/portal-agrovias-obras";
 import { caixaFichaNoConteudo } from "@/lib/portal-agrovias-ficha";
+import { mascararCpfPortal } from "@/lib/portal-colaboradores";
+import {
+  chaveCachePortal,
+  gravarSecaoCachePortal,
+  invalidarFichaCachePortal,
+  invalidarSecoesCachePortal,
+  limparCachePortal,
+  lerFichaCachePortal,
+  lerSecaoCachePortal,
+  mesclarFichaCachePortal,
+  type SecaoPortalAgrovias,
+} from "@/lib/portal-agrovias-cache-cliente";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
   const tipo = (resposta.headers.get("content-type") ?? "").toLowerCase();
@@ -90,7 +102,7 @@ type Ficha = {
     cpfMascarado?: string | null;
     dataNascimento?: string | null;
   };
-  obras: {
+  obras?: {
     id: string;
     nome: string;
     plataforma: string;
@@ -100,14 +112,27 @@ type Ficha = {
     situacao: string;
     atual: boolean;
   }[];
-  proximos: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
-  realizados: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
+  proximos?: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
+  realizados?: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
   atendimentos?: { proximos: AtendimentoFichaPortal[]; historico: AtendimentoFichaPortal[] };
   exames?: ExameFicha[];
   asos?: AsoFicha[];
   esocial?: EsocialFicha[];
-  cursos: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
-  documentos: Documento[];
+  cursos?: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
+  documentos?: Documento[];
+};
+
+type PayloadSecao = {
+  userId?: string;
+  clienteId?: string;
+  colaboradores?: ColaboradorListaPortal[] | null;
+  opcoesColaboradores?: OpcoesFiltroColaboradorPortal | null;
+  documentosSst?: DocumentoSst[];
+  periodicos?: PeriodicoPortal[];
+  plataformas?: PlataformaListaPortal[] | null;
+  obras?: ObraListaPortal[] | null;
+  visao?: VisaoPortalAgrovias | null;
+  error?: string;
 };
 
 type Aba = "obras" | "agendamentos" | "cursos" | "rh" | "asos" | "esocial";
@@ -157,61 +182,88 @@ export function PortalAgroviasPage() {
   const [situacaoPeriodico, setSituacaoPeriodico] = useState<"" | "Programado" | "Agendado">("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
+  const [carregandoAba, setCarregandoAba] = useState(false);
   const [fichaId, setFichaId] = useState<string | null>(null);
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [aba, setAba] = useState<Aba>("obras");
+  const [abasCarregadas, setAbasCarregadas] = useState<Partial<Record<Aba, boolean>>>({});
+  const [chaveSessao, setChaveSessao] = useState("");
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
   const pedidoFicha = useRef(0);
   const tituloId = useId();
   const fecharRef = useRef<HTMLButtonElement>(null);
+  const secoesProntas = useRef<Partial<Record<SecaoPortalAgrovias, boolean>>>({});
 
-  const carregarLista = useCallback(async (vigente: () => boolean) => {
-    const resposta = await fetch("/api/portal-agrovias", { cache: "no-store" });
-    const json = await lerJson<{
-      colaboradores?: ColaboradorListaPortal[] | null;
-      opcoesColaboradores?: OpcoesFiltroColaboradorPortal | null;
-      documentosSst?: DocumentoSst[];
-      periodicos?: PeriodicoPortal[];
-      plataformas?: PlataformaListaPortal[] | null;
-      obras?: ObraListaPortal[] | null;
-      visao?: VisaoPortalAgrovias | null;
-      error?: string;
-    }>(resposta, "Não foi possível abrir os colaboradores.");
-    if (!resposta.ok) throw new Error(json.error || "Não foi possível abrir os colaboradores.");
-    if (!vigente()) return;
+  const aplicarPayloadSecao = useCallback((secaoAtual: SecaoPortalAgrovias, json: PayloadSecao) => {
+    if (json.userId && json.clienteId) {
+      const chave = chaveCachePortal(json.userId, json.clienteId);
+      setChaveSessao((atual) => {
+        if (atual && atual !== chave) limparCachePortal();
+        return chave;
+      });
+      gravarSecaoCachePortal(chave, secaoAtual, json);
+    }
     setErro("");
-    setColaboradores(json.colaboradores ?? null);
-    setOpcoesColaboradores(json.opcoesColaboradores ?? null);
-    setDocumentosSst(json.documentosSst ?? []);
-    setPeriodicos(json.periodicos ?? []);
-    setPlataformas(json.plataformas === undefined ? null : json.plataformas);
-    setObras(json.obras === undefined ? null : json.obras);
-    if (json.visao) setVisao(json.visao);
+    if (json.colaboradores !== undefined) setColaboradores(json.colaboradores ?? null);
+    if (json.opcoesColaboradores !== undefined) setOpcoesColaboradores(json.opcoesColaboradores ?? null);
+    if (json.documentosSst !== undefined) setDocumentosSst(json.documentosSst ?? []);
+    if (json.periodicos !== undefined) setPeriodicos(json.periodicos ?? []);
+    if (json.plataformas !== undefined) setPlataformas(json.plataformas ?? null);
+    if (json.obras !== undefined) setObras(json.obras ?? null);
+    if (json.visao !== undefined) setVisao(json.visao ?? null);
   }, []);
+
+  const carregarLista = useCallback(
+    async (secaoAtual: SecaoPortalAgrovias, vigente: () => boolean, forcar = false) => {
+      if (!forcar && chaveSessao) {
+        const cache = lerSecaoCachePortal<PayloadSecao>(chaveSessao, secaoAtual);
+        if (cache) {
+          if (!vigente()) return;
+          aplicarPayloadSecao(secaoAtual, cache);
+          return;
+        }
+      }
+      const resposta = await fetch(`/api/portal-agrovias?secao=${encodeURIComponent(secaoAtual)}`, {
+        cache: "no-store",
+      });
+      const json = await lerJson<PayloadSecao>(resposta, "Não foi possível abrir o portal.");
+      if (!resposta.ok) throw new Error(json.error || "Não foi possível abrir o portal.");
+      if (!vigente()) return;
+      aplicarPayloadSecao(secaoAtual, json);
+    },
+    [aplicarPayloadSecao, chaveSessao]
+  );
 
   useEffect(() => {
     const pedido = ++pedidoLista.current;
-    if (!listaPronta.current) setCarregando(true);
-    void carregarLista(() => pedido === pedidoLista.current)
+    const cacheHit = chaveSessao ? Boolean(lerSecaoCachePortal(chaveSessao, secao)) : false;
+    const pronta = Boolean(secoesProntas.current[secao] || cacheHit);
+    setCarregando(!pronta);
+    void carregarLista(secao, () => pedido === pedidoLista.current)
       .then(() => {
-        if (pedido === pedidoLista.current) listaPronta.current = true;
+        if (pedido === pedidoLista.current) {
+          secoesProntas.current[secao] = true;
+          listaPronta.current = true;
+        }
       })
       .catch((falha: unknown) => {
         if (pedido === pedidoLista.current) {
-          setErro(falha instanceof Error ? falha.message : "Não foi possível abrir os colaboradores.");
+          setErro(falha instanceof Error ? falha.message : "Não foi possível abrir o portal.");
         }
       })
       .finally(() => {
         if (pedido === pedidoLista.current) setCarregando(false);
       });
-  }, [pathname, carregarLista]);
+  }, [secao, carregarLista, chaveSessao]);
 
   const fechar = useCallback(() => {
     const id = fichaId;
     setFichaId(null);
     setFicha(null);
     setAba("obras");
+    setAbasCarregadas({});
+    setCarregandoAba(false);
     requestAnimationFrame(() => {
       if (listaRef.current) listaRef.current.scrollTop = scrollRef.current;
       if (!id) return;
@@ -242,43 +294,107 @@ export function PortalAgroviasPage() {
     return () => window.removeEventListener("keydown", aoTeclar, true);
   }, [fichaId, fechar]);
 
-  async function abrir(id: string, opcoes?: { manterAba?: boolean; aba?: Aba }): Promise<string | null> {
-    const pedido = ++pedidoFicha.current;
-    scrollRef.current = listaRef.current?.scrollTop ?? 0;
-    if (!opcoes?.manterAba) {
-      setFicha(null);
-      setFichaId(id);
-      setAba(opcoes?.aba ?? "obras");
+  function identidadeDaLista(id: string): Ficha["colaborador"] | null {
+    const pessoa = colaboradores?.find((item) => item.id === id);
+    if (pessoa) {
+      return {
+        id: pessoa.id,
+        nome: pessoa.nome,
+        cargo: pessoa.cargo,
+        cpfMascarado: mascararCpfPortal(pessoa.cpf),
+        dataNascimento: null,
+      };
     }
-    setErro("");
+    return null;
+  }
+
+  async function carregarAbaFicha(
+    id: string,
+    abaAlvo: Aba,
+    pedido: number
+  ): Promise<string | null> {
+    if (chaveSessao) {
+      const cache = lerFichaCachePortal(chaveSessao, id);
+      if (cache && cache[`_aba_${abaAlvo}`]) {
+        setFicha((atual) => ({ ...(atual ?? { colaborador: { id, nome: "", cargo: "" } }), ...(cache as Ficha) }));
+        setAbasCarregadas((atual) => ({ ...atual, [abaAlvo]: true }));
+        return null;
+      }
+    }
+    setCarregandoAba(true);
     try {
-      const resposta = await fetch(`/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}`, {
-        cache: "no-store",
-      });
-      const json = await lerJson<{ ficha?: Ficha; error?: string }>(
-        resposta,
-        "Não foi possível abrir a ficha."
+      const resposta = await fetch(
+        `/api/portal-agrovias/ficha?colaboradorId=${encodeURIComponent(id)}&aba=${encodeURIComponent(abaAlvo)}`,
+        { cache: "no-store" }
       );
+      const json = await lerJson<{ ficha?: Ficha; error?: string }>(resposta, "Não foi possível abrir a ficha.");
       if (pedido !== pedidoFicha.current) return null;
       if (!resposta.ok || !json.ficha || json.ficha.colaborador.id !== id) {
-        const mensagem = json.error || "Não foi possível abrir a ficha.";
-        if (!opcoes?.manterAba) {
-          setErro(mensagem);
-          setFichaId(null);
-        }
-        return mensagem;
+        return json.error || "Não foi possível abrir a ficha.";
       }
-      setFicha(json.ficha);
+      setFicha((atual) => {
+        const mesclado = {
+          ...(atual ?? { colaborador: json.ficha!.colaborador }),
+          ...json.ficha!,
+          colaborador: json.ficha!.colaborador,
+        };
+        if (chaveSessao) {
+          mesclarFichaCachePortal(chaveSessao, id, { ...mesclado, [`_aba_${abaAlvo}`]: true });
+        }
+        return mesclado;
+      });
+      setAbasCarregadas((atual) => ({ ...atual, [abaAlvo]: true }));
       return null;
     } catch (falha: unknown) {
       if (pedido !== pedidoFicha.current) return null;
-      const mensagem = falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
-      if (!opcoes?.manterAba) {
-        setErro(mensagem);
-        setFichaId(null);
-      }
-      return mensagem;
+      return falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
+    } finally {
+      if (pedido === pedidoFicha.current) setCarregandoAba(false);
     }
+  }
+
+  async function abrir(id: string, opcoes?: { manterAba?: boolean; aba?: Aba }): Promise<string | null> {
+    const pedido = ++pedidoFicha.current;
+    scrollRef.current = listaRef.current?.scrollTop ?? 0;
+    const abaAlvo = opcoes?.aba ?? (opcoes?.manterAba ? aba : "obras");
+    if (!opcoes?.manterAba) {
+      const semente = identidadeDaLista(id);
+      setFichaId(id);
+      setAba(abaAlvo);
+      setAbasCarregadas({});
+      setFicha(
+        semente
+          ? { colaborador: semente }
+          : { colaborador: { id, nome: "Carregando…", cargo: "" } }
+      );
+    }
+    setErro("");
+    const mensagem = await carregarAbaFicha(id, abaAlvo, pedido);
+    if (mensagem && !opcoes?.manterAba) {
+      setErro(mensagem);
+      setFichaId(null);
+      setFicha(null);
+    }
+    return mensagem;
+  }
+
+  async function trocarAbaFicha(proxima: Aba) {
+    setAba(proxima);
+    if (!fichaId || abasCarregadas[proxima]) return;
+    const pedido = ++pedidoFicha.current;
+    const mensagem = await carregarAbaFicha(fichaId, proxima, pedido);
+    if (mensagem) setErro(mensagem);
+  }
+
+  async function atualizarDocumentosRh(): Promise<string | null> {
+    if (!fichaId) return "Abra a ficha novamente.";
+    const pedido = pedidoFicha.current;
+    if (chaveSessao) invalidarFichaCachePortal(chaveSessao, fichaId);
+    setAbasCarregadas((atual) => ({ ...atual, rh: false }));
+    const mensagem = await carregarAbaFicha(fichaId, "rh", pedido);
+    if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["visao"]);
+    secoesProntas.current.visao = false;
+    return mensagem;
   }
 
   async function removerRh(id: string): Promise<string | null> {
@@ -287,7 +403,7 @@ export function PortalAgroviasPage() {
       const resposta = await fetch(`/api/portal-agrovias/documento?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const json = await lerJson<{ error?: string }>(resposta, "Não foi possível remover o arquivo.");
       if (!resposta.ok) return json.error || "Não foi possível remover o arquivo.";
-      const atualizacao = await abrir(fichaId, { manterAba: true });
+      const atualizacao = await atualizarDocumentosRh();
       return atualizacao ? "O arquivo foi removido, mas a lista não atualizou." : null;
     } catch (falha: unknown) {
       return falha instanceof Error ? falha.message : "Não foi possível remover o arquivo.";
@@ -307,7 +423,7 @@ export function PortalAgroviasPage() {
       const resposta = await fetch("/api/portal-agrovias/documento", { method: "POST", body: dados });
       const json = await lerJson<{ error?: string }>(resposta, "Não foi possível enviar o documento.");
       if (!resposta.ok) return json.error || "Não foi possível enviar o documento.";
-      const atualizacao = await abrir(fichaId, { manterAba: true });
+      const atualizacao = await atualizarDocumentosRh();
       return atualizacao ? "O arquivo foi enviado, mas a lista não atualizou." : null;
     } catch (falha: unknown) {
       return falha instanceof Error ? falha.message : "Não foi possível enviar o documento.";
@@ -393,7 +509,8 @@ export function PortalAgroviasPage() {
             fecharRef={fecharRef}
             fechar={fechar}
             aba={aba}
-            setAba={setAba}
+            setAba={(proxima) => void trocarAbaFicha(proxima)}
+            carregandoAba={carregandoAba}
             onAbrirArquivo={abrirArquivo}
             onEnviar={enviarRh}
             onRemover={removerRh}
@@ -418,7 +535,8 @@ export function PortalAgroviasPage() {
               fecharRef={fecharRef}
               fechar={fechar}
               aba={aba}
-              setAba={setAba}
+              setAba={(proxima) => void trocarAbaFicha(proxima)}
+              carregandoAba={carregandoAba}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
               onRemover={removerRh}
@@ -445,7 +563,8 @@ export function PortalAgroviasPage() {
               fecharRef={fecharRef}
               fechar={fechar}
               aba={aba}
-              setAba={setAba}
+              setAba={(proxima) => void trocarAbaFicha(proxima)}
+              carregandoAba={carregandoAba}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
               onRemover={removerRh}
@@ -639,6 +758,16 @@ function PainelEsocial({ ficha }: { ficha: Ficha }) {
   );
 }
 
+function SkeletonPainel() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-live="polite">
+      <div className="h-4 w-40 animate-pulse rounded bg-[#E6EAF2]" />
+      <div className="h-24 animate-pulse rounded-2xl bg-[#EEF2F8]" />
+      <div className="h-24 animate-pulse rounded-2xl bg-[#EEF2F8]" />
+    </div>
+  );
+}
+
 function FichaPortalColaborador({
   aberta,
   modal = false,
@@ -648,6 +777,7 @@ function FichaPortalColaborador({
   fechar,
   aba,
   setAba,
+  carregandoAba = false,
   onAbrirArquivo,
   onEnviar,
   onRemover,
@@ -662,6 +792,7 @@ function FichaPortalColaborador({
   fechar: () => void;
   aba: Aba;
   setAba: (aba: Aba) => void;
+  carregandoAba?: boolean;
   onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onRemover: (id: string) => Promise<string | null>;
@@ -755,7 +886,7 @@ function FichaPortalColaborador({
       </header>
       {!ficha ? (
         <div className="min-h-0 flex-1 overflow-y-auto break-words px-4 pb-6 sm:px-5">
-          <p className="text-sm text-slate-500">Carregando ficha…</p>
+          <SkeletonPainel />
         </div>
       ) : (
         <>
@@ -786,32 +917,33 @@ function FichaPortalColaborador({
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden break-words px-4 pb-6 pt-4 sm:px-5">
-            {aba === "obras" ? (
+            {carregandoAba ? <SkeletonPainel /> : null}
+            {!carregandoAba && aba === "obras" ? (
               <div role="tabpanel" id="portal-ficha-painel-obras" aria-labelledby="portal-ficha-aba-obras">
                 <PainelObras ficha={ficha} />
               </div>
             ) : null}
-            {aba === "agendamentos" ? (
+            {!carregandoAba && aba === "agendamentos" ? (
               <div role="tabpanel" id="portal-ficha-painel-agendamentos" aria-labelledby="portal-ficha-aba-agendamentos">
                 <PainelExames ficha={ficha} />
               </div>
             ) : null}
-            {aba === "asos" ? (
+            {!carregandoAba && aba === "asos" ? (
               <div role="tabpanel" id="portal-ficha-painel-asos" aria-labelledby="portal-ficha-aba-asos">
                 <PainelAsos ficha={ficha} onBaixar={onBaixarAso} />
               </div>
             ) : null}
-            {aba === "esocial" ? (
+            {!carregandoAba && aba === "esocial" ? (
               <div role="tabpanel" id="portal-ficha-painel-esocial" aria-labelledby="portal-ficha-aba-esocial">
                 <PainelEsocial ficha={ficha} />
               </div>
             ) : null}
-            {aba === "cursos" ? (
+            {!carregandoAba && aba === "cursos" ? (
               <div role="tabpanel" id="portal-ficha-painel-cursos" aria-labelledby="portal-ficha-aba-cursos">
                 <PainelCursos ficha={ficha} />
               </div>
             ) : null}
-            {aba === "rh" ? (
+            {!carregandoAba && aba === "rh" ? (
               <section
                 role="tabpanel"
                 id="portal-ficha-painel-rh"
@@ -822,7 +954,7 @@ function FichaPortalColaborador({
                 <div className="mt-3">
                   <ListaDocumentosRh
                     modo="portal"
-                    documentos={ficha.documentos}
+                    documentos={ficha.documentos ?? []}
                     onEnviar={onEnviar}
                     onRemover={onRemover}
                     onAbrir={onAbrirArquivo}
@@ -854,7 +986,7 @@ function larguraMenuLateral(): number {
   return menu.getBoundingClientRect().width;
 }
 
-function periodosPortalVisao(obras: Ficha["obras"]): PeriodoFichaVisao[] {
+function periodosPortalVisao(obras: NonNullable<Ficha["obras"]>): PeriodoFichaVisao[] {
   return obras.map((obra) => ({
     id: obra.id,
     obraNome: obra.nome,
@@ -867,8 +999,9 @@ function periodosPortalVisao(obras: Ficha["obras"]): PeriodoFichaVisao[] {
 }
 
 function PainelObras({ ficha }: { ficha: Ficha }) {
-  const atuais = periodosPortalVisao(ficha.obras.filter((obra) => obra.atual));
-  const historico = periodosPortalVisao(ficha.obras.filter((obra) => !obra.atual));
+  const obras = ficha.obras ?? [];
+  const atuais = periodosPortalVisao(obras.filter((obra) => obra.atual));
+  const historico = periodosPortalVisao(obras.filter((obra) => !obra.atual));
   return (
     <FichaSecaoObrasVinculadas
       filhos={
@@ -886,10 +1019,11 @@ function PainelObras({ ficha }: { ficha: Ficha }) {
 }
 
 function PainelCursos({ ficha }: { ficha: Ficha }) {
+  const cursos = ficha.cursos ?? [];
   return (
     <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
       <ul className="space-y-2">
-        {ficha.cursos.map((curso) => (
+        {cursos.map((curso) => (
           <li key={curso.id} className="text-sm">
             <p className="font-semibold text-[#101D4A]">{curso.nome}</p>
             <p className="text-xs text-slate-500">
@@ -898,7 +1032,7 @@ function PainelCursos({ ficha }: { ficha: Ficha }) {
             </p>
           </li>
         ))}
-        {ficha.cursos.length === 0 ? <li className="text-sm text-slate-500">Nenhum curso registrado.</li> : null}
+        {cursos.length === 0 ? <li className="text-sm text-slate-500">Nenhum curso registrado.</li> : null}
       </ul>
     </section>
   );
@@ -910,20 +1044,21 @@ function ListaExames({
   vazio,
 }: {
   titulo: string;
-  linhas: Ficha["proximos"];
+  linhas: NonNullable<Ficha["proximos"]> | undefined;
   vazio: string;
 }) {
+  const itens = linhas ?? [];
   return (
     <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
       <h3 className="font-semibold text-[#101D4A]">{titulo}</h3>
       <ul className="mt-2 space-y-2">
-        {linhas.map((linha) => (
+        {itens.map((linha) => (
           <li key={linha.id} className="text-sm text-[#101D4A]">
             <span className="font-medium">{linha.dataLabel}</span>
             <span className="text-slate-500"> · {linha.horarioLabel} · {linha.localLabel} · {linha.tipoExame} · {linha.situacao}</span>
           </li>
         ))}
-        {linhas.length === 0 ? <li className="text-sm text-slate-500">{vazio}</li> : null}
+        {itens.length === 0 ? <li className="text-sm text-slate-500">{vazio}</li> : null}
       </ul>
     </section>
   );

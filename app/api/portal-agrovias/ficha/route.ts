@@ -1,13 +1,28 @@
 import { NextResponse } from "next/server";
-import { fichaPortalAgrovias } from "@/services/acesso-externo-agrovias.server";
+import {
+  fichaPortalAgrovias,
+  type AbaFichaPortalApi,
+} from "@/services/acesso-externo-agrovias.server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const ABAS = new Set<AbaFichaPortalApi>([
+  "obras",
+  "agendamentos",
+  "asos",
+  "esocial",
+  "cursos",
+  "rh",
+]);
+
 export async function GET(request: Request) {
   try {
-    const colaboradorId = new URL(request.url).searchParams.get("colaboradorId") ?? "";
-    const resultado = await fichaPortalAgrovias(colaboradorId);
+    const url = new URL(request.url);
+    const colaboradorId = url.searchParams.get("colaboradorId") ?? "";
+    const abaBruta = url.searchParams.get("aba") ?? "obras";
+    const aba = ABAS.has(abaBruta as AbaFichaPortalApi) ? (abaBruta as AbaFichaPortalApi) : "obras";
+    const resultado = await fichaPortalAgrovias(colaboradorId, aba);
     if (!resultado.ok) {
       return NextResponse.json({ error: resultado.error }, { status: resultado.status });
     }
