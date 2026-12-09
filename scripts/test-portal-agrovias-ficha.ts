@@ -35,11 +35,34 @@ assert.equal(caixaFichaNoConteudo({ larguraJanela: 1200, larguraMenu: 72 }).esqu
 
 const menu = readFileSync(join(process.cwd(), "components/layout/Sidebar.tsx"), "utf8");
 const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
+const identificacao = readFileSync(
+  join(process.cwd(), "components/ficha-colaborador/FichaIdentificacao.tsx"),
+  "utf8"
+);
+const obras = readFileSync(join(process.cwd(), "components/ficha-colaborador/FichaObrasPeriodos.tsx"), "utf8");
+const gestao = readFileSync(join(process.cwd(), "components/gestao-plataformas/GestaoFichaColaborador.tsx"), "utf8");
+const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
 assert.match(menu, /data-menu-lateral/);
 assert.match(pagina, /aria-label="Fechar ficha"/);
 assert.match(pagina, /role="tablist"/);
-assert.match(pagina, /flex flex-wrap gap-2/);
+assert.match(pagina, /FichaIdentificacaoCard/);
+assert.match(pagina, /FichaSecaoObrasVinculadas/);
+assert.match(pagina, /FichaListaPeriodosObras/);
+assert.match(pagina, /PortalAgendamentosFicha/);
+assert.match(pagina, /modo="portal"/);
+assert.doesNotMatch(pagina, /onEditarCadastro|Vincular a obras|Ajustar datas/);
 assert.doesNotMatch(pagina, /PainelObraPortal/);
+assert.match(identificacao, /Data de nascimento/);
+assert.match(identificacao, /Não informado/);
+assert.match(identificacao, /border-t-\[#C89219\]/);
+assert.match(obras, /Obras vinculadas/);
+assert.match(obras, /plataformaNome/);
+assert.match(pagina, /Sem plataforma/);
+assert.match(gestao, /FichaIdentificacaoCard/);
+assert.match(gestao, /FichaListaPeriodosObras/);
+assert.match(gestao, /Sem plataforma/);
+assert.match(servidor, /cpfMascarado: colaborador\.cpfMascarado/);
+assert.match(servidor, /dataNascimento: colaborador\.dataNascimento/);
 assert.equal(pagina.split("modal").length - 1 >= 3, true);
 
 console.log("portal ficha ok");

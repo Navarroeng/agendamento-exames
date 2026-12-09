@@ -604,7 +604,13 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
   return {
     ok: true as const,
     ficha: {
-      colaborador: { id: colaborador.id, nome: colaborador.nome, cargo: colaborador.cargo },
+      colaborador: {
+        id: colaborador.id,
+        nome: colaborador.nome,
+        cargo: colaborador.cargo,
+        cpfMascarado: colaborador.cpfMascarado,
+        dataNascimento: colaborador.dataNascimento ?? null,
+      },
       obras: alocacoes.map((alocacao) => {
         const obra = obras.find((item) => item.id === alocacao.obraId);
         const situacao = situacaoPeriodoAlocacao(alocacao, hoje);
@@ -614,7 +620,7 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
           plataforma: obra?.plataformaId
             ? plataformas.get(obra.plataformaId) ?? "Plataforma"
             : "Sem plataforma",
-          liberado: vigentes.has(alocacao.obraId) && situacao !== "encerrada",
+          liberado: situacao === "encerrada" ? null : vigentes.has(alocacao.obraId),
           inicio: alocacao.inicioAtividades,
           fim: alocacao.fimAtividades,
           situacao: rotuloSituacaoPeriodo(situacao),
