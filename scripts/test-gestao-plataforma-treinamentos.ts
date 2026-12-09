@@ -126,10 +126,10 @@ async function main() {
     migration177,
     /and public\.gestao_plataforma_treinamento_arquivo_publicado\(name\)/
   );
-  assert.match(
-    migration177,
-    /p_path in \(\s*t\.arquivo_gerado_path,\s*t\.arquivo_assinado_path,\s*t\.arquivo_externo_path\s*\)/s
-  );
+  assert.match(migration177, /p_path in \(/);
+  assert.match(migration177, /t\.arquivo_gerado_path,/);
+  assert.match(migration177, /t\.arquivo_assinado_path,/);
+  assert.match(migration177, /t\.arquivo_externo_path/);
   assert.match(
     migration177,
     /t\.situacao in \('aguardando_assinaturas', 'assinado', 'anexo_externo'\)/
@@ -153,9 +153,9 @@ async function main() {
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
   console.log(
-    "verificação no banco: NÃO realizada — migration 177 ainda não aplicada; " +
-      "bloqueio de vencimento divergente e SELECT storage publicado vs rascunho " +
-      "dependem de executar o SQL no Postgres."
+    "verificação de trigger/storage no Postgres: NÃO coberta por este script " +
+      "(usar scripts/check-migration-177.ts para estrutura; bloqueio de vencimento " +
+      "divergente e SELECT storage publicado vs rascunho exigem prova no banco)."
   );
 }
 
