@@ -1145,6 +1145,7 @@ export function caminhoAnexoGestaoPermitido(params: {
   if (!caminho || !cliente || caminho.includes("..")) return false;
   return (
     caminho.startsWith(`${cliente}/certificados/`) ||
-    caminho.startsWith(`${cliente}/rh/`)
+    caminho.startsWith(`${cliente}/rh/`) ||
+    caminho.startsWith(`${cliente}/treinamentos/`)
   );
 }

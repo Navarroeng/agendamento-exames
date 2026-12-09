@@ -1,5 +1,8 @@
 /** Treinamentos NR da Gestão AgroVias — tipos e regras de apresentação/emissão. */
 
+import { formatDateIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
+
 export const TIPOS_TREINAMENTO_NR = ["inicial", "periodico", "eventual"] as const;
 export type TipoTreinamentoNr = (typeof TIPOS_TREINAMENTO_NR)[number];
 
@@ -72,6 +75,8 @@ export type TreinamentoNrRegistro = {
   proximoTreinamentoEm: string | null;
   numeroCertificado: string | null;
   emitidoEm: string | null;
+  /** Vencimento do certificado (12 meses após emissão). Distinto de proximoTreinamentoEm. */
+  vencimentoEm: string | null;
   versao: number;
   vigente: boolean;
   arquivoGeradoPath: string | null;
@@ -102,6 +107,8 @@ export type SnapshotCertificadoNr = {
   empresaDocumento: string;
   numeroCertificado: string;
   emitidoEm: string;
+  /** Data civil YYYY-MM-DD do vencimento (emissão SP + 12 meses). */
+  vencimentoEm: string;
   aviso:
     | "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades."
     | "Documento emitido para registro da capacitação. Não constitui autorização automática para executar atividades.";
@@ -142,6 +149,19 @@ export function calcularProximoTreinamento(
   const m = String(base.getMonth() + 1).padStart(2, "0");
   const d = String(base.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Vencimento do certificado: 12 meses de calendário após a data civil da emissão
+ * em America/Sao_Paulo. Distinto de `calcularProximoTreinamento`.
+ */
+export function calcularVencimentoCertificado12Meses(
+  emitidoEmIso: string | null | undefined
+): string | null {
+  if (!emitidoEmIso) return null;
+  const civil = formatDateIsoSaoPaulo(emitidoEmIso);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(civil)) return null;
+  return addMonthsToIsoDate(civil, 12);
 }
 
 export function pendenciasEmissaoCertificado(input: {
@@ -289,6 +309,7 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     proximoTreinamentoEm: dataLinha(row.proximo_treinamento_em),
     numeroCertificado: row.numero_certificado ? textoLinha(row.numero_certificado) : null,
     emitidoEm: row.emitido_em ? String(row.emitido_em) : null,
+    vencimentoEm: dataLinha(row.vencimento_em),
     versao: Number(row.versao) || 1,
     vigente: row.vigente !== false,
     arquivoGeradoPath: row.arquivo_gerado_path ? textoLinha(row.arquivo_gerado_path) : null,

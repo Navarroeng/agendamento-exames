@@ -138,6 +138,8 @@ type Ficha = {
     nome: string;
     realizadoEm: string;
     validade: string | null;
+    emitidoEm?: string | null;
+    proximoTreinamentoEm?: string | null;
     origem?: "legado" | "treinamento";
     situacaoLabel?: string;
     cargaHorariaLabel?: string;
@@ -1251,7 +1253,13 @@ function PainelCursos({
             <p className="font-semibold text-[#101D4A]">{curso.nome}</p>
             <p className="text-xs text-slate-500">
               {formatDateIsoToBR(curso.realizadoEm)}
-              {curso.validade ? ` · próximo ${formatDateIsoToBR(curso.validade)}` : ""}
+              {curso.emitidoEm ? ` · emitido ${formatDateIsoToBR(curso.emitidoEm)}` : ""}
+              {curso.validade
+                ? ` · ${curso.origem === "treinamento" ? "vence" : "válido até"} ${formatDateIsoToBR(curso.validade)}`
+                : ""}
+              {curso.proximoTreinamentoEm
+                ? ` · próximo treinamento ${formatDateIsoToBR(curso.proximoTreinamentoEm)}`
+                : ""}
               {curso.situacaoLabel ? ` · ${curso.situacaoLabel}` : ""}
               {curso.cargaHorariaLabel ? ` · ${curso.cargaHorariaLabel}` : ""}
             </p>

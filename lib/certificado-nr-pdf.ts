@@ -236,7 +236,7 @@ export async function gerarPdfCertificadoNr(
   doc.text(
     `Certificado nº ${snapshot.numeroCertificado} · Emitido em ${formatDateIsoToBR(
       snapshot.emitidoEm.slice(0, 10)
-    )} · ${snapshot.aviso}`,
+    )} · Válido até ${formatDateIsoToBR(snapshot.vencimentoEm)} · ${snapshot.aviso}`,
     PAGE_W / 2,
     PAGE_H - 8,
     { align: "center", maxWidth: conteudoLargura }

@@ -557,6 +557,17 @@ export function GestaoFichaTreinamentos({
                 {rotuloCargaHorariaMinutos(item.cargaHorariaMinutos)} ·{" "}
                 {SITUACAO_TREINAMENTO_NR_LABEL[item.situacao]}
               </p>
+              {item.emitidoEm || item.vencimentoEm ? (
+                <p className="text-xs text-slate-500">
+                  {item.emitidoEm
+                    ? `Emitido em ${formatDateIsoToBR(item.emitidoEm.slice(0, 10))}`
+                    : null}
+                  {item.emitidoEm && item.vencimentoEm ? " · " : null}
+                  {item.vencimentoEm
+                    ? `Vencimento do certificado: ${formatDateIsoToBR(item.vencimentoEm)}`
+                    : null}
+                </p>
+              ) : null}
               {item.proximoTreinamentoEm ? (
                 <p className="text-xs text-slate-500">
                   Próximo treinamento previsto: {formatDateIsoToBR(item.proximoTreinamentoEm)}

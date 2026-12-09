@@ -747,7 +747,7 @@ export async function fichaPortalAgrovias(
         ? admin
             .from("gestao_plataforma_treinamentos")
             .select(
-              "id, codigo_nr, nome_treinamento, data_inicio, data_conclusao, carga_horaria_minutos, situacao, proximo_treinamento_em, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
+              "id, codigo_nr, nome_treinamento, data_inicio, data_conclusao, carga_horaria_minutos, situacao, proximo_treinamento_em, emitido_em, vencimento_em, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
             )
             .eq("cliente_id", clienteId)
             .eq("colaborador_id", colaborador.id)
@@ -936,7 +936,9 @@ export async function fichaPortalAgrovias(
           id: String(row.id),
           nome: codigo ? `${codigo} — ${nome}` : nome,
           realizadoEm: String(row.data_conclusao || row.data_inicio || "").slice(0, 10),
-          validade: row.proximo_treinamento_em
+          validade: row.vencimento_em ? String(row.vencimento_em).slice(0, 10) : null,
+          emitidoEm: row.emitido_em ? String(row.emitido_em).slice(0, 10) : null,
+          proximoTreinamentoEm: row.proximo_treinamento_em
             ? String(row.proximo_treinamento_em).slice(0, 10)
             : null,
           situacaoLabel: SITUACAO_TREINAMENTO_NR_LABEL[situacao] || situacao,

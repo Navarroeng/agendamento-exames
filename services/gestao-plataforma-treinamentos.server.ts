@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
+  calcularVencimentoCertificado12Meses,
   mapTreinamentoNrRow,
   parseInstrutoresNr,
   pendenciasEmissaoCertificado,
@@ -97,6 +98,15 @@ export async function salvarTreinamentoGestao(
   const colaboradorId = entrada.colaboradorId.trim();
   if (!colaboradorId) {
     return { ok: false, status: 400, error: "Informe o colaborador." };
+  }
+
+  const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
+  if (!colaboradores.some((linha) => linha.id === colaboradorId)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Colaborador não encontrado no cadastro da AGROVIAS.",
+    };
   }
 
   const admin = createAdminClient();
@@ -286,10 +296,26 @@ export async function emitirCertificadoTreinamento(params: {
   const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
   const pessoa = colaboradores.find((item) => item.id === registro.colaboradorId);
   if (!pessoa) {
-    return { ok: false, status: 404, error: "Colaborador não encontrado." };
+    return {
+      ok: false,
+      status: 404,
+      error: "Colaborador não encontrado no cadastro da AGROVIAS.",
+    };
   }
 
-  const emitidoEm = new Date().toISOString();
+  // Reabrir / baixar / regenerar o mesmo documento não renova datas nem número.
+  const emitidoEm = registro.emitidoEm || new Date().toISOString();
+  const vencimentoEm =
+    registro.vencimentoEm ||
+    calcularVencimentoCertificado12Meses(emitidoEm) ||
+    null;
+  if (!vencimentoEm) {
+    return {
+      ok: false,
+      status: 500,
+      error: "Não foi possível calcular o vencimento do certificado.",
+    };
+  }
   const numero = registro.numeroCertificado || numeroCertificado(escopo.escopo.clienteId);
   const snapshot: SnapshotCertificadoNr = {
     codigoNr: registro.codigoNr || "NR",
@@ -311,12 +337,15 @@ export async function emitirCertificadoTreinamento(params: {
     empresaDocumento: "",
     numeroCertificado: numero,
     emitidoEm,
+    vencimentoEm,
     aviso:
       "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
   };
 
   const pdf = await gerarPdfCertificadoNr(snapshot);
-  const path = `${escopo.escopo.clienteId}/treinamentos/${registro.id}/${numero}.pdf`;
+  const path =
+    registro.arquivoGeradoPath ||
+    `${escopo.escopo.clienteId}/treinamentos/${registro.id}/${numero}.pdf`;
   const upload = await admin.storage.from(BUCKET).upload(path, pdf, {
     contentType: "application/pdf",
     upsert: true,
@@ -325,18 +354,20 @@ export async function emitirCertificadoTreinamento(params: {
     return { ok: false, status: 500, error: "Não foi possível guardar o PDF do certificado." };
   }
 
+  const agora = new Date().toISOString();
   const { data: salvo, error: salvarErro } = await admin
     .from("gestao_plataforma_treinamentos")
     .update({
       situacao: "aguardando_assinaturas",
       numero_certificado: numero,
       emitido_em: emitidoEm,
+      vencimento_em: vencimentoEm,
       snapshot,
       arquivo_gerado_path: path,
-      arquivo_gerado_nome: `${numero}.pdf`,
+      arquivo_gerado_nome: registro.arquivoGeradoNome || `${numero}.pdf`,
       arquivo_tipo: "application/pdf",
       arquivo_tamanho: pdf.byteLength,
-      atualizado_em: emitidoEm,
+      atualizado_em: agora,
     })
     .eq("id", registro.id)
     .eq("cliente_id", escopo.escopo.clienteId)

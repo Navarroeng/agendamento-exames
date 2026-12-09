@@ -30,7 +30,11 @@ export type CursoExterno = {
   id: string;
   nome: string;
   realizadoEm: string;
+  /** Vencimento do certificado (ou validade do anexo legado). */
   validade: string | null;
+  emitidoEm?: string | null;
+  /** Periodicidade operacional; distinto do vencimento do certificado. */
+  proximoTreinamentoEm?: string | null;
 };
 
 const SITUACAO_EXAME: Record<string, string> = {
@@ -174,7 +178,10 @@ export function cursosVisiveisExternos(params: {
     id: string;
     nome: string;
     realizadoEm: string;
+    /** Vencimento do certificado (12 meses após emissão). */
     validade: string | null;
+    emitidoEm?: string | null;
+    proximoTreinamentoEm?: string | null;
     situacaoLabel: string;
     cargaHorariaLabel?: string;
     temArquivo: boolean;
@@ -197,6 +204,8 @@ export function cursosVisiveisExternos(params: {
     nome: item.nome,
     realizadoEm: item.realizadoEm,
     validade: item.validade,
+    emitidoEm: item.emitidoEm ?? null,
+    proximoTreinamentoEm: item.proximoTreinamentoEm ?? null,
     situacaoLabel: item.situacaoLabel,
     cargaHorariaLabel: item.cargaHorariaLabel,
     temArquivo: item.temArquivo,
