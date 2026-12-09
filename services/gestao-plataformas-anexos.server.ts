@@ -5,6 +5,7 @@ import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { podeEnviarDocumentoRh } from "@/lib/acesso-externo-agrovias";
 import {
   categoriaDocumentoRhValida,
+  erroArquivoVigenteRh,
   grupoDocumentoRh,
   nomeCategoriaDocumentoRh,
   tipoConteudoDocumentoRh,
@@ -132,6 +133,172 @@ async function desfazerDocumentoRh(admin: AdminGestao, clienteId: string, id: st
   await removerArquivoRh(admin, path);
 }
 
+async function vigentesDaCategoria(
+  admin: AdminGestao,
+  clienteId: string,
+  colaboradorId: string,
+  categoria: CategoriaDocumentoRh
+): Promise<{ ok: true; vigentes: { id: string; nome: string }[] } | { ok: false; status: number; error: string }> {
+  const { data, error } = await admin
+    .from("gestao_plataforma_documentos_rh")
+    .select("id, identificacao, categoria, arquivo_path, arquivo_nome, vigente")
+    .eq("cliente_id", clienteId)
+    .eq("colaborador_id", colaboradorId);
+  if (error) return { ok: false, status: 409, error: "Não foi possível registrar o documento de RH." };
+  const vigentes = (data ?? [])
+    .filter(
+      (linha) =>
+        linha.vigente !== false &&
+        Boolean(linha.arquivo_path) &&
+        grupoDocumentoRh({
+          categoria: linha.categoria ? String(linha.categoria) : null,
+          identificacao: String(linha.identificacao ?? ""),
+        }) === categoria
+    )
+    .map((linha) => ({
+      id: String(linha.id),
+      nome: String(linha.arquivo_nome ?? "").trim() || String(linha.identificacao ?? "").trim(),
+    }));
+  return { ok: true, vigentes };
+}
+
+function funcaoRhAusente(erro: { code?: string; message?: string } | null): boolean {
+  if (!erro) return false;
+  if (erro.code === "PGRST202") return true;
+  const mensagem = erro.message ?? "";
+  return mensagem.includes("publicar_documento_rh_vigente") && /schema cache|Could not find|does not exist/i.test(mensagem);
+}
+
+async function publicarCategoriaSemFuncao(params: {
+  admin: AdminGestao;
+  clienteId: string;
+  colaboradorId: string;
+  categoria: CategoriaDocumentoRh;
+  identificacao: string;
+  origem: OrigemDocumentoRh;
+  responsavel: string;
+  agora: string;
+  novoId: string;
+  substituirId: string | null;
+  documentoId: string | null;
+  path: string;
+  nome: string;
+  tipo: string;
+  tamanho: number;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const falha = async (erro: { code?: string; message?: string } | null, fallback: string) => {
+    await removerArquivoRh(params.admin, params.path);
+    return { ok: false as const, status: 409, error: mensagemErroRh(erro, fallback) };
+  };
+  if (params.substituirId) {
+    const { data: retirado, error: retiraErro } = await params.admin
+      .from("gestao_plataforma_documentos_rh")
+      .update({ vigente: false, substituido_em: params.agora })
+      .eq("id", params.substituirId)
+      .eq("cliente_id", params.clienteId)
+      .eq("colaborador_id", params.colaboradorId)
+      .eq("vigente", true)
+      .select("id");
+    if (retiraErro || !retirado?.length) {
+      await removerArquivoRh(params.admin, params.path);
+      return {
+        ok: false,
+        status: 409,
+        error: "Não foi possível substituir o arquivo. A versão anterior foi mantida.",
+      };
+    }
+    const { error } = await params.admin.from("gestao_plataforma_documentos_rh").insert({
+      id: params.novoId,
+      cliente_id: params.clienteId,
+      colaborador_id: params.colaboradorId,
+      identificacao: params.identificacao,
+      categoria: params.categoria,
+      origem: params.origem,
+      vigente: true,
+      arquivo_path: params.path,
+      arquivo_nome: params.nome,
+      arquivo_tipo: params.tipo,
+      arquivo_tamanho: params.tamanho,
+      situacao: "recebido",
+      enviado_em: params.agora,
+      enviado_por: params.responsavel,
+    });
+    if (error) {
+      await params.admin
+        .from("gestao_plataforma_documentos_rh")
+        .update({ vigente: true, substituido_em: null })
+        .eq("id", params.substituirId)
+        .eq("cliente_id", params.clienteId)
+        .eq("vigente", false);
+      return falha(error, "Não foi possível substituir o arquivo. A versão anterior foi mantida.");
+    }
+  } else if (params.documentoId) {
+    const { data, error } = await params.admin
+      .from("gestao_plataforma_documentos_rh")
+      .update({
+        identificacao: params.identificacao,
+        categoria: params.categoria,
+        origem: params.origem,
+        vigente: true,
+        arquivo_path: params.path,
+        arquivo_nome: params.nome,
+        arquivo_tipo: params.tipo,
+        arquivo_tamanho: params.tamanho,
+        situacao: "recebido",
+        observacao: null,
+        enviado_em: params.agora,
+        enviado_por: params.responsavel,
+      })
+      .eq("id", params.documentoId)
+      .eq("cliente_id", params.clienteId)
+      .eq("colaborador_id", params.colaboradorId)
+      .is("arquivo_path", null)
+      .select("id");
+    if (error || !data?.length) return falha(error, "Não foi possível registrar o envio.");
+  } else {
+    const { error } = await params.admin.from("gestao_plataforma_documentos_rh").insert({
+      id: params.novoId,
+      cliente_id: params.clienteId,
+      colaborador_id: params.colaboradorId,
+      identificacao: params.identificacao,
+      categoria: params.categoria,
+      origem: params.origem,
+      vigente: true,
+      arquivo_path: params.path,
+      arquivo_nome: params.nome,
+      arquivo_tipo: params.tipo,
+      arquivo_tamanho: params.tamanho,
+      situacao: "recebido",
+      enviado_em: params.agora,
+      enviado_por: params.responsavel,
+    });
+    if (error) return falha(error, "Não foi possível registrar o documento de RH.");
+  }
+  const documentoId = params.documentoId ?? params.novoId;
+  await params.admin.from("gestao_plataforma_documento_rh_eventos").insert({
+    cliente_id: params.clienteId,
+    documento_id: documentoId,
+    situacao: "recebido",
+    responsavel: params.responsavel,
+  });
+  return { ok: true };
+}
+
+function mensagemErroRh(erro: { code?: string; message?: string } | null, fallback: string): string {
+  const mensagem = erro?.message?.trim() ?? "";
+  if (mensagem.includes("Esta categoria já tem um arquivo vigente.")) {
+    return "Esta categoria já tem um arquivo vigente.";
+  }
+  if (mensagem.includes("Este arquivo não pode ser substituído.")) {
+    return "Este arquivo não pode ser substituído.";
+  }
+  if (mensagem.includes("Este documento não está aguardando envio.")) {
+    return "Este documento não está aguardando envio.";
+  }
+  if (erro?.code === "23505") return "Esta categoria já tem um arquivo vigente.";
+  return fallback;
+}
+
 export async function registrarDocumentoRhArquivo(params: {
   admin: AdminGestao;
   clienteId: string;
@@ -155,6 +322,68 @@ export async function registrarDocumentoRhArquivo(params: {
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || (params.origem === "agrovias" ? "AgroVias" : "Navarro");
 
+  async function concluirCategoria(envio: {
+    categoria: CategoriaDocumentoRh;
+    identificacao: string;
+    substituirId: string | null;
+    documentoId: string | null;
+  }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+    const ocupacao = await vigentesDaCategoria(params.admin, params.clienteId, colaboradorId, envio.categoria);
+    if (!ocupacao.ok) return ocupacao;
+    const erroOcupacao = erroArquivoVigenteRh({
+      vigentes: ocupacao.vigentes,
+      substituirId: envio.substituirId,
+    });
+    if (erroOcupacao) return { ok: false, status: 409, error: erroOcupacao };
+    const novoId = envio.documentoId ?? randomUUID();
+    const guardado = await guardarArquivoRh({
+      admin: params.admin,
+      clienteId: params.clienteId,
+      documentoId: novoId,
+      arquivo: params.arquivo,
+    });
+    if (!guardado.ok) return guardado;
+    const tipo = tipoConteudoDocumentoRh(params.arquivo.nome, params.arquivo.tipo);
+    const { error: rpcErro } = await params.admin.rpc("publicar_documento_rh_vigente", {
+      p_cliente_id: params.clienteId,
+      p_colaborador_id: colaboradorId,
+      p_categoria: envio.categoria,
+      p_identificacao: envio.identificacao,
+      p_origem: params.origem,
+      p_responsavel: responsavel,
+      p_arquivo_path: guardado.path,
+      p_arquivo_nome: params.arquivo.nome,
+      p_arquivo_tipo: tipo,
+      p_arquivo_tamanho: params.arquivo.bytes.byteLength,
+      p_enviado_em: agora,
+      p_novo_id: novoId,
+      p_substituir_id: envio.substituirId,
+      p_documento_id: envio.documentoId,
+    });
+    if (!rpcErro) return { ok: true };
+    if (!funcaoRhAusente(rpcErro)) {
+      await removerArquivoRh(params.admin, guardado.path);
+      return { ok: false, status: 409, error: mensagemErroRh(rpcErro, "Não foi possível registrar o documento de RH.") };
+    }
+    return publicarCategoriaSemFuncao({
+      admin: params.admin,
+      clienteId: params.clienteId,
+      colaboradorId,
+      categoria: envio.categoria,
+      identificacao: envio.identificacao,
+      origem: params.origem,
+      responsavel,
+      agora,
+      novoId,
+      substituirId: envio.substituirId,
+      documentoId: envio.documentoId,
+      path: guardado.path,
+      nome: params.arquivo.nome,
+      tipo,
+      tamanho: params.arquivo.bytes.byteLength,
+    });
+  }
+
   if (params.substituirId) {
     const atual = await carregarDocumentoRh(params.admin, params.clienteId, params.substituirId);
     if (!atual || atual.colaborador_id !== colaboradorId) {
@@ -172,6 +401,14 @@ export async function registrarDocumentoRhArquivo(params: {
       : atual.identificacao.trim();
     if (identificacao.length < 2) {
       return { ok: false, status: 400, error: "Informe a identificação do documento de RH." };
+    }
+    if (params.categoria) {
+      return concluirCategoria({
+        categoria: params.categoria,
+        identificacao,
+        substituirId: atual.id,
+        documentoId: null,
+      });
     }
     const novoId = randomUUID();
     const guardado = await guardarArquivoRh({
@@ -244,6 +481,16 @@ export async function registrarDocumentoRhArquivo(params: {
     if (!podeEnviarDocumentoRh(atual.situacao)) {
       return { ok: false, status: 409, error: "Este documento não está aguardando envio." };
     }
+    const grupo = grupoDocumentoRh(atual);
+    const categoria = grupo === "outros" ? null : grupo;
+    if (categoria) {
+      return concluirCategoria({
+        categoria,
+        identificacao: nomeCategoriaDocumentoRh(categoria) ?? atual.identificacao,
+        substituirId: null,
+        documentoId: atual.id,
+      });
+    }
     const guardado = await guardarArquivoRh({
       admin: params.admin,
       clienteId: params.clienteId,
@@ -251,8 +498,6 @@ export async function registrarDocumentoRhArquivo(params: {
       arquivo: params.arquivo,
     });
     if (!guardado.ok) return guardado;
-    const grupo = grupoDocumentoRh(atual);
-    const categoria = grupo === "outros" ? null : grupo;
     const { error } = await params.admin
       .from("gestao_plataforma_documentos_rh")
       .update({
@@ -316,6 +561,14 @@ export async function registrarDocumentoRhArquivo(params: {
     : String(params.identificacao ?? "").trim();
   if (identificacao.length < 2) {
     return { ok: false, status: 400, error: "Informe a identificação do documento de RH." };
+  }
+  if (params.categoria) {
+    return concluirCategoria({
+      categoria: params.categoria,
+      identificacao,
+      substituirId: null,
+      documentoId: null,
+    });
   }
   const novoId = randomUUID();
   const guardado = await guardarArquivoRh({

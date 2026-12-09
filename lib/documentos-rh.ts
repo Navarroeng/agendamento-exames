@@ -220,6 +220,28 @@ export function visaoDocumentoRh(doc: DocumentoRhRegistro): DocumentoRhVisao {
   };
 }
 
+export function mensagemOrganizacaoCategoriaRh(nomes: readonly string[]): string | null {
+  const lista = nomes.map((nome) => nome.trim()).filter(Boolean);
+  if (lista.length < 2) return null;
+  return `Há mais de um arquivo vigente nesta categoria. Estes registros precisam ser organizados: ${lista.join(", ")}.`;
+}
+
+export function erroArquivoVigenteRh(params: {
+  vigentes: readonly { id: string; nome: string }[];
+  substituirId: string | null;
+}): string | null {
+  if (params.substituirId) {
+    return params.vigentes.some((item) => item.id === params.substituirId)
+      ? null
+      : "Este arquivo não pode ser substituído.";
+  }
+  if (params.vigentes.length > 1) {
+    return mensagemOrganizacaoCategoriaRh(params.vigentes.map((item) => item.nome));
+  }
+  if (params.vigentes.length === 1) return "Esta categoria já tem um arquivo vigente.";
+  return null;
+}
+
 export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): ListaDocumentosRh {
   const categorias = CATEGORIAS_DOCUMENTO_RH.map((categoria) => ({
     ...categoria,
