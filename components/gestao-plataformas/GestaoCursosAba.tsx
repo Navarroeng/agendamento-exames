@@ -38,7 +38,7 @@ export function GestaoCursosAba({
       >
         <input
           className={INPUT}
-          placeholder="Nome do curso"
+          placeholder="Nome da NR"
           value={nome}
           onChange={(event) => setNome(event.target.value)}
           required
@@ -53,7 +53,7 @@ export function GestaoCursosAba({
         />
         <div className="flex gap-2">
           <button type="submit" className="btn btn-primary" disabled={salvando}>
-            {id ? "Salvar curso" : "Cadastrar curso"}
+            {id ? "Salvar curso" : "Cadastrar NR"}
           </button>
           {id ? (
             <button
@@ -76,7 +76,7 @@ export function GestaoCursosAba({
           checked={mostrarInativos}
           onChange={(event) => setMostrarInativos(event.target.checked)}
         />
-        Mostrar cursos inativos
+        Mostrar NRs inativas
       </label>
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
         <ul className="divide-y divide-[#e8edf5]">
@@ -121,7 +121,7 @@ export function GestaoCursosAba({
           {visiveis.length === 0 ? (
             <li className="px-4 py-6 text-sm text-slate-500">
               {cursos.length === 0
-                ? "Nenhum curso cadastrado."
+                ? "Nenhuma NR cadastrada."
                 : "Nenhum curso ativo neste filtro."}
             </li>
           ) : null}

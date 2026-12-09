@@ -62,7 +62,7 @@ const ABAS: { id: AbaFicha; label: string }[] = [
   { id: "agendamentos", label: "Agendamentos" },
   { id: "asos", label: "ASOs" },
   { id: "esocial", label: "eSocial" },
-  { id: "cursos", label: "Cursos e certificados" },
+  { id: "cursos", label: "NR's - Certificados" },
   { id: "rh", label: "Documentos de RH" },
 ];
 
@@ -670,7 +670,7 @@ export function GestaoFichaColaborador({
               aria-labelledby="ficha-aba-cursos"
               className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm"
             >
-              <h3 className="font-semibold text-[#101D4A]">Cursos e certificados</h3>
+              <h3 className="font-semibold text-[#101D4A]">{"NR's - Certificados"}</h3>
               <form
                 className="grid gap-2"
                 onSubmit={(event) => {
@@ -719,7 +719,7 @@ export function GestaoFichaColaborador({
                   );
                 })}
                 {certificadosPessoa.length === 0 ? (
-                  <li className="text-sm text-slate-500">Nenhum curso registrado nesta ficha.</li>
+                  <li className="text-sm text-slate-500">Nenhuma NR registrada nesta ficha.</li>
                 ) : null}
               </ul>
             </section>

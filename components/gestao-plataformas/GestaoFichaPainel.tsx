@@ -264,7 +264,7 @@ function PainelObra({
 
         {colaborador ? (
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#0b1f4d]">Cursos e certificados</h3>
+            <h3 className="text-sm font-semibold text-[#0b1f4d]">{"NR's - Certificados"}</h3>
             <form
               className="grid gap-2"
               onSubmit={(event) => {

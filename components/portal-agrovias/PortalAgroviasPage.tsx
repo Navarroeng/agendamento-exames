@@ -167,7 +167,7 @@ const ABAS: { id: Aba; label: string }[] = [
   { id: "agendamentos", label: "Agendamentos" },
   { id: "asos", label: "ASOs" },
   { id: "esocial", label: "eSocial" },
-  { id: "cursos", label: "Cursos e certificados" },
+  { id: "cursos", label: "NR's - Certificados" },
   { id: "rh", label: "Documentos de RH" },
 ];
 
@@ -1236,7 +1236,7 @@ function PainelCursos({ ficha }: { ficha: Ficha }) {
             </p>
           </li>
         ))}
-        {cursos.length === 0 ? <li className="text-sm text-slate-500">Nenhum curso registrado.</li> : null}
+        {cursos.length === 0 ? <li className="text-sm text-slate-500">Nenhuma NR registrada.</li> : null}
       </ul>
     </section>
   );
