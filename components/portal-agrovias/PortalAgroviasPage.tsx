@@ -15,7 +15,9 @@ import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgen
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { PainelAsosAssinados } from "@/components/documentos-rh/PainelAsosAssinados";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { opcoesVinculoAsoAssinado, type LinhaAsoAssinadoFicha } from "@/lib/aso-assinado-ficha";
 import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos";
 import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
@@ -62,6 +64,8 @@ type Documento = {
   enviadoPor: string | null;
   origem: "navarro" | "agrovias" | null;
   vigente: boolean;
+  agendamentoId: string | null;
+  substituidoEm: string | null;
   removidoEm: string | null;
   removidoPor: string | null;
 };
@@ -117,6 +121,8 @@ type Ficha = {
   atendimentos?: { proximos: AtendimentoFichaPortal[]; historico: AtendimentoFichaPortal[] };
   exames?: ExameFicha[];
   asos?: AsoFicha[];
+  asosAssinados?: LinhaAsoAssinadoFicha[];
+  agendamentosAso?: { id: string; tipoExame: string; dataIso: string | null; situacao: string }[];
   esocial?: EsocialFicha[];
   cursos?: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
   documentos?: Documento[];
@@ -390,11 +396,16 @@ export function PortalAgroviasPage() {
     if (!fichaId) return "Abra a ficha novamente.";
     const pedido = pedidoFicha.current;
     if (chaveSessao) invalidarFichaCachePortal(chaveSessao, fichaId);
-    setAbasCarregadas((atual) => ({ ...atual, rh: false }));
-    const mensagem = await carregarAbaFicha(fichaId, "rh", pedido);
+    setAbasCarregadas((atual) => ({ ...atual, rh: false, asos: false }));
+    const abaAtual = aba;
+    const mensagemRh = await carregarAbaFicha(fichaId, "rh", pedido);
+    const mensagemAsos =
+      abaAtual === "asos" || abaAtual === "rh"
+        ? await carregarAbaFicha(fichaId, "asos", pedido)
+        : null;
     if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["visao"]);
     secoesProntas.current.visao = false;
-    return mensagem;
+    return mensagemRh || mensagemAsos;
   }
 
   async function removerRh(id: string): Promise<string | null> {
@@ -419,6 +430,8 @@ export function PortalAgroviasPage() {
     if (envio.identificacao) dados.set("identificacao", envio.identificacao);
     if (envio.substituirId) dados.set("substituirId", envio.substituirId);
     if (envio.documentoId) dados.set("documentoId", envio.documentoId);
+    if (envio.semAgendamento) dados.set("semAgendamento", "1");
+    else if (envio.agendamentoId) dados.set("agendamentoId", envio.agendamentoId);
     try {
       const resposta = await fetch("/api/portal-agrovias/documento", { method: "POST", body: dados });
       const json = await lerJson<{ error?: string }>(resposta, "Não foi possível enviar o documento.");
@@ -712,25 +725,33 @@ function PainelExames({ ficha }: { ficha: Ficha }) {
   );
 }
 
-function PainelAsos({ ficha, onBaixar }: { ficha: Ficha; onBaixar: (id: string) => void }) {
-  const asos = ficha.asos ?? [];
+function PainelAsos({
+  ficha,
+  onBaixar,
+  onEnviar,
+  onRemover,
+  onAbrirArquivo,
+}: {
+  ficha: Ficha;
+  onBaixar: (id: string) => void;
+  onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
+  onRemover: (id: string) => Promise<string | null>;
+  onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
+}) {
+  const publicados = (ficha.asos ?? []).map((aso) => ({
+    ...aso,
+    data: aso.data ? labelDataPortal(aso.data) : "Data não informada",
+  }));
   return (
     <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-      <h3 className="font-semibold text-[#101D4A]">ASOs disponibilizados</h3>
-      <ul className="mt-3 space-y-3">
-        {asos.map((aso) => (
-          <li key={aso.id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span>
-              <span className="block font-medium text-[#101D4A]">{aso.tipoExame}</span>
-              <span className="block text-slate-500">{aso.data ? labelDataPortal(aso.data) : "Data não informada"}</span>
-            </span>
-            <button type="button" className="rounded-full bg-[#101D4A] px-4 py-2 text-sm font-semibold text-white" onClick={() => onBaixar(aso.id)}>
-              Baixar PDF
-            </button>
-          </li>
-        ))}
-        {asos.length === 0 ? <li className="text-sm text-slate-500">Nenhum ASO disponibilizado.</li> : null}
-      </ul>
+      <PainelAsosAssinados
+        linhas={ficha.asosAssinados ?? []}
+        publicados={publicados}
+        onEnviar={onEnviar}
+        onAbrir={onAbrirArquivo}
+        onRemover={onRemover}
+        onBaixarPublicado={onBaixar}
+      />
     </section>
   );
 }
@@ -930,7 +951,13 @@ function FichaPortalColaborador({
             ) : null}
             {!carregandoAba && aba === "asos" ? (
               <div role="tabpanel" id="portal-ficha-painel-asos" aria-labelledby="portal-ficha-aba-asos">
-                <PainelAsos ficha={ficha} onBaixar={onBaixarAso} />
+                <PainelAsos
+                  ficha={ficha}
+                  onBaixar={onBaixarAso}
+                  onEnviar={onEnviar}
+                  onRemover={onRemover}
+                  onAbrirArquivo={onAbrirArquivo}
+                />
               </div>
             ) : null}
             {!carregandoAba && aba === "esocial" ? (
@@ -955,6 +982,18 @@ function FichaPortalColaborador({
                   <ListaDocumentosRh
                     modo="portal"
                     documentos={ficha.documentos ?? []}
+                    opcoesAsoAssinado={opcoesVinculoAsoAssinado({
+                      agendamentos: ficha.agendamentosAso ?? [],
+                      documentos: (ficha.documentos ?? []).map((doc) => ({
+                        id: doc.id,
+                        agendamentoId: doc.agendamentoId ?? null,
+                        arquivoNome: doc.arquivoNome,
+                        vigente: doc.vigente,
+                        temArquivo: doc.temArquivo,
+                        removidoEm: doc.removidoEm,
+                        substituidoEm: doc.substituidoEm ?? null,
+                      })),
+                    })}
                     onEnviar={onEnviar}
                     onRemover={onRemover}
                     onAbrir={onAbrirArquivo}

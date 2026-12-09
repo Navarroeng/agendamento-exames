@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SITUACAO_DOCUMENTO_RH_LABEL } from "@/lib/gestao-plataformas";
+import type { OpcaoVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
 import {
   ACCEPT_ANEXO_RH,
   LIMITE_ANEXO_RH_TEXTO,
@@ -35,6 +36,7 @@ export function ListaDocumentosRh({
   documentos,
   modo,
   salvando = false,
+  opcoesAsoAssinado = [],
   onEnviar,
   onAbrir,
   onRemover,
@@ -45,6 +47,7 @@ export function ListaDocumentosRh({
   documentos: DocumentoRhVisao[];
   modo: "interno" | "portal";
   salvando?: boolean;
+  opcoesAsoAssinado?: OpcaoVinculoAsoAssinado[];
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onAbrir: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onRemover: (id: string) => Promise<string | null>;
@@ -59,9 +62,13 @@ export function ListaDocumentosRh({
   const [pedido, setPedido] = useState("");
   const [reenvioId, setReenvioId] = useState<string | null>(null);
   const [reenvioTexto, setReenvioTexto] = useState("");
+  const [vinculoAso, setVinculoAso] = useState<string>("");
   const [previa, setPrevia] = useState<PedidoPreviaRh | null>(null);
   const [cicloPrevia, setCicloPrevia] = useState(0);
   const [remocao, setRemocao] = useState<{ id: string; nome: string; categoria: string; unica: boolean } | null>(null);
+  const aguardandoAso = opcoesAsoAssinado.filter((item) => item.agendamentoId);
+  const precisaEscolherAso = aguardandoAso.length > 1;
+  const vinculoUnico = aguardandoAso.length === 1 ? aguardandoAso[0] : null;
   const focoPrevia = useRef<HTMLElement | null>(null);
   const focoRemocao = useRef<HTMLElement | null>(null);
   const listaRef = useRef<HTMLDivElement>(null);
@@ -212,15 +219,58 @@ export function ListaDocumentosRh({
               setReenvioId(id);
               setReenvioTexto("");
             }}
-            onEnviar={(chaveEnvio, arquivo, substituirId) =>
+            vinculoAso={
+              categoria.id === "aso_assinado"
+                ? {
+                    precisaEscolher: precisaEscolherAso,
+                    unico: vinculoUnico,
+                    opcoes: opcoesAsoAssinado,
+                    selecionado: vinculoAso,
+                    onSelecionar: setVinculoAso,
+                  }
+                : null
+            }
+            onEnviar={(chaveEnvio, arquivo, substituirId) => {
+              if (categoria.id === "aso_assinado" && !substituirId) {
+                if (precisaEscolherAso) {
+                  if (!vinculoAso) {
+                    setErros((atual) => ({
+                      ...atual,
+                      [chaveEnvio]: "Selecione o atendimento correspondente ao ASO assinado.",
+                    }));
+                    return;
+                  }
+                  const semAgendamento = vinculoAso === "sem";
+                  void enviar(chaveEnvio, {
+                    arquivo,
+                    categoria: categoria.id,
+                    identificacao: "",
+                    substituirId,
+                    documentoId: null,
+                    agendamentoId: semAgendamento ? null : vinculoAso,
+                    semAgendamento,
+                  });
+                  return;
+                }
+                void enviar(chaveEnvio, {
+                  arquivo,
+                  categoria: categoria.id,
+                  identificacao: "",
+                  substituirId,
+                  documentoId: null,
+                  agendamentoId: vinculoUnico?.agendamentoId ?? null,
+                  semAgendamento: !vinculoUnico,
+                });
+                return;
+              }
               void enviar(chaveEnvio, {
                 arquivo,
                 categoria: categoria.id,
                 identificacao: "",
                 substituirId,
                 documentoId: null,
-              })
-            }
+              });
+            }}
             onVisualizar={(arquivo, gatilho) => visualizar(arquivo, categoria.nome, gatilho)}
             onBaixar={(chaveEnvio, id, nome) => void baixar(chaveEnvio, id, nome)}
             onPedirRemocao={(arquivo, gatilho) => {
@@ -443,11 +493,19 @@ function Categoria({
   nome,
   grupo,
   chaveAnexar,
+  vinculoAso,
   ...acoes
 }: {
   nome: string;
   grupo: GrupoDocumentosRh;
   chaveAnexar: string;
+  vinculoAso: {
+    precisaEscolher: boolean;
+    unico: OpcaoVinculoAsoAssinado | null;
+    opcoes: OpcaoVinculoAsoAssinado[];
+    selecionado: string;
+    onSelecionar: (valor: string) => void;
+  } | null;
 } & AcoesArquivo) {
   const acoesCategoria = acoesCategoriaDocumentoRh(grupo.arquivos.length);
   const organizar = mensagemOrganizacaoCategoriaRh(
@@ -459,17 +517,41 @@ function Categoria({
         <div className="min-w-0">
           <p className="text-sm font-medium text-[#101D4A]">{nome}</p>
           {acoesCategoria.anexar ? <p className="text-xs text-slate-500">Não anexado</p> : null}
+          {acoesCategoria.anexar && vinculoAso?.unico ? (
+            <p className="text-xs text-slate-500">Vínculo: {vinculoAso.unico.rotulo}</p>
+          ) : null}
         </div>
         {acoesCategoria.anexar ? (
           <SeletorArquivo
             rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
             ariaLabel={`Anexar ${nome}`}
-            disabled={acoes.ocupado}
+            disabled={acoes.ocupado || Boolean(vinculoAso?.precisaEscolher && !vinculoAso.selecionado)}
             primario
             onArquivo={(arquivo) => acoes.onEnviar(chaveAnexar, arquivo, null)}
           />
         ) : null}
       </div>
+      {acoesCategoria.anexar && vinculoAso?.precisaEscolher ? (
+        <label className="mt-2 block text-xs text-slate-600">
+          Atendimento do ASO
+          <select
+            className="mt-1 h-9 w-full rounded-lg border border-[#DCE5F4] bg-white px-2 text-sm text-[#101D4A]"
+            value={vinculoAso.selecionado}
+            onChange={(event) => vinculoAso.onSelecionar(event.target.value)}
+            aria-label="Selecionar atendimento do ASO assinado"
+          >
+            <option value="">Selecione o atendimento</option>
+            {vinculoAso.opcoes.map((opcao) => (
+              <option
+                key={opcao.agendamentoId ?? "sem"}
+                value={opcao.agendamentoId ?? "sem"}
+              >
+                {opcao.rotulo}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {acoes.erros[chaveAnexar] ? <p className="mt-1 text-xs text-rose-700" role="alert">{acoes.erros[chaveAnexar]}</p> : null}
       {organizar ? <p className="mt-1 text-xs text-amber-800" role="status">{organizar}</p> : null}
       <Arquivos grupo={grupo} nome={nome} categoria={null} {...acoes} />

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import { PainelAsosAssinados } from "@/components/documentos-rh/PainelAsosAssinados";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { FichaIdentificacaoCard, IconePessoaFicha } from "@/components/ficha-colaborador/FichaIdentificacao";
@@ -11,6 +12,7 @@ import {
   type PeriodoFichaVisao,
 } from "@/components/ficha-colaborador/FichaObrasPeriodos";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import {
   alocacaoEmAndamento,
@@ -33,11 +35,12 @@ import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 const INPUT =
   "h-10 w-full rounded-xl border border-[#DCE5F4] bg-white px-3 text-sm text-[#101D4A] outline-none focus:border-[#4945FF]";
 
-type AbaFicha = "obras" | "exames" | "cursos" | "rh";
+type AbaFicha = "obras" | "exames" | "asos" | "cursos" | "rh";
 
 type ExameLinha = {
   id: string;
   dataLabel: string;
+  dataIso?: string | null;
   tipoExame: string;
   situacao: string;
 };
@@ -45,6 +48,7 @@ type ExameLinha = {
 const ABAS: { id: AbaFicha; label: string }[] = [
   { id: "obras", label: "Obras e plataformas" },
   { id: "exames", label: "Exames" },
+  { id: "asos", label: "ASOs" },
   { id: "cursos", label: "Cursos e certificados" },
   { id: "rh", label: "Documentos de RH" },
 ];
@@ -243,6 +247,29 @@ export function GestaoFichaColaborador({
   const documentosPessoa = documentosRh.filter(
     (item) => item.colaboradorId === colaborador.id
   );
+  const agendamentosAso = [...proximos, ...realizados].map((item) => ({
+    id: item.id,
+    tipoExame: item.tipoExame,
+    dataIso: item.dataIso ?? null,
+    situacao: item.situacao,
+  }));
+  const documentosAsoFonte = documentosPessoa.map((doc) => ({
+    id: doc.id,
+    agendamentoId: doc.agendamentoId ?? null,
+    arquivoNome: doc.arquivoNome,
+    vigente: doc.vigente,
+    temArquivo: Boolean(doc.arquivoPath),
+    removidoEm: doc.removidoEm ?? null,
+    substituidoEm: doc.substituidoEm ?? null,
+  }));
+  const linhasAsoAssinado = montarLinhasAsoAssinadoFicha({
+    agendamentos: agendamentosAso,
+    documentos: documentosAsoFonte,
+  });
+  const opcoesAsoAssinado = opcoesVinculoAsoAssinado({
+    agendamentos: agendamentosAso,
+    documentos: documentosAsoFonte,
+  });
 
   async function enviarArquivo(tipo: "certificado" | "rh", arquivo: File) {
     const dados = new FormData();
@@ -559,6 +586,37 @@ export function GestaoFichaColaborador({
             </section>
           ) : null}
 
+          {aba === "asos" ? (
+            <section
+              role="tabpanel"
+              id="ficha-painel-asos"
+              aria-labelledby="ficha-aba-asos"
+              className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm"
+            >
+              {examesEstado === "carregando" ? (
+                <p className="text-sm text-slate-500">Carregando ASOs…</p>
+              ) : examesEstado === "falha" ? (
+                <p className="text-sm text-rose-700">{examesErro || "Não foi possível carregar os ASOs."}</p>
+              ) : (
+                <PainelAsosAssinados
+                  linhas={linhasAsoAssinado}
+                  salvando={salvando}
+                  onEnviar={async (envio) => {
+                    const resultado = await postarDocumentoRhGestao(colaborador.id, envio);
+                    if (resultado.json) onRecarregar(resultado.json);
+                    return resultado.erro;
+                  }}
+                  onAbrir={abrirDocumentoRhGestao}
+                  onRemover={async (id) => {
+                    const resultado = await removerDocumentoRhGestao(id);
+                    if (resultado.json) onRecarregar(resultado.json);
+                    return resultado.erro;
+                  }}
+                />
+              )}
+            </section>
+          ) : null}
+
           {aba === "rh" ? (
             <section
               role="tabpanel"
@@ -570,6 +628,7 @@ export function GestaoFichaColaborador({
               <ListaDocumentosRh
                 modo="interno"
                 documentos={documentosPessoa.map(visaoDocumentoRh)}
+                opcoesAsoAssinado={opcoesAsoAssinado}
                 salvando={salvando}
                 onEnviar={async (envio) => {
                   const resultado = await postarDocumentoRhGestao(colaborador.id, envio);

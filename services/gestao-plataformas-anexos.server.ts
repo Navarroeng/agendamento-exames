@@ -4,6 +4,10 @@ import { randomUUID } from "node:crypto";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { podeEnviarDocumentoRh } from "@/lib/acesso-externo-agrovias";
 import {
+  resolverVinculoEnvioAsoAssinado,
+  tipoOcupacionalAso,
+} from "@/lib/aso-assinado-ficha";
+import {
   categoriaDocumentoRhValida,
   avaliarAcessoRemocaoRh,
   erroArquivoVigenteRh,
@@ -15,6 +19,7 @@ import {
   type OrigemDocumentoRh,
 } from "@/lib/documentos-rh";
 import { arquivoRhLiberado } from "@/lib/acesso-externo-agrovias";
+import { isAgendamentoCancelado } from "@/lib/contrato-agendamentos";
 import {
   caminhoAnexoGestaoPermitido,
   examesProximosDoColaborador,
@@ -40,6 +45,9 @@ type LinhaDocumentoRh = {
   arquivo_path: string | null;
   situacao: SituacaoDocumentoRh;
   vigente: boolean;
+  agendamento_id: string | null;
+  substituido_em: string | null;
+  removido_em: string | null;
 };
 
 function nomeSeguro(nome: string): string {
@@ -89,22 +97,90 @@ async function carregarDocumentoRh(
   clienteId: string,
   id: string
 ): Promise<LinhaDocumentoRh | null> {
-  const { data } = await admin
+  const completo = await admin
     .from("gestao_plataforma_documentos_rh")
-    .select("id, colaborador_id, identificacao, categoria, arquivo_path, situacao, vigente")
+    .select(
+      "id, colaborador_id, identificacao, categoria, arquivo_path, situacao, vigente, agendamento_id, substituido_em, removido_em"
+    )
     .eq("id", id)
     .eq("cliente_id", clienteId)
     .maybeSingle();
+  const data =
+    completo.error &&
+    (completo.error.code === "42703" || /agendamento_id|schema cache/i.test(completo.error.message ?? ""))
+      ? (
+          await admin
+            .from("gestao_plataforma_documentos_rh")
+            .select("id, colaborador_id, identificacao, categoria, arquivo_path, situacao, vigente, substituido_em, removido_em")
+            .eq("id", id)
+            .eq("cliente_id", clienteId)
+            .maybeSingle()
+        ).data
+      : completo.data;
   if (!data) return null;
+  const row = data as Record<string, unknown>;
   return {
-    id: String(data.id),
-    colaborador_id: String(data.colaborador_id),
-    identificacao: String(data.identificacao ?? ""),
-    categoria: data.categoria ? String(data.categoria) : null,
-    arquivo_path: data.arquivo_path ? String(data.arquivo_path) : null,
-    situacao: String(data.situacao || "recebido") as SituacaoDocumentoRh,
-    vigente: data.vigente !== false,
+    id: String(row.id),
+    colaborador_id: String(row.colaborador_id),
+    identificacao: String(row.identificacao ?? ""),
+    categoria: row.categoria ? String(row.categoria) : null,
+    arquivo_path: row.arquivo_path ? String(row.arquivo_path) : null,
+    situacao: String(row.situacao || "recebido") as SituacaoDocumentoRh,
+    vigente: row.vigente !== false,
+    agendamento_id: row.agendamento_id ? String(row.agendamento_id) : null,
+    substituido_em: row.substituido_em ? String(row.substituido_em) : null,
+    removido_em: row.removido_em ? String(row.removido_em) : null,
   };
+}
+
+function asoAssinadoAtivoLinha(doc: LinhaDocumentoRh): boolean {
+  return (
+    grupoDocumentoRh(doc) === "aso_assinado" &&
+    Boolean(doc.arquivo_path) &&
+    !doc.removido_em &&
+    !doc.substituido_em
+  );
+}
+
+async function validarAgendamentoAsoAssinado(params: {
+  admin: AdminGestao;
+  clienteId: string;
+  colaboradorId: string;
+  agendamentoId: string;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const { colaboradores } = await listarColaboradoresPortal(params.clienteId);
+  const colaborador = colaboradores.find((item) => item.id === params.colaboradorId);
+  if (!colaborador) {
+    return { ok: false, status: 404, error: "Colaborador não encontrado no cadastro da AGROVIAS." };
+  }
+  const { data, error } = await params.admin
+    .from("agendamentos")
+    .select("id, status, aso, data_agendamento, colaborador_cpf")
+    .eq("id", params.agendamentoId)
+    .eq("cliente_id", params.clienteId)
+    .maybeSingle();
+  if (error || !data) {
+    return { ok: false, status: 400, error: "Agendamento inválido para o ASO assinado." };
+  }
+  if (isAgendamentoCancelado(data.status)) {
+    return { ok: false, status: 400, error: "Agendamento cancelado não gera ASO assinado." };
+  }
+  const status = String(data.status ?? "").trim().toLowerCase();
+  if (status !== "agendado" && status !== "aso_retido") {
+    return { ok: false, status: 400, error: "Agendamento inválido para o ASO assinado." };
+  }
+  if (!tipoOcupacionalAso(String(data.aso ?? ""))) {
+    return { ok: false, status: 400, error: "O atendimento precisa ser ocupacional." };
+  }
+  const cpfAg = String(data.colaborador_cpf ?? "").replace(/\D/g, "");
+  const cpfColab = colaborador.cpfDigits.replace(/\D/g, "");
+  if (cpfColab && cpfAg && cpfColab !== cpfAg) {
+    return { ok: false, status: 400, error: "O agendamento não pertence a este colaborador." };
+  }
+  if (!cpfColab && colaborador.historicoAgendamentoId !== params.agendamentoId) {
+    return { ok: false, status: 400, error: "O agendamento não pertence a este colaborador." };
+  }
+  return { ok: true };
 }
 
 async function guardarArquivoRh(params: {
@@ -183,6 +259,7 @@ async function publicarCategoriaSemFuncao(params: {
   novoId: string;
   substituirId: string | null;
   documentoId: string | null;
+  agendamentoId: string | null;
   path: string;
   nome: string;
   tipo: string;
@@ -192,6 +269,8 @@ async function publicarCategoriaSemFuncao(params: {
     await removerArquivoRh(params.admin, params.path);
     return { ok: false as const, status: 409, error: mensagemErroRh(erro, fallback) };
   };
+  const payloadAgendamento =
+    params.categoria === "aso_assinado" ? { agendamento_id: params.agendamentoId } : {};
   if (params.substituirId) {
     const { data: retirado, error: retiraErro } = await params.admin
       .from("gestao_plataforma_documentos_rh")
@@ -199,7 +278,7 @@ async function publicarCategoriaSemFuncao(params: {
       .eq("id", params.substituirId)
       .eq("cliente_id", params.clienteId)
       .eq("colaborador_id", params.colaboradorId)
-      .eq("vigente", true)
+      .is("substituido_em", null)
       .select("id");
     if (retiraErro || !retirado?.length) {
       await removerArquivoRh(params.admin, params.path);
@@ -217,6 +296,7 @@ async function publicarCategoriaSemFuncao(params: {
       categoria: params.categoria,
       origem: params.origem,
       vigente: true,
+      ...payloadAgendamento,
       arquivo_path: params.path,
       arquivo_nome: params.nome,
       arquivo_tipo: params.tipo,
@@ -242,6 +322,7 @@ async function publicarCategoriaSemFuncao(params: {
         categoria: params.categoria,
         origem: params.origem,
         vigente: true,
+        ...payloadAgendamento,
         arquivo_path: params.path,
         arquivo_nome: params.nome,
         arquivo_tipo: params.tipo,
@@ -266,6 +347,7 @@ async function publicarCategoriaSemFuncao(params: {
       categoria: params.categoria,
       origem: params.origem,
       vigente: true,
+      ...payloadAgendamento,
       arquivo_path: params.path,
       arquivo_nome: params.nome,
       arquivo_tipo: params.tipo,
@@ -309,6 +391,8 @@ export async function registrarDocumentoRhArquivo(params: {
   identificacao: string | null;
   documentoId: string | null;
   substituirId: string | null;
+  agendamentoId?: string | null;
+  semAgendamento?: boolean;
   origem: OrigemDocumentoRh;
   responsavel: string;
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
@@ -324,18 +408,87 @@ export async function registrarDocumentoRhArquivo(params: {
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || (params.origem === "agrovias" ? "AgroVias" : "Navarro");
 
+  async function resolverAgendamentoCategoria(
+    categoria: CategoriaDocumentoRh,
+    substituirId: string | null
+  ): Promise<{ ok: true; agendamentoId: string | null } | { ok: false; status: number; error: string }> {
+    if (categoria !== "aso_assinado") return { ok: true, agendamentoId: null };
+    if (substituirId) {
+      const atual = await carregarDocumentoRh(params.admin, params.clienteId, substituirId);
+      const herdado = atual?.agendamento_id ?? null;
+      const informado = params.semAgendamento
+        ? null
+        : String(params.agendamentoId ?? "").trim() || herdado;
+      if (informado) {
+        const validacao = await validarAgendamentoAsoAssinado({
+          admin: params.admin,
+          clienteId: params.clienteId,
+          colaboradorId,
+          agendamentoId: informado,
+        });
+        if (!validacao.ok) return validacao;
+      }
+      return { ok: true, agendamentoId: informado };
+    }
+    const { colaboradores } = await listarColaboradoresPortal(params.clienteId);
+    const colaborador = colaboradores.find((item) => item.id === colaboradorId);
+    const historico = await listarHistoricoExamesColaborador({
+      clienteId: params.clienteId,
+      cpf: colaborador?.cpfDigits,
+      agendamentoId: colaborador?.historicoAgendamentoId,
+    });
+    const { data: docsData } = await params.admin
+      .from("gestao_plataforma_documentos_rh")
+      .select("id, agendamento_id, arquivo_nome, arquivo_path, vigente, substituido_em, removido_em")
+      .eq("cliente_id", params.clienteId)
+      .eq("colaborador_id", colaboradorId);
+    const documentos = ((docsData ?? []) as Record<string, unknown>[]).map((row) => ({
+      id: String(row.id),
+      agendamentoId: row.agendamento_id ? String(row.agendamento_id) : null,
+      arquivoNome: String(row.arquivo_nome ?? ""),
+      vigente: row.vigente !== false,
+      temArquivo: Boolean(row.arquivo_path),
+      removidoEm: row.removido_em ? String(row.removido_em) : null,
+      substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
+    }));
+    const vinculo = resolverVinculoEnvioAsoAssinado({
+      agendamentos: historico,
+      documentos,
+      informado: params.agendamentoId,
+      semAgendamento: Boolean(params.semAgendamento),
+    });
+    if (!vinculo.ok) return { ok: false, status: 400, error: vinculo.erro };
+    if (vinculo.agendamentoId) {
+      const validacao = await validarAgendamentoAsoAssinado({
+        admin: params.admin,
+        clienteId: params.clienteId,
+        colaboradorId,
+        agendamentoId: vinculo.agendamentoId,
+      });
+      if (!validacao.ok) return validacao;
+    }
+    return { ok: true, agendamentoId: vinculo.agendamentoId };
+  }
+
   async function concluirCategoria(envio: {
     categoria: CategoriaDocumentoRh;
     identificacao: string;
     substituirId: string | null;
     documentoId: string | null;
+    agendamentoId: string | null;
   }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
     const ocupacao = await vigentesDaCategoria(params.admin, params.clienteId, colaboradorId, envio.categoria);
     if (!ocupacao.ok) return ocupacao;
-    const erroOcupacao = erroArquivoVigenteRh({
-      vigentes: ocupacao.vigentes,
-      substituirId: envio.substituirId,
-    });
+    const podeSegundoAso =
+      envio.categoria === "aso_assinado" &&
+      !envio.substituirId &&
+      Boolean(envio.agendamentoId);
+    const erroOcupacao = podeSegundoAso
+      ? null
+      : erroArquivoVigenteRh({
+          vigentes: ocupacao.vigentes,
+          substituirId: envio.substituirId,
+        });
     if (erroOcupacao) return { ok: false, status: 409, error: erroOcupacao };
     const novoId = envio.documentoId ?? randomUUID();
     const guardado = await guardarArquivoRh({
@@ -361,6 +514,7 @@ export async function registrarDocumentoRhArquivo(params: {
       p_novo_id: novoId,
       p_substituir_id: envio.substituirId,
       p_documento_id: envio.documentoId,
+      p_agendamento_id: envio.agendamentoId,
     });
     if (!rpcErro) return { ok: true };
     if (!funcaoRhAusente(rpcErro)) {
@@ -379,6 +533,7 @@ export async function registrarDocumentoRhArquivo(params: {
       novoId,
       substituirId: envio.substituirId,
       documentoId: envio.documentoId,
+      agendamentoId: envio.agendamentoId,
       path: guardado.path,
       nome: params.arquivo.nome,
       tipo,
@@ -391,7 +546,8 @@ export async function registrarDocumentoRhArquivo(params: {
     if (!atual || atual.colaborador_id !== colaboradorId) {
       return { ok: false, status: 404, error: "Documento não encontrado." };
     }
-    if (!atual.arquivo_path || !atual.vigente) {
+    const podeSubstituir = Boolean(atual.arquivo_path) && (atual.vigente || asoAssinadoAtivoLinha(atual));
+    if (!podeSubstituir) {
       return { ok: false, status: 409, error: "Este arquivo não pode ser substituído." };
     }
     const grupoNovo = params.categoria ?? "outros";
@@ -405,11 +561,14 @@ export async function registrarDocumentoRhArquivo(params: {
       return { ok: false, status: 400, error: "Informe a identificação do documento de RH." };
     }
     if (params.categoria) {
+      const vinculo = await resolverAgendamentoCategoria(params.categoria, atual.id);
+      if (!vinculo.ok) return vinculo;
       return concluirCategoria({
         categoria: params.categoria,
         identificacao,
         substituirId: atual.id,
         documentoId: null,
+        agendamentoId: vinculo.agendamentoId,
       });
     }
     const novoId = randomUUID();
@@ -486,11 +645,14 @@ export async function registrarDocumentoRhArquivo(params: {
     const grupo = grupoDocumentoRh(atual);
     const categoria = grupo === "outros" ? null : grupo;
     if (categoria) {
+      const vinculo = await resolverAgendamentoCategoria(categoria, null);
+      if (!vinculo.ok) return vinculo;
       return concluirCategoria({
         categoria,
         identificacao: nomeCategoriaDocumentoRh(categoria) ?? atual.identificacao,
         substituirId: null,
         documentoId: atual.id,
+        agendamentoId: vinculo.agendamentoId,
       });
     }
     const guardado = await guardarArquivoRh({
@@ -565,11 +727,14 @@ export async function registrarDocumentoRhArquivo(params: {
     return { ok: false, status: 400, error: "Informe a identificação do documento de RH." };
   }
   if (params.categoria) {
+    const vinculo = await resolverAgendamentoCategoria(params.categoria, null);
+    if (!vinculo.ok) return vinculo;
     return concluirCategoria({
       categoria: params.categoria,
       identificacao,
       substituirId: null,
       documentoId: null,
+      agendamentoId: vinculo.agendamentoId,
     });
   }
   const novoId = randomUUID();
@@ -619,6 +784,8 @@ export async function gravarAnexoGestao(params: {
   categoria?: string | null;
   documentoId?: string | null;
   substituirId?: string | null;
+  agendamentoId?: string | null;
+  semAgendamento?: boolean;
   responsavel?: string | null;
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
@@ -697,6 +864,8 @@ export async function gravarAnexoGestao(params: {
     identificacao: params.identificacao ?? null,
     documentoId: String(params.documentoId ?? "").trim() || null,
     substituirId: String(params.substituirId ?? "").trim() || null,
+    agendamentoId: params.semAgendamento ? null : String(params.agendamentoId ?? "").trim() || null,
+    semAgendamento: Boolean(params.semAgendamento),
     origem: "navarro",
     responsavel: String(params.responsavel ?? "").trim() || "Navarro",
     arquivo: params.arquivo,
@@ -716,11 +885,13 @@ export async function marcarDocumentoRhRemovido(params: {
   responsavel: string;
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const atual = await carregarDocumentoRh(params.admin, params.clienteId, params.documentoId);
+  const asoAtivo = atual ? asoAssinadoAtivoLinha(atual) : false;
   const acesso = avaliarAcessoRemocaoRh({
     encontrado: Boolean(atual),
     colaboradorConfere: atual?.colaborador_id === params.colaboradorId,
     arquivoPath: atual?.arquivo_path ?? null,
     vigente: Boolean(atual?.vigente),
+    asoAssinadoAtivo: asoAtivo,
     caminhoLiberado: atual?.arquivo_path
       ? arquivoRhLiberado({ path: atual.arquivo_path, clienteId: params.clienteId })
       : false,
@@ -729,7 +900,8 @@ export async function marcarDocumentoRhRemovido(params: {
   if (!atual?.arquivo_path) return { ok: false, status: 409, error: "Este arquivo não está vigente." };
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || "Não informado";
-  const filtro = params.admin
+  // Remoção não reativa outro arquivo; só tira a apresentação deste.
+  let consulta = params.admin
     .from("gestao_plataforma_documentos_rh")
     .update({
       vigente: false,
@@ -741,11 +913,11 @@ export async function marcarDocumentoRhRemovido(params: {
     .eq("id", atual.id)
     .eq("cliente_id", params.clienteId)
     .eq("colaborador_id", params.colaboradorId)
-    .eq("vigente", true)
-    .select("id");
-  let resultado = await filtro;
+    .is("substituido_em", null);
+  if (atual.vigente) consulta = consulta.eq("vigente", true);
+  let resultado = await consulta.select("id");
   if (colunaRemocaoAusente(resultado.error)) {
-    resultado = await params.admin
+    let legado = params.admin
       .from("gestao_plataforma_documentos_rh")
       .update({
         vigente: false,
@@ -756,8 +928,9 @@ export async function marcarDocumentoRhRemovido(params: {
       .eq("id", atual.id)
       .eq("cliente_id", params.clienteId)
       .eq("colaborador_id", params.colaboradorId)
-      .eq("vigente", true)
-      .select("id");
+      .is("substituido_em", null);
+    if (atual.vigente) legado = legado.eq("vigente", true);
+    resultado = await legado.select("id");
   }
   if (resultado.error || !resultado.data?.length) {
     return { ok: false, status: 409, error: "Este arquivo não está vigente." };

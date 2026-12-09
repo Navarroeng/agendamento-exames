@@ -278,6 +278,8 @@ function mapLiberacao(row: Record<string, unknown>): LiberacaoRegistro {
 }
 
 const COLUNAS_DOCUMENTO_RH_GESTAO =
+  "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por, agendamento_id";
+const COLUNAS_DOCUMENTO_RH_GESTAO_COM_REMOCAO =
   "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por";
 const COLUNAS_DOCUMENTO_RH_GESTAO_BASE =
   "id, colaborador_id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente";
@@ -295,9 +297,16 @@ async function consultarDocumentosRhGestao(
   const completo = await consultar(COLUNAS_DOCUMENTO_RH_GESTAO);
   if (
     completo.error &&
-    (completo.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(completo.error.message ?? ""))
+    (completo.error.code === "42703" || /agendamento_id|schema cache/i.test(completo.error.message ?? ""))
   ) {
-    return consultar(COLUNAS_DOCUMENTO_RH_GESTAO_BASE);
+    const comRemocao = await consultar(COLUNAS_DOCUMENTO_RH_GESTAO_COM_REMOCAO);
+    if (
+      comRemocao.error &&
+      (comRemocao.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(comRemocao.error.message ?? ""))
+    ) {
+      return consultar(COLUNAS_DOCUMENTO_RH_GESTAO_BASE);
+    }
+    return comRemocao;
   }
   return completo;
 }
@@ -512,6 +521,8 @@ export async function carregarGestaoPlataformas(params: {
           enviadoPor: row.enviado_por ? texto(row.enviado_por) || null : null,
           origem: row.origem === "navarro" || row.origem === "agrovias" ? row.origem : null,
           vigente: row.vigente !== false,
+          agendamentoId: row.agendamento_id ? String(row.agendamento_id) : null,
+          substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
           ...lerRemocaoDocumentoRh(row),
         })
       ),

@@ -48,6 +48,8 @@ export type DocumentoRhVisao = {
   enviadoPor: string | null;
   origem: OrigemDocumentoRh | null;
   vigente: boolean;
+  agendamentoId: string | null;
+  substituidoEm: string | null;
   removidoEm: string | null;
   removidoPor: string | null;
 };
@@ -58,6 +60,8 @@ export type EnvioDocumentoRh = {
   identificacao: string;
   substituirId: string | null;
   documentoId: string | null;
+  agendamentoId?: string | null;
+  semAgendamento?: boolean;
 };
 
 export type GrupoDocumentosRh = {
@@ -218,11 +222,13 @@ export function avaliarAcessoRemocaoRh(params: {
   arquivoPath: string | null;
   vigente: boolean;
   caminhoLiberado: boolean;
+  /** ASO assinado ativo do atendimento (pode não ser o vigente da categoria). */
+  asoAssinadoAtivo?: boolean;
 }): { ok: true } | { ok: false; status: number; error: string } {
   if (!params.encontrado || !params.colaboradorConfere) {
     return { ok: false, status: 404, error: "Documento não encontrado." };
   }
-  if (!params.arquivoPath || !params.vigente) {
+  if (!params.arquivoPath || (!params.vigente && !params.asoAssinadoAtivo)) {
     return { ok: false, status: 409, error: "Este arquivo não está vigente." };
   }
   if (!params.caminhoLiberado) {
@@ -316,6 +322,8 @@ export function visaoDocumentoRh(doc: DocumentoRhRegistro): DocumentoRhVisao {
     enviadoPor: doc.enviadoPor,
     origem: doc.origem,
     vigente: doc.vigente,
+    agendamentoId: doc.agendamentoId ?? null,
+    substituidoEm: doc.substituidoEm ?? null,
     removidoEm: doc.removidoEm ?? null,
     removidoPor: doc.removidoPor ?? null,
   };
@@ -360,6 +368,13 @@ export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): Lis
     }
     const destino = grupoDocumentoRh(doc);
     const grupo = destino === "outros" ? outros : porId.get(destino)!;
+    // ASO Assinado: só o vigente na categoria de RH; demais atendimentos ficam na aba ASOs.
+    if (destino === "aso_assinado") {
+      if (doc.vigente !== false && !doc.removidoEm && !doc.substituidoEm) {
+        grupo.arquivos.push(doc);
+      }
+      continue;
+    }
     if (doc.vigente === false) grupo.historico.push(doc);
     else grupo.arquivos.push(doc);
   }

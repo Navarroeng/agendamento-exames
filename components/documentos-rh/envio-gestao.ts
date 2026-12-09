@@ -12,6 +12,8 @@ export async function postarDocumentoRhGestao(
   if (envio.identificacao) dados.set("identificacao", envio.identificacao);
   if (envio.substituirId) dados.set("substituirId", envio.substituirId);
   if (envio.documentoId) dados.set("documentoId", envio.documentoId);
+  if (envio.semAgendamento) dados.set("semAgendamento", "1");
+  else if (envio.agendamentoId) dados.set("agendamentoId", envio.agendamentoId);
   const resposta = await fetch("/api/gestao-plataformas/anexos", { method: "POST", body: dados });
   const json = (await resposta.json().catch(() => ({}))) as {
     error?: string;
