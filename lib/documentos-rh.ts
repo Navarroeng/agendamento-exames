@@ -180,6 +180,57 @@ export function aplicarRemocaoDocumentoRh<T extends { id: string; vigente: boole
   );
 }
 
+export function documentosAposConfirmacaoRemocao<T extends { id: string; vigente: boolean }>(
+  documentos: readonly T[],
+  id: string,
+  confirmado: boolean,
+  remocao: { em: string; por: string }
+): T[] {
+  if (!confirmado) return documentos.map((doc) => ({ ...doc }));
+  return aplicarRemocaoDocumentoRh(documentos, id, remocao);
+}
+
+export function acoesCategoriaDocumentoRh(quantidadeVigente: number): {
+  anexar: boolean;
+  visualizar: boolean;
+  baixar: boolean;
+  substituir: boolean;
+  remover: boolean;
+} {
+  if (quantidadeVigente < 1) {
+    return { anexar: true, visualizar: false, baixar: false, substituir: false, remover: false };
+  }
+  return { anexar: false, visualizar: true, baixar: true, substituir: true, remover: true };
+}
+
+export function acoesArquivoDocumentoRh(historico: boolean): {
+  visualizar: boolean;
+  baixar: boolean;
+  substituir: boolean;
+  remover: boolean;
+} {
+  return { visualizar: true, baixar: true, substituir: !historico, remover: !historico };
+}
+
+export function avaliarAcessoRemocaoRh(params: {
+  encontrado: boolean;
+  colaboradorConfere: boolean;
+  arquivoPath: string | null;
+  vigente: boolean;
+  caminhoLiberado: boolean;
+}): { ok: true } | { ok: false; status: number; error: string } {
+  if (!params.encontrado || !params.colaboradorConfere) {
+    return { ok: false, status: 404, error: "Documento não encontrado." };
+  }
+  if (!params.arquivoPath || !params.vigente) {
+    return { ok: false, status: 409, error: "Este arquivo não está vigente." };
+  }
+  if (!params.caminhoLiberado) {
+    return { ok: false, status: 403, error: "Arquivo fora do envio de RH." };
+  }
+  return { ok: true };
+}
+
 export function grupoDocumentoRh(doc: {
   categoria: string | null;
   identificacao: string;

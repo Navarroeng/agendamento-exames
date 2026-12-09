@@ -5,8 +5,12 @@ import { ANEXO_GESTAO_MAX_BYTES } from "../lib/gestao-plataformas";
 import {
   CATEGORIAS_DOCUMENTO_RH,
   categoriaClaraDocumentoRh,
+  acoesArquivoDocumentoRh,
+  acoesCategoriaDocumentoRh,
   aplicarRemocaoDocumentoRh,
+  avaliarAcessoRemocaoRh,
   descricaoRemocaoRh,
+  documentosAposConfirmacaoRemocao,
   erroArquivoVigenteRh,
   lerRemocaoDocumentoRh,
   mensagemOrganizacaoCategoriaRh,
@@ -139,6 +143,62 @@ const dois = aplicarRemocaoDocumentoRh(
 );
 assert.equal(dois.find((item) => item.id === "b")?.vigente, true);
 assert.equal(montarDocumentosRh(dois).categorias.find((item) => item.id === "cpf")?.arquivos.length, 1);
+const cancelada = documentosAposConfirmacaoRemocao(
+  [doc({ id: "rg-atual", identificacao: "RG", arquivoNome: "atual.jpg", temArquivo: true })],
+  "rg-atual",
+  false,
+  { em: "2026-12-09T15:00:00.000Z", por: "Maria" }
+);
+assert.equal(cancelada[0]?.vigente, true);
+assert.equal(cancelada[0]?.removidoPor, null);
+const rgComArquivo = acoesCategoriaDocumentoRh(1);
+assert.equal(rgComArquivo.anexar, false);
+assert.deepEqual(
+  [rgComArquivo.visualizar, rgComArquivo.baixar, rgComArquivo.substituir, rgComArquivo.remover],
+  [true, true, true, true]
+);
+const rgVazio = acoesCategoriaDocumentoRh(aposRemocao.categorias.find((item) => item.id === "rg")?.arquivos.length ?? 1);
+assert.equal(rgVazio.anexar, true);
+assert.equal(rgVazio.remover, false);
+assert.equal(erroArquivoVigenteRh({ vigentes: [], substituirId: null }), null);
+assert.equal(acoesArquivoDocumentoRh(false).remover, true);
+assert.equal(acoesArquivoDocumentoRh(true).remover, false);
+assert.equal(acoesArquivoDocumentoRh(true).substituir, false);
+assert.deepEqual(
+  avaliarAcessoRemocaoRh({
+    encontrado: false,
+    colaboradorConfere: false,
+    arquivoPath: null,
+    vigente: false,
+    caminhoLiberado: false,
+  }),
+  { ok: false, status: 404, error: "Documento não encontrado." }
+);
+const semColaborador = avaliarAcessoRemocaoRh({
+  encontrado: true,
+  colaboradorConfere: false,
+  arquivoPath: "cliente/rh/rg.pdf",
+  vigente: true,
+  caminhoLiberado: true,
+});
+assert.equal(semColaborador.ok, false);
+if (!semColaborador.ok) assert.equal(semColaborador.status, 404);
+const caminhoAlheio = avaliarAcessoRemocaoRh({
+  encontrado: true,
+  colaboradorConfere: true,
+  arquivoPath: "outro-cliente/rh/rg.pdf",
+  vigente: true,
+  caminhoLiberado: false,
+});
+assert.equal(caminhoAlheio.ok, false);
+if (!caminhoAlheio.ok) assert.equal(caminhoAlheio.status, 403);
+assert.equal(avaliarAcessoRemocaoRh({
+  encontrado: true,
+  colaboradorConfere: true,
+  arquivoPath: "cliente/rh/rg.pdf",
+  vigente: true,
+  caminhoLiberado: true,
+}).ok, true);
 assert.equal(erroArquivoVigenteRh({ vigentes: [], substituirId: null }), null);
 assert.equal(
   erroArquivoVigenteRh({ vigentes: [{ id: "rg-1", nome: "rg.jpg" }], substituirId: null }),
@@ -241,11 +301,16 @@ assert.match(listaFonte, /mensagemOrganizacaoCategoriaRh/);
 assert.match(listaFonte, /data-confirmacao-rh/);
 assert.match(listaFonte, />\s*Remover\s*</);
 assert.doesNotMatch(listaFonte, /Adicionar arquivo/);
+assert.match(listaFonte, /acoesCategoriaDocumentoRh/);
+assert.match(listaFonte, /arquivo:\$\{id\}/);
 const marcar = anexos.match(/export async function marcarDocumentoRhRemovido[\s\S]*?\nexport async function removerDocumentoRhGestao/)?.[0] ?? "";
+assert.match(marcar, /avaliarAcessoRemocaoRh/);
 assert.match(marcar, /vigente: false/);
 assert.doesNotMatch(marcar, /vigente: true/);
 assert.match(marcar, /arquivoRhLiberado/);
+assert.match(readFileSync(join(raiz, "app/api/gestao-plataformas/anexos/route.ts"), "utf8"), /requireClientesStaffActor/);
 assert.match(readFileSync(join(raiz, "app/api/gestao-plataformas/anexos/route.ts"), "utf8"), /export async function DELETE/);
+assert.match(portalServidor, /resolverAcessoExternoAgrovias/);
 assert.match(readFileSync(join(raiz, "app/api/portal-agrovias/documento/route.ts"), "utf8"), /export async function DELETE/);
 assert.match(portal, /confirmacaoDocumentoRhAberta\(\)/);
 assert.match(portal, /method: "DELETE"/);

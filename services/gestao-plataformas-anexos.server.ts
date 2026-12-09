@@ -5,6 +5,7 @@ import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { podeEnviarDocumentoRh } from "@/lib/acesso-externo-agrovias";
 import {
   categoriaDocumentoRhValida,
+  avaliarAcessoRemocaoRh,
   erroArquivoVigenteRh,
   grupoDocumentoRh,
   nomeCategoriaDocumentoRh,
@@ -715,15 +716,17 @@ export async function marcarDocumentoRhRemovido(params: {
   responsavel: string;
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const atual = await carregarDocumentoRh(params.admin, params.clienteId, params.documentoId);
-  if (!atual || atual.colaborador_id !== params.colaboradorId) {
-    return { ok: false, status: 404, error: "Documento não encontrado." };
-  }
-  if (!atual.arquivo_path || !atual.vigente) {
-    return { ok: false, status: 409, error: "Este arquivo não está vigente." };
-  }
-  if (!arquivoRhLiberado({ path: atual.arquivo_path, clienteId: params.clienteId })) {
-    return { ok: false, status: 403, error: "Arquivo fora do envio de RH." };
-  }
+  const acesso = avaliarAcessoRemocaoRh({
+    encontrado: Boolean(atual),
+    colaboradorConfere: atual?.colaborador_id === params.colaboradorId,
+    arquivoPath: atual?.arquivo_path ?? null,
+    vigente: Boolean(atual?.vigente),
+    caminhoLiberado: atual?.arquivo_path
+      ? arquivoRhLiberado({ path: atual.arquivo_path, clienteId: params.clienteId })
+      : false,
+  });
+  if (!acesso.ok) return acesso;
+  if (!atual?.arquivo_path) return { ok: false, status: 409, error: "Este arquivo não está vigente." };
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || "Não informado";
   const filtro = params.admin
