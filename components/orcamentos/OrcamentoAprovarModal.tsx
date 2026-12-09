@@ -54,6 +54,8 @@ import {
 import { isPerfilAdmin } from "@/lib/permissions";
 import { useAuth } from "@/contexts/AuthContext";
 import { ClienteViewModal } from "@/components/modals/ClienteViewModal";
+import { useContatosClienteOrcamento } from "@/hooks/useContatosClienteOrcamento";
+import { orcamentoComContatosParaExibicao } from "@/lib/contato-cliente-orcamento";
 import { buscarClientePorId } from "@/services/cliente.service";
 import { buscarContratoPorOrcamentoId } from "@/services/contrato-agendamentos.service";
 import type { ClienteRecord } from "@/lib/types";
@@ -630,6 +632,18 @@ export function OrcamentoAprovarModal({
     orcamento?.cliente_id,
     clienteIdDoContrato
   );
+  const {
+    estado: contatosClienteEstado,
+    registrarCadastroSalvo,
+  } = useContatosClienteOrcamento(open ? clienteIdVinculado : null);
+  const orcamentoComContatos = useMemo(() => {
+    if (!orcamento) return null;
+    return orcamentoComContatosParaExibicao(
+      orcamento,
+      clienteIdVinculado,
+      contatosClienteEstado
+    );
+  }, [orcamento, clienteIdVinculado, contatosClienteEstado]);
   const podeAbrirCliente = podeAbrirClienteDaImplantacao({
     contextoImplantacao: permitirAlterarContratacao,
     clienteId: clienteIdVinculado,
@@ -1378,7 +1392,10 @@ export function OrcamentoAprovarModal({
                   aet={aetEtapas.aet}
                 />
               ) : null}
-              <OrcamentoViewBody orcamento={orcamento} servicos={servicos} />
+              <OrcamentoViewBody
+                orcamento={orcamentoComContatos ?? orcamento}
+                servicos={servicos}
+              />
             </div>
           ) : null}
 
@@ -1972,8 +1989,9 @@ export function OrcamentoAprovarModal({
           {tab === "contrato" && cicloVigente && aprovacao ? (
             <div className="space-y-4">
               <OrcamentoContratoGerarPanel
-                orcamento={orcamento}
+                orcamento={orcamentoComContatos ?? orcamento}
                 aprovacao={aprovacao}
+                clienteIdVinculado={clienteIdVinculado || null}
                 disabled={acompanhamentoBloqueado}
                 onAprovacaoAtualizada={onAprovacaoAtualizada}
               />
@@ -2486,7 +2504,10 @@ export function OrcamentoAprovarModal({
           cliente={clienteCadastro}
           secaoInicial={focoCadastroCliente}
           onClose={fecharClienteCadastro}
-          onUpdated={setClienteCadastro}
+          onUpdated={(atualizado) => {
+            setClienteCadastro(atualizado);
+            registrarCadastroSalvo(atualizado);
+          }}
         />
       ) : null}
     </div>,
