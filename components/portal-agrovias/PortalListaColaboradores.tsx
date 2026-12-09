@@ -23,8 +23,10 @@ import {
   type SituacaoColaboradorPortal,
 } from "@/lib/portal-agrovias-colaboradores";
 
-const CAMPO =
-  "h-10 w-full rounded-xl border border-[#e8edf5] bg-white px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#c9972b]";
+const ALTURA = "h-11 md:h-10 grid:h-[34px]";
+const CONTROLE =
+  `${ALTURA} rounded-xl border border-[#e8edf5] bg-white px-3 text-base text-[#0b1f4d] outline-none focus:border-[#c9972b] md:text-[13px]`;
+const CAMPO = `${CONTROLE} w-full`;
 
 export function PortalListaColaboradores({
   carregando,
@@ -83,13 +85,15 @@ export function PortalListaColaboradores({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="rounded-2xl border border-[#e6eaf2] bg-white px-3 py-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+    <div className="space-y-2">
+      <div className="rounded-2xl border border-[#e6eaf2] bg-white p-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex h-10 min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl border border-[#e8edf5] px-3 text-slate-400">
-            <IconSearch size={18} />
+          <label
+            className={`${ALTURA} flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-xl border border-[#e8edf5] bg-white px-3 text-slate-400 focus-within:border-[#c9972b]`}
+          >
+            <IconSearch size={16} />
             <input
-              className="w-full min-w-0 bg-transparent text-sm text-[#0b1f4d] outline-none placeholder:text-slate-400"
+              className="w-full min-w-0 bg-transparent text-base text-[#0b1f4d] outline-none placeholder:text-slate-400 md:text-[13px]"
               placeholder="Buscar por nome, CPF, cargo, obra ou plataforma"
               aria-label="Buscar por nome, CPF, cargo, obra ou plataforma"
               value={filtro.busca}
@@ -98,7 +102,7 @@ export function PortalListaColaboradores({
           </label>
           <button
             type="button"
-            className="h-10 shrink-0 rounded-xl border border-[#e8edf5] bg-white px-3 text-sm font-semibold text-[#0b1f4d]"
+            className={`${CONTROLE} shrink-0 font-semibold`}
             aria-expanded={aberto}
             onClick={() => setAberto((atual) => !atual)}
           >
@@ -118,7 +122,7 @@ export function PortalListaColaboradores({
           ) : null}
         </div>
         {aberto ? (
-          <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#e8edf5] pt-3 sm:grid-cols-2">
+          <div className="mt-2 grid grid-cols-1 gap-2 border-t border-[#e8edf5] pt-2 md:grid-cols-2 grid:grid-cols-4">
             <select
               className={CAMPO}
               aria-label="Plataforma"
@@ -175,7 +179,7 @@ export function PortalListaColaboradores({
                 </option>
               ))}
             </select>
-            <label className="flex h-10 items-center gap-2 text-sm text-[#0b1f4d] sm:col-span-2">
+            <label className="col-span-full flex items-center gap-2 py-1 text-[13px] leading-4 text-[#0b1f4d]">
               <input
                 type="checkbox"
                 checked={filtro.incluirHistorico}
@@ -194,18 +198,18 @@ export function PortalListaColaboradores({
       ) : null}
 
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
-        <h1 className="border-b border-[#e8edf5] px-4 py-3 text-lg font-bold text-[#0b1f4d]">Colaboradores</h1>
+        <h1 className="border-b border-[#e8edf5] px-4 py-2 text-base font-bold text-[#0b1f4d]">Colaboradores</h1>
         <div ref={listaRef} className="max-h-[calc(100vh-280px)] overflow-y-auto">
           <ul className="divide-y divide-[#e8edf5]">
-            {estado === "carregando" ? <li className="px-4 py-6 text-sm text-slate-500">Carregando colaboradores…</li> : null}
+            {estado === "carregando" ? <li className="px-4 py-4 text-sm text-slate-500">Carregando colaboradores…</li> : null}
             {estado === "falha" ? (
-              <li className="px-4 py-6 text-sm text-rose-700">Não foi possível carregar os colaboradores.</li>
+              <li className="px-4 py-4 text-sm text-rose-700">Não foi possível carregar os colaboradores.</li>
             ) : null}
             {estado === "vazio" ? (
-              <li className="px-4 py-6 text-sm text-slate-500">Nenhum colaborador cadastrado para a AGROVIAS.</li>
+              <li className="px-4 py-4 text-sm text-slate-500">Nenhum colaborador cadastrado para a AGROVIAS.</li>
             ) : null}
             {estado === "sem_resultado" ? (
-              <li className="px-4 py-6 text-sm text-slate-500">Nenhum colaborador neste filtro.</li>
+              <li className="px-4 py-4 text-sm text-slate-500">Nenhum colaborador neste filtro.</li>
             ) : null}
             {estado === "lista"
               ? visiveis.map((pessoa) => {
@@ -217,16 +221,16 @@ export function PortalListaColaboradores({
                         data-ficha-colaborador={pessoa.id}
                         className={
                           selecionado
-                            ? "w-full cursor-pointer border-l-4 border-[#C4A15A] bg-[#FBF6E8] px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]"
-                            : "w-full cursor-pointer border-l-4 border-transparent px-4 py-3 text-left hover:bg-[#f8f6f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]"
+                            ? "w-full cursor-pointer border-l-4 border-[#C4A15A] bg-[#FBF6E8] px-4 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]"
+                            : "w-full cursor-pointer border-l-4 border-transparent px-4 py-2.5 text-left hover:bg-[#f8f6f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]"
                         }
                         onClick={() => onAbrir(pessoa.id)}
                       >
-                        <span className="block break-words font-semibold text-[#0b1f4d]">{pessoa.nome}</span>
-                        <span className="mt-0.5 block break-words text-xs text-slate-500">
+                        <span className="block break-words text-sm font-semibold leading-5 text-[#0b1f4d]">{pessoa.nome}</span>
+                        <span className="mt-0.5 block break-words text-xs leading-4 text-slate-500">
                           {pessoa.cargo || "Cargo não informado"} · {pessoa.situacaoLabel}
                         </span>
-                        <span className="mt-1 flex flex-wrap gap-1">
+                        <span className="mt-0.5 flex flex-wrap gap-1">
                           {pessoa.atuais.length === 0 ? (
                             <Etiqueta className="bg-amber-50 text-amber-800 ring-amber-200">
                               {textoSemObraAtual(pessoa.anteriores)}
@@ -287,7 +291,9 @@ export function PortalListaColaboradores({
 
 function Etiqueta({ children, className }: { children: string; className: string }) {
   return (
-    <span className={`inline-flex max-w-full break-words rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${className}`}>
+    <span
+      className={`inline-flex max-w-full whitespace-normal break-words rounded-full px-2 py-0.5 text-xs font-medium leading-4 ring-1 ring-inset ${className}`}
+    >
       {children}
     </span>
   );
