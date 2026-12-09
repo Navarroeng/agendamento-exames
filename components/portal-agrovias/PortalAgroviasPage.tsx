@@ -731,10 +731,10 @@ function FichaPortalColaborador({
       aria-labelledby={tituloId}
       className={
         modal
-          ? "relative z-10 flex max-h-[90dvh] min-w-0 max-w-[1400px] flex-col overflow-hidden rounded-2xl bg-[#F4F7FB] shadow-xl"
+          ? "relative z-10 flex h-[90dvh] min-h-0 min-w-0 max-w-[1400px] flex-col overflow-hidden rounded-2xl bg-[#F4F7FB] shadow-xl"
           : className
       }
-      style={modal && caixa ? { width: caixa.largura, marginLeft: caixa.esquerda } : undefined}
+      style={modal && caixa ? { width: caixa.largura, height: "90dvh", marginLeft: caixa.esquerda } : undefined}
     >
       <header className="flex shrink-0 items-center gap-3 px-4 py-4 sm:px-5">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#101D4A] shadow-sm">
@@ -753,16 +753,15 @@ function FichaPortalColaborador({
           ×
         </button>
       </header>
-      <div className="min-h-0 space-y-4 overflow-y-auto break-words px-4 pb-6 sm:px-5">
-        {!ficha ? <p className="text-sm text-slate-500">Carregando ficha…</p> : null}
-        {ficha ? (
-          <>
+      {!ficha ? (
+        <div className="min-h-0 flex-1 overflow-y-auto break-words px-4 pb-6 sm:px-5">
+          <p className="text-sm text-slate-500">Carregando ficha…</p>
+        </div>
+      ) : (
+        <>
+          <div className="shrink-0 space-y-4 px-4 sm:px-5">
             <FichaIdentificacaoCard colaborador={ficha.colaborador} />
-            <div
-              role="tablist"
-              aria-label="Seções da ficha"
-              className="flex gap-2 overflow-x-auto pb-1"
-            >
+            <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
               {ABAS.map((item) => {
                 const ativa = aba === item.id;
                 return (
@@ -785,6 +784,8 @@ function FichaPortalColaborador({
                 );
               })}
             </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden break-words px-4 pb-6 pt-4 sm:px-5">
             {aba === "obras" ? (
               <div role="tabpanel" id="portal-ficha-painel-obras" aria-labelledby="portal-ficha-aba-obras">
                 <PainelObras ficha={ficha} />
@@ -829,9 +830,9 @@ function FichaPortalColaborador({
                 </div>
               </section>
             ) : null}
-          </>
-        ) : null}
-      </div>
+          </div>
+        </>
+      )}
     </section>
   );
   if (!modal) return painel;
