@@ -209,7 +209,7 @@ const ABAS: { id: Aba; label: string }[] = [
   { id: "visao", label: "Visão geral" },
   { id: "plataformas", label: "Plataformas e obras" },
   { id: "colaboradores", label: "Colaboradores" },
-  { id: "cursos", label: "Cursos" },
+  { id: "cursos", label: "NR's - Certificados" },
 ];
 
 function classeSituacao(situacao: SituacaoRequisito, vencido: boolean): string {
