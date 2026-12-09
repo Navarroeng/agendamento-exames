@@ -9,7 +9,8 @@ import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
-import type { EnvioDocumentoRh } from "@/lib/documentos-rh";
+import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
+import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
 import type { VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
 import {
@@ -228,7 +229,7 @@ export function PortalAgroviasPage() {
   useEffect(() => {
     if (!fichaId) return;
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || previaDocumentoRhAberta()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       fechar();
@@ -296,7 +297,7 @@ export function PortalAgroviasPage() {
     }
   }
 
-  async function abrirArquivo(id: string, baixar = false): Promise<string | null> {
+  async function abrirArquivo(id: string, baixar = false): Promise<ResultadoUrlRh> {
     try {
       const resposta = await fetch(
         `/api/portal-agrovias/arquivo?id=${encodeURIComponent(id)}&baixar=${baixar ? "1" : "0"}`
@@ -305,12 +306,12 @@ export function PortalAgroviasPage() {
         resposta,
         "Não foi possível abrir o arquivo."
       );
-      if (!resposta.ok || !json.url) return json.error || "Não foi possível abrir o arquivo.";
-      const janela = window.open(json.url, "_blank", "noopener,noreferrer");
-      if (!janela) return "Não foi possível abrir o arquivo.";
-      return null;
+      return resultadoUrlRh({ ok: resposta.ok, url: json.url, erro: json.error });
     } catch (falha: unknown) {
-      return falha instanceof Error ? falha.message : "Não foi possível abrir o arquivo.";
+      return resultadoUrlRh({
+        ok: false,
+        erro: falha instanceof Error ? falha.message : "Não foi possível abrir o arquivo.",
+      });
     }
   }
 
@@ -637,7 +638,7 @@ function FichaPortalColaborador({
   fechar: () => void;
   aba: Aba;
   setAba: (aba: Aba) => void;
-  onAbrirArquivo: (id: string, baixar: boolean) => Promise<string | null>;
+  onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onBaixarAso: (id: string) => void;
   className: string;

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
+import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import { formatDataNascimentoBr } from "@/lib/date-br";
@@ -283,7 +284,7 @@ export function GestaoFichaColaborador({
 
   useEffect(() => {
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape" || escBloqueado) return;
+      if (event.key !== "Escape" || escBloqueado || previaDocumentoRhAberta()) return;
       event.preventDefault();
       onFechar();
     }

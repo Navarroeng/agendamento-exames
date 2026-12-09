@@ -13,7 +13,9 @@ import {
   type DocumentoRhVisao,
   type EnvioDocumentoRh,
   type GrupoDocumentosRh,
+  type ResultadoUrlRh,
 } from "@/lib/documentos-rh";
+import { baixarArquivoRh, PreviaDocumentoRh, type PedidoPreviaRh } from "@/components/documentos-rh/PreviaDocumentoRh";
 
 const BOTAO =
   "rounded-lg border border-[#DCE5F4] bg-white px-2.5 py-1 text-xs font-semibold text-[#101D4A] disabled:opacity-60";
@@ -34,7 +36,7 @@ export function ListaDocumentosRh({
   modo: "interno" | "portal";
   salvando?: boolean;
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
-  onAbrir: (id: string, baixar: boolean) => Promise<string | null>;
+  onAbrir: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onConferir?: (id: string) => Promise<string | null>;
   onPedirReenvio?: (id: string, observacao: string) => Promise<string | null>;
   onSolicitar?: (identificacao: string) => Promise<string | null>;
@@ -46,6 +48,9 @@ export function ListaDocumentosRh({
   const [pedido, setPedido] = useState("");
   const [reenvioId, setReenvioId] = useState<string | null>(null);
   const [reenvioTexto, setReenvioTexto] = useState("");
+  const [previa, setPrevia] = useState<PedidoPreviaRh | null>(null);
+  const [cicloPrevia, setCicloPrevia] = useState(0);
+  const focoPrevia = useRef<HTMLElement | null>(null);
 
   async function enviar(chaveEnvio: string, envio: EnvioDocumentoRh): Promise<boolean> {
     const erroLocal = validarAnexoDocumentoRh({
@@ -81,15 +86,35 @@ export function ListaDocumentosRh({
     }
   }
 
-  async function abrir(chaveEnvio: string, id: string, baixar: boolean) {
+  function visualizar(arquivo: DocumentoRhVisao, categoria: string, gatilho: HTMLElement) {
+    focoPrevia.current = gatilho;
+    setCicloPrevia((valor) => valor + 1);
+    setPrevia({
+      id: arquivo.id,
+      nome: arquivo.arquivoNome || categoria,
+      categoria,
+    });
+  }
+
+  function fecharPrevia() {
+    setPrevia(null);
+    focoPrevia.current?.focus();
+  }
+
+  async function baixar(chaveEnvio: string, id: string, nome: string) {
     setErros((atual) => {
       const proximo = { ...atual };
       delete proximo[chaveEnvio];
       return proximo;
     });
     try {
-      const erro = await onAbrir(id, baixar);
-      if (erro) setErros((atual) => ({ ...atual, [chaveEnvio]: erro }));
+      const resultado = await onAbrir(id, true);
+      if (resultado.url === null) {
+        const mensagem = resultado.erro;
+        setErros((atual) => ({ ...atual, [chaveEnvio]: mensagem }));
+        return;
+      }
+      baixarArquivoRh(resultado.url, nome);
     } catch (falha: unknown) {
       setErros((atual) => ({
         ...atual,
@@ -129,7 +154,8 @@ export function ListaDocumentosRh({
                 documentoId: null,
               })
             }
-            onAbrir={(chaveEnvio, id, baixar) => void abrir(chaveEnvio, id, baixar)}
+            onVisualizar={(arquivo, gatilho) => visualizar(arquivo, categoria.nome, gatilho)}
+            onBaixar={(chaveEnvio, id, nome) => void baixar(chaveEnvio, id, nome)}
             onConferir={
               modo === "interno" && onConferir
                 ? async (id) => {
@@ -209,7 +235,8 @@ export function ListaDocumentosRh({
               documentoId: null,
             })
           }
-          onAbrir={(chaveEnvio, id, baixar) => void abrir(chaveEnvio, id, baixar)}
+          onVisualizar={(arquivo, gatilho) => visualizar(arquivo, "Outros documentos", gatilho)}
+          onBaixar={(chaveEnvio, id, nome) => void baixar(chaveEnvio, id, nome)}
           onConferir={
             modo === "interno" && onConferir
               ? async (id) => {
@@ -305,6 +332,12 @@ export function ListaDocumentosRh({
           ) : null}
         </ul>
       </section>
+      <PreviaDocumentoRh
+        key={previa ? `${previa.id}:${cicloPrevia}` : "sem-previa"}
+        pedido={previa}
+        solicitar={onAbrir}
+        onFechar={fecharPrevia}
+      />
     </div>
   );
 }
@@ -360,7 +393,8 @@ type AcoesArquivo = {
   onReenvioTexto: (valor: string) => void;
   onAbrirReenvio: (id: string) => void;
   onEnviar: (chave: string, arquivo: File, substituirId: string | null) => void;
-  onAbrir: (chave: string, id: string, baixar: boolean) => void;
+  onVisualizar: (arquivo: DocumentoRhVisao, gatilho: HTMLElement) => void;
+  onBaixar: (chave: string, id: string, nome: string) => void;
   onConferir?: (id: string) => Promise<void>;
   onPedirReenvio?: (id: string) => Promise<void>;
 };
@@ -404,7 +438,8 @@ function Arquivo({
   onReenvioTexto,
   onAbrirReenvio,
   onEnviar,
-  onAbrir,
+  onVisualizar,
+  onBaixar,
   onConferir,
   onPedirReenvio,
 }: {
@@ -418,7 +453,13 @@ function Arquivo({
   return (
     <li className="mt-2 flex flex-wrap items-start justify-between gap-2" aria-busy={enviando === chaveSubstituir}>
       <div className="min-w-0">
-        <p className="break-words text-sm text-[#101D4A]">{arquivo.arquivoNome || nome}</p>
+        <button
+          type="button"
+          className="break-words text-left text-sm font-medium text-[#101D4A] hover:underline"
+          onClick={(event) => onVisualizar(arquivo, event.currentTarget)}
+        >
+          {arquivo.arquivoNome || nome}
+        </button>
         <p className="text-xs text-slate-500">
           {situacao} · {descricaoEnvioRh(arquivo)}
         </p>
@@ -427,10 +468,10 @@ function Arquivo({
         {erros[chaveSubstituir] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveSubstituir]}</p> : null}
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={BOTAO} onClick={() => onAbrir(chaveArquivo, arquivo.id, false)}>
+        <button type="button" className={BOTAO} onClick={(event) => onVisualizar(arquivo, event.currentTarget)}>
           Visualizar
         </button>
-        <button type="button" className={BOTAO} onClick={() => onAbrir(chaveArquivo, arquivo.id, true)}>
+        <button type="button" className={BOTAO} onClick={() => onBaixar(chaveArquivo, arquivo.id, arquivo.arquivoNome || nome)}>
           Baixar
         </button>
         {historico ? null : (

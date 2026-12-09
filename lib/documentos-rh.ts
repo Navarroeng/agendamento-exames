@@ -161,6 +161,27 @@ export function validarAnexoDocumentoRh(params: {
   return null;
 }
 
+export type ResultadoUrlRh = { url: string; erro: null } | { url: null; erro: string };
+
+export function resultadoUrlRh(params: { ok: boolean; url?: string | null; erro?: string | null }): ResultadoUrlRh {
+  if (params.ok && params.url) return { url: params.url, erro: null };
+  return { url: null, erro: params.erro?.trim() || "Não foi possível abrir o arquivo." };
+}
+
+export function midiaDocumentoRh(nome: string): "pdf" | "imagem" {
+  return tipoConteudoDocumentoRh(nome, "") === "application/pdf" ? "pdf" : "imagem";
+}
+
+const PASSOS_ZOOM_RH = [1, 1.5, 2, 3] as const;
+
+export function zoomPreviaRh(atual: number, direcao: "mais" | "menos" | "ajustar"): number {
+  if (direcao === "ajustar") return 1;
+  const indice = PASSOS_ZOOM_RH.indexOf(atual as (typeof PASSOS_ZOOM_RH)[number]);
+  const posicao = indice === -1 ? 0 : indice;
+  if (direcao === "mais") return PASSOS_ZOOM_RH[Math.min(PASSOS_ZOOM_RH.length - 1, posicao + 1)];
+  return PASSOS_ZOOM_RH[Math.max(0, posicao - 1)];
+}
+
 export function tipoConteudoDocumentoRh(nome: string, tipo: string): string {
   const informado = tipo.trim().toLowerCase();
   if (informado === "application/pdf" || informado === "image/jpeg" || informado === "image/png") {

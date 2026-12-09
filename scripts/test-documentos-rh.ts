@@ -5,8 +5,11 @@ import { ANEXO_GESTAO_MAX_BYTES } from "../lib/gestao-plataformas";
 import {
   CATEGORIAS_DOCUMENTO_RH,
   categoriaClaraDocumentoRh,
+  midiaDocumentoRh,
   montarDocumentosRh,
+  resultadoUrlRh,
   validarAnexoDocumentoRh,
+  zoomPreviaRh,
   type DocumentoRhVisao,
 } from "../lib/documentos-rh";
 
@@ -113,5 +116,47 @@ assert.match(portalServidor, /origem: "agrovias"/);
 assert.match(anexos, /vigente: false/);
 assert.doesNotMatch(anexos, /gestao_plataforma_asos/);
 assert.match(readFileSync(join(raiz, "lib/gestao-plataformas.ts"), "utf8"), /webp/);
+
+assert.equal(midiaDocumentoRh("foto.png"), "imagem");
+assert.equal(midiaDocumentoRh("foto.jpg"), "imagem");
+assert.equal(midiaDocumentoRh("aso.pdf"), "pdf");
+assert.equal(zoomPreviaRh(1, "mais"), 1.5);
+assert.equal(zoomPreviaRh(1.5, "mais"), 2);
+assert.equal(zoomPreviaRh(2, "mais"), 3);
+assert.equal(zoomPreviaRh(3, "mais"), 3);
+assert.equal(zoomPreviaRh(2, "menos"), 1.5);
+assert.equal(zoomPreviaRh(1, "menos"), 1);
+assert.equal(zoomPreviaRh(3, "ajustar"), 1);
+assert.deepEqual(resultadoUrlRh({ ok: true, url: "https://arquivo" }), { url: "https://arquivo", erro: null });
+assert.deepEqual(resultadoUrlRh({ ok: false, url: "https://arquivo", erro: "Sem acesso" }), {
+  url: null,
+  erro: "Sem acesso",
+});
+assert.equal(resultadoUrlRh({ ok: true, url: "" }).erro, "Não foi possível abrir o arquivo.");
+
+const previa = readFileSync(join(raiz, "components/documentos-rh/PreviaDocumentoRh.tsx"), "utf8");
+const listaFonte = readFileSync(join(raiz, "components/documentos-rh/ListaDocumentosRh.tsx"), "utf8");
+const envio = readFileSync(join(raiz, "components/documentos-rh/envio-gestao.ts"), "utf8");
+const abrirPortal = portal.match(/async function abrirArquivo[\s\S]*?\n  async function baixarPublicacao/)?.[0] ?? "";
+assert.match(previa, /data-previa-rh/);
+assert.match(previa, /Carregando…/);
+assert.match(previa, /Tentar novamente/);
+assert.match(previa, /Renovar acesso/);
+assert.match(previa, /<iframe/);
+assert.match(previa, /zoomPreviaRh/);
+assert.match(listaFonte, /PreviaDocumentoRh/);
+assert.match(listaFonte, /onVisualizar/);
+assert.doesNotMatch(envio, /window\.open/);
+assert.match(envio, /resultadoUrlRh/);
+assert.match(abrirPortal, /resultadoUrlRh/);
+assert.doesNotMatch(abrirPortal, /window\.open/);
+assert.match(portal, /previaDocumentoRhAberta\(\)/);
+assert.match(ficha, /previaDocumentoRhAberta\(\)/);
+assert.match(painel, /previaDocumentoRhAberta\(\)/);
+assert.match(anexos, /caminhoAnexoGestaoPermitido/);
+assert.match(anexos, /createSignedUrl\(path, 120/);
+assert.match(portalServidor, /colaboradorDoEscopo/);
+assert.match(portalServidor, /arquivoRhLiberado/);
+assert.match(portalServidor, /createSignedUrl\(path, 120/);
 
 console.log("documentos de RH ok");
