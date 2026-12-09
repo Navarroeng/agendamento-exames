@@ -626,13 +626,22 @@ assert.match(
   /idx_gestao_plataforma_alocacao_aberta/
 );
 assert.match(servidor, /23505/);
-assert.match(
-  readFileSync(
-    join(process.cwd(), "components/gestao-plataformas/GestaoFichaColaborador.tsx"),
-    "utf8"
-  ),
-  /Histórico de obras/
+const fichaColaboradorFonte = readFileSync(
+  join(process.cwd(), "components/gestao-plataformas/GestaoFichaColaborador.tsx"),
+  "utf8"
 );
+assert.match(fichaColaboradorFonte, /Histórico de obras/);
+assert.match(fichaColaboradorFonte, /caixaFichaNoConteudo/);
+assert.match(fichaColaboradorFonte, /h-\[90dvh\]/);
+assert.match(fichaColaboradorFonte, /Agendamentos/);
+assert.match(fichaColaboradorFonte, /eSocial/);
+assert.match(fichaColaboradorFonte, /PortalAgendamentosFicha/);
+assert.match(fichaColaboradorFonte, /createPortal/);
+assert.match(fichaColaboradorFonte, /modo="interno"/);
+assert.doesNotMatch(fichaColaboradorFonte, /sidebar:w-\[62%\]/);
+assert.match(pagina, /onAbrirColaborador/);
+assert.match(pagina, /fichaColaborador/);
+assert.match(pagina, /fichaSobreposta/);
 assert.match(
   readFileSync(
     join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"),

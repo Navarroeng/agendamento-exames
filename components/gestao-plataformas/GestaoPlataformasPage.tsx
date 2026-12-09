@@ -266,6 +266,7 @@ export function GestaoPlataformasPage() {
   const [filtro, setFiltro] = useState<FiltroGestaoPlataformas>(FILTRO_GESTAO_VAZIO);
   const [card, setCard] = useState<CardAtivo>(null);
   const [selecionado, setSelecionado] = useState<Selecao>(null);
+  const [fichaSobrepostaId, setFichaSobrepostaId] = useState<string | null>(null);
   const [plataformaAbertaId, setPlataformaAbertaId] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<Formulario | null>(null);
   const [formularioBase, setFormularioBase] = useState("");
@@ -554,18 +555,43 @@ export function GestaoPlataformasPage() {
 
   function abrirObra(id: string) {
     congelarRolagem();
+    setFichaSobrepostaId(null);
     setSelecionado({ tipo: "obra", id });
   }
 
-  function fecharSelecao() {
-    const id = selecionado?.tipo === "colaborador" ? selecionado.id : null;
-    const haviaModal = Boolean(plataformaAbertaId || formulario);
-    setSelecionado(null);
-    if (!haviaModal) liberarRolagem();
+  function abrirFichaColaborador(id: string) {
+    congelarRolagem();
+    setFichaSobrepostaId(null);
+    setSelecionado({ tipo: "colaborador", id });
+  }
+
+  function abrirFichaSobreObra(id: string) {
+    setFichaSobrepostaId(id);
+  }
+
+  function fecharFichaSobreposta() {
+    const id = fichaSobrepostaId;
+    setFichaSobrepostaId(null);
     if (!id) return;
     requestAnimationFrame(() => {
       document
         .querySelector<HTMLElement>(`[data-ficha-colaborador="${CSS.escape(id)}"]`)
+        ?.focus();
+    });
+  }
+
+  function fecharSelecao() {
+    const idFoco =
+      fichaSobrepostaId ??
+      (selecionado?.tipo === "colaborador" ? selecionado.id : null);
+    const haviaModal = Boolean(plataformaAbertaId || formulario);
+    setSelecionado(null);
+    setFichaSobrepostaId(null);
+    if (!haviaModal) liberarRolagem();
+    if (!idFoco) return;
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-ficha-colaborador="${CSS.escape(idFoco)}"]`)
         ?.focus();
     });
   }
@@ -608,6 +634,11 @@ export function GestaoPlataformasPage() {
     selecionado?.tipo === "colaborador"
       ? colaboradores.find((item) => item.id === selecionado.id) ?? null
       : null;
+  const fichaSobreposta =
+    fichaSobrepostaId
+      ? colaboradores.find((item) => item.id === fichaSobrepostaId) ?? null
+      : null;
+  const fichaAtual = fichaSobreposta ?? colaboradorSelecionado;
   const plataformaAberta =
     plataformas.find((item) => item.id === plataformaAbertaId) ?? null;
   const obrasDaAberta = plataformaAberta
@@ -787,7 +818,7 @@ export function GestaoPlataformasPage() {
             alocacoes={alocacoes}
             semObra={semObra}
             hoje={hoje}
-            onPessoa={(id) => setSelecionado({ tipo: "colaborador", id })}
+            onPessoa={(id) => abrirFichaColaborador(id)}
             onNovo={() => setIncluirColaborador(true)}
             estadoLista={estadoListaColaboradores({
               carregando: carregando && !painel,
@@ -940,12 +971,13 @@ export function GestaoPlataformasPage() {
         </Modal>
       ) : null}
 
-      {painel && (obraSelecionada || colaboradorSelecionado) ? (
+      {painel && (obraSelecionada || colaboradorSelecionado || fichaSobreposta) ? (
         <GestaoFichaPainel
           hoje={hoje}
           responsavelSessao={painel.responsavelSessao}
           obra={obraSelecionada}
           colaborador={colaboradorSelecionado}
+          fichaColaborador={fichaAtual}
           plataformas={plataformas}
           obras={obras}
           alocacoes={alocacoes}
@@ -968,6 +1000,8 @@ export function GestaoPlataformasPage() {
             Boolean(formulario)
           }
           onFechar={fecharSelecao}
+          onFecharFicha={fichaSobreposta ? fecharFichaSobreposta : fecharSelecao}
+          onAbrirColaborador={abrirFichaSobreObra}
           onEnviar={(acao) => enviar(acao)}
           onEncerrarAlocacao={(alocacao) =>
             abrirFormulario({
@@ -1017,11 +1051,11 @@ export function GestaoPlataformasPage() {
           }}
         />
       ) : null}
-      {painel && editarColaborador && colaboradorSelecionado ? (
+      {painel && editarColaborador && fichaAtual ? (
         <EditarColaboradorDialog
           clienteId={painel.escopo.clienteId}
           empresaNome={painel.escopo.clienteNome}
-          row={colaboradorSelecionado}
+          row={fichaAtual}
           onClose={() => setEditarColaborador(false)}
           onDone={() => {
             setEditarColaborador(false);

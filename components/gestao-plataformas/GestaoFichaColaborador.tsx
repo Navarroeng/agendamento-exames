@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { PainelAsosAssinados } from "@/components/documentos-rh/PainelAsosAssinados";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
@@ -11,6 +12,7 @@ import {
   FichaSecaoObrasVinculadas,
   type PeriodoFichaVisao,
 } from "@/components/ficha-colaborador/FichaObrasPeriodos";
+import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
@@ -30,12 +32,15 @@ import {
   type ObraRegistro,
   type PlataformaRegistro,
 } from "@/lib/gestao-plataformas";
+import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos";
+import { labelDataPortal } from "@/lib/portal-agrovias-consulta";
+import { caixaFichaNoConteudo } from "@/lib/portal-agrovias-ficha";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 
 const INPUT =
   "h-10 w-full rounded-xl border border-[#DCE5F4] bg-white px-3 text-sm text-[#101D4A] outline-none focus:border-[#4945FF]";
 
-type AbaFicha = "obras" | "exames" | "asos" | "cursos" | "rh";
+type AbaFicha = "obras" | "agendamentos" | "asos" | "esocial" | "cursos" | "rh";
 
 type ExameLinha = {
   id: string;
@@ -45,13 +50,29 @@ type ExameLinha = {
   situacao: string;
 };
 
+type EventoEsocialLinha = {
+  id: string;
+  tipoEvento: string;
+  dataTransmissao: string;
+  recibo: string;
+};
+
 const ABAS: { id: AbaFicha; label: string }[] = [
   { id: "obras", label: "Obras e plataformas" },
-  { id: "exames", label: "Exames" },
+  { id: "agendamentos", label: "Agendamentos" },
   { id: "asos", label: "ASOs" },
+  { id: "esocial", label: "eSocial" },
   { id: "cursos", label: "Cursos e certificados" },
   { id: "rh", label: "Documentos de RH" },
 ];
+
+function larguraMenuLateral(): number {
+  const menu = document.querySelector<HTMLElement>("[data-menu-lateral]");
+  if (!menu) return 0;
+  const estilo = getComputedStyle(menu);
+  if (estilo.display === "none" || estilo.visibility === "hidden") return 0;
+  return menu.getBoundingClientRect().width;
+}
 
 function periodosVisaoGestao(params: {
   periodos: AlocacaoRegistro[];
@@ -129,6 +150,7 @@ export function GestaoFichaColaborador({
   };
 }) {
   const tituloId = useId();
+  const dialogRef = useRef<HTMLElement>(null);
   const fecharRef = useRef<HTMLButtonElement>(null);
   const [aba, setAba] = useState<AbaFicha>("obras");
   const [escolhendoObras, setEscolhendoObras] = useState(false);
@@ -140,10 +162,25 @@ export function GestaoFichaColaborador({
   const [validade, setValidade] = useState("");
   const [proximos, setProximos] = useState<ExameLinha[]>(examesIniciais?.proximos ?? []);
   const [realizados, setRealizados] = useState<ExameLinha[]>(examesIniciais?.realizados ?? []);
-  const [examesEstado, setExamesEstado] = useState<"carregando" | "ok" | "falha">(
-    examesIniciais ? "ok" : "carregando"
+  const [atendimentos, setAtendimentos] = useState<{
+    proximos: AtendimentoFichaPortal[];
+    historico: AtendimentoFichaPortal[];
+  } | null>(null);
+  const [esocial, setEsocial] = useState<EventoEsocialLinha[]>([]);
+  const [examesEstado, setExamesEstado] = useState<"idle" | "carregando" | "ok" | "falha">(
+    examesIniciais ? "ok" : "idle"
   );
   const [examesErro, setExamesErro] = useState("");
+  const [examesPedido, setExamesPedido] = useState(0);
+  const examesProntosRef = useRef(Boolean(examesIniciais));
+  const [versaoMenu, setVersaoMenu] = useState(0);
+  const caixa = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    return caixaFichaNoConteudo({
+      larguraJanela: window.innerWidth,
+      larguraMenu: larguraMenuLateral(),
+    });
+  }, [versaoMenu, colaborador.id]);
 
   useEffect(() => {
     setAba("obras");
@@ -154,14 +191,44 @@ export function GestaoFichaColaborador({
     setCursoId("");
     setRealizadoEm("");
     setValidade("");
+    setAtendimentos(null);
+    setEsocial([]);
+    setExamesPedido(0);
+    examesProntosRef.current = Boolean(examesIniciais);
+    if (!examesIniciais) {
+      setProximos([]);
+      setRealizados([]);
+      setExamesEstado("idle");
+      setExamesErro("");
+    } else {
+      setProximos(examesIniciais.proximos);
+      setRealizados(examesIniciais.realizados);
+      setExamesEstado("ok");
+      setExamesErro("");
+    }
     fecharRef.current?.focus();
-  }, [colaborador.id]);
+  }, [colaborador.id, examesIniciais]);
 
   useEffect(() => {
     const anterior = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = anterior;
+    };
+  }, []);
+
+  useEffect(() => {
+    const atualizar = () => setVersaoMenu((valor) => valor + 1);
+    const menu = document.querySelector<HTMLElement>("[data-menu-lateral]");
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(atualizar) : null;
+    if (menu && observer) observer.observe(menu);
+    window.addEventListener("resize", atualizar);
+    const media = window.matchMedia("(min-width: 850px)");
+    media.addEventListener("change", atualizar);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", atualizar);
+      media.removeEventListener("change", atualizar);
     };
   }, []);
 
@@ -175,9 +242,12 @@ export function GestaoFichaColaborador({
     return () => window.removeEventListener("keydown", aoTeclar);
   }, [escBloqueado, onFechar]);
 
+  const precisaExames = aba === "agendamentos" || aba === "asos" || aba === "esocial";
+
   useEffect(() => {
-    if (examesIniciais) return;
+    if (examesIniciais || !precisaExames || examesProntosRef.current) return;
     let ativo = true;
+    const pedido = colaborador.id;
     setExamesEstado("carregando");
     setExamesErro("");
     void fetch(
@@ -188,27 +258,37 @@ export function GestaoFichaColaborador({
         const json = (await resposta.json()) as {
           proximos?: ExameLinha[];
           realizados?: ExameLinha[];
+          atendimentos?: { proximos?: AtendimentoFichaPortal[]; historico?: AtendimentoFichaPortal[] };
+          esocial?: EventoEsocialLinha[];
           error?: string;
         };
-        if (!ativo) return;
+        if (!ativo || pedido !== colaborador.id) return;
         if (!resposta.ok) {
+          examesProntosRef.current = false;
           setExamesEstado("falha");
-          setExamesErro(json.error || "Não foi possível carregar os exames.");
+          setExamesErro(json.error || "Não foi possível carregar os agendamentos.");
           return;
         }
         setProximos(json.proximos ?? []);
         setRealizados(json.realizados ?? []);
+        setAtendimentos({
+          proximos: json.atendimentos?.proximos ?? [],
+          historico: json.atendimentos?.historico ?? [],
+        });
+        setEsocial(json.esocial ?? []);
+        examesProntosRef.current = true;
         setExamesEstado("ok");
       })
       .catch(() => {
-        if (!ativo) return;
+        if (!ativo || pedido !== colaborador.id) return;
+        examesProntosRef.current = false;
         setExamesEstado("falha");
-        setExamesErro("Não foi possível carregar os exames.");
+        setExamesErro("Não foi possível carregar os agendamentos.");
       });
     return () => {
       ativo = false;
     };
-  }, [colaborador.id, examesIniciais]);
+  }, [colaborador.id, examesIniciais, precisaExames, examesPedido]);
 
   const daPessoa = alocacoes.filter((item) => item.colaboradorId === colaborador.id);
   const abertas = daPessoa.filter((item) => alocacaoEmAndamento(item, hoje));
@@ -303,16 +383,18 @@ export function GestaoFichaColaborador({
     window.open(json.url, "_blank", "noopener,noreferrer");
   }
 
-  return (
-    <div className="fixed inset-0 z-40">
-      <div className="absolute inset-0 bg-[#101D4A]/40" aria-hidden="true" />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={tituloId}
-        className="absolute inset-0 flex flex-col bg-[#F3F6FD] shadow-2xl sidebar:inset-y-0 sidebar:left-auto sidebar:right-0 sidebar:w-[62%]"
-      >
-        <header className="flex items-center gap-3 px-4 py-4 sm:px-6">
+  if (!caixa) return null;
+
+  const painel = (
+    <section
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={tituloId}
+      className="relative z-[71] flex h-[90dvh] max-w-[1400px] flex-col overflow-hidden rounded-none bg-[#F3F6FD] shadow-2xl sidebar:rounded-2xl"
+      style={{ width: caixa.largura, height: "90dvh", marginLeft: caixa.esquerda }}
+    >
+        <header className="flex shrink-0 items-center gap-3 px-4 py-4 sm:px-5">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#101D4A] shadow-sm">
             <IconePessoaFicha className="h-6 w-6" />
           </span>
@@ -330,14 +412,10 @@ export function GestaoFichaColaborador({
           </button>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-6 sm:px-6">
+        <div className="shrink-0 space-y-4 px-4 sm:px-5">
           <FichaIdentificacaoCard colaborador={colaborador} onEditarCadastro={onEditarCadastro} />
 
-          <div
-            role="tablist"
-            aria-label="Seções da ficha"
-            className="flex gap-2 overflow-x-auto pb-1 sidebar:grid sidebar:grid-cols-4 sidebar:overflow-visible"
-          >
+          <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
             {ABAS.map((item) => {
               const ativa = aba === item.id;
               return (
@@ -348,7 +426,7 @@ export function GestaoFichaColaborador({
                   id={`ficha-aba-${item.id}`}
                   aria-selected={ativa}
                   aria-controls={`ficha-painel-${item.id}`}
-                  className={`shrink-0 rounded-xl border px-3 py-2 text-sm sidebar:min-w-0 ${
+                  className={`shrink-0 rounded-xl border px-3 py-2 text-left text-sm ${
                     ativa
                       ? "border-[#101D4A] bg-[#101D4A] font-bold text-white"
                       : "border-[#DCE5F4] bg-white font-medium text-[#101D4A]"
@@ -360,7 +438,9 @@ export function GestaoFichaColaborador({
               );
             })}
           </div>
+        </div>
 
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden break-words px-4 pb-6 pt-4 sm:px-5">
           {aba === "obras" ? (
             <div role="tabpanel" id="ficha-painel-obras" aria-labelledby="ficha-aba-obras">
               <FichaSecaoObrasVinculadas
@@ -487,41 +567,97 @@ export function GestaoFichaColaborador({
             </div>
           ) : null}
 
-          {aba === "exames" ? (
-            <div role="tabpanel" id="ficha-painel-exames" aria-labelledby="ficha-aba-exames" className="space-y-3">
+          {aba === "agendamentos" ? (
+            <div role="tabpanel" id="ficha-painel-agendamentos" aria-labelledby="ficha-aba-agendamentos" className="space-y-3">
               {examesEstado === "carregando" ? (
-                <p className="text-sm text-slate-500">Carregando exames…</p>
+                <p className="text-sm text-slate-500">Carregando agendamentos…</p>
               ) : null}
               {examesEstado === "falha" ? (
-                <p className="text-sm text-rose-700">{examesErro}</p>
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+                  <p>{examesErro}</p>
+                  <button
+                    type="button"
+                    className="mt-2 rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-sm font-medium text-rose-800"
+                    onClick={() => {
+                      examesProntosRef.current = false;
+                      setExamesEstado("idle");
+                      setExamesPedido((valor) => valor + 1);
+                    }}
+                  >
+                    Tentar novamente
+                  </button>
+                </div>
               ) : null}
-              <section className="rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
-                <h3 className="font-semibold text-[#101D4A]">Próximos agendamentos</h3>
-                {examesEstado === "ok" && proximos.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">Nenhum agendamento futuro para este colaborador.</p>
-                ) : null}
-                <ul className="mt-2 space-y-2">
-                  {proximos.map((exame) => (
-                    <li key={exame.id} className="text-sm text-[#101D4A]">
-                      {exame.dataLabel} · {exame.tipoExame} · {exame.situacao}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-              <section className="rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
-                <h3 className="font-semibold text-[#101D4A]">Exames realizados</h3>
-                {examesEstado === "ok" && realizados.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">Nenhum exame realizado para este colaborador.</p>
-                ) : null}
-                <ul className="mt-2 space-y-2">
-                  {realizados.map((exame) => (
-                    <li key={exame.id} className="text-sm text-[#101D4A]">
-                      {exame.dataLabel} · {exame.tipoExame} · {exame.situacao}
-                    </li>
-                  ))}
-                </ul>
-              </section>
+              {examesEstado === "ok" ? (
+                atendimentos ? (
+                  <PortalAgendamentosFicha proximos={atendimentos.proximos} historico={atendimentos.historico} />
+                ) : (
+                  <div className="space-y-3">
+                    <section className="rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
+                      <h3 className="font-semibold text-[#101D4A]">Próximos agendamentos</h3>
+                      {proximos.length === 0 ? (
+                        <p className="mt-2 text-sm text-slate-500">Nenhum agendamento futuro para este colaborador.</p>
+                      ) : null}
+                      <ul className="mt-2 space-y-2">
+                        {proximos.map((exame) => (
+                          <li key={exame.id} className="text-sm text-[#101D4A]">
+                            {exame.dataLabel} · {exame.tipoExame} · {exame.situacao}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                    <section className="rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
+                      <h3 className="font-semibold text-[#101D4A]">Histórico</h3>
+                      {realizados.length === 0 ? (
+                        <p className="mt-2 text-sm text-slate-500">Nenhum atendimento no histórico.</p>
+                      ) : null}
+                      <ul className="mt-2 space-y-2">
+                        {realizados.map((exame) => (
+                          <li key={exame.id} className="text-sm text-[#101D4A]">
+                            {exame.dataLabel} · {exame.tipoExame} · {exame.situacao}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  </div>
+                )
+              ) : null}
             </div>
+          ) : null}
+
+          {aba === "esocial" ? (
+            <section
+              role="tabpanel"
+              id="ficha-painel-esocial"
+              aria-labelledby="ficha-aba-esocial"
+              className="rounded-2xl border border-[#E6EAF2] bg-white p-4"
+            >
+              <h3 className="font-semibold text-[#101D4A]">Eventos de SST transmitidos</h3>
+              {examesEstado === "carregando" ? (
+                <p className="mt-3 text-sm text-slate-500">Carregando eSocial…</p>
+              ) : null}
+              {examesEstado === "falha" ? (
+                <p className="mt-3 text-sm text-rose-700">{examesErro || "Não foi possível carregar o eSocial."}</p>
+              ) : null}
+              {examesEstado === "ok" ? (
+                <ul className="mt-3 space-y-3">
+                  {esocial.map((evento) => (
+                    <li key={evento.id} className="text-sm text-[#101D4A]">
+                      <span className="block font-medium">{evento.tipoEvento}</span>
+                      <span className="block text-slate-500">
+                        Transmissão em {labelDataPortal(evento.dataTransmissao)} · recibo {evento.recibo}
+                      </span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        O comprovante em arquivo não está gravado nesta transmissão. A consulta mostra a data efetiva e o número do recibo.
+                      </span>
+                    </li>
+                  ))}
+                  {esocial.length === 0 ? (
+                    <li className="text-sm text-slate-500">Nenhum evento transmitido com sucesso.</li>
+                  ) : null}
+                </ul>
+              ) : null}
+            </section>
           ) : null}
 
           {aba === "cursos" ? (
@@ -671,7 +807,14 @@ export function GestaoFichaColaborador({
             </section>
           ) : null}
         </div>
-      </aside>
-    </div>
+    </section>
+  );
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center">
+      <button type="button" className="absolute inset-0 bg-black/45" aria-label="Fechar ficha" onClick={onFechar} />
+      {painel}
+    </div>,
+    document.body
   );
 }
