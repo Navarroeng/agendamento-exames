@@ -167,6 +167,12 @@ assert.match(lista, /Incluir histórico/);
 assert.match(lista, /Não foi possível carregar os colaboradores/);
 assert.match(lista, /Nenhum colaborador neste filtro/);
 assert.match(lista, /break-words/);
+assert.match(lista, /text-sm font-semibold leading-5/);
+assert.match(lista, /text-base font-bold text-\[#0b1f4d\]">Colaboradores/);
+assert.match(lista, /grid:grid-cols-4/);
+assert.match(lista, /grid:h-\[34px\]/);
+assert.match(lista, /py-2\.5/);
+assert.doesNotMatch(lista, /min-h-/);
 assert.doesNotMatch(lista, /\.cpf/);
 assert.match(lista, /focus-visible:ring-\[#c9972b\]/);
 
