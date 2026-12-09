@@ -29,12 +29,15 @@ export async function POST(request: Request) {
     if (!(arquivo instanceof File)) {
       return NextResponse.json({ error: "Envie o arquivo do documento." }, { status: 400 });
     }
+    const semAgendamento = String(form.get("semAgendamento") ?? "") === "1";
     const resultado = await enviarDocumentoPortalAgrovias({
       colaboradorId: String(form.get("colaboradorId") ?? ""),
       documentoId: String(form.get("documentoId") ?? ""),
       categoria: String(form.get("categoria") ?? ""),
       identificacao: String(form.get("identificacao") ?? ""),
       substituirId: String(form.get("substituirId") ?? ""),
+      agendamentoId: semAgendamento ? null : String(form.get("agendamentoId") ?? ""),
+      semAgendamento,
       arquivo: {
         nome: arquivo.name,
         tipo: arquivo.type,

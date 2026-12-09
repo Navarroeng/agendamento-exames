@@ -78,6 +78,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Envie o arquivo e o tipo do anexo." }, { status: 400 });
     }
     const bytes = new Uint8Array(await arquivo.arrayBuffer());
+    const semAgendamento = String(form.get("semAgendamento") ?? "") === "1";
     const resultado = await gravarAnexoGestao({
       tipo,
       colaboradorId: String(form.get("colaboradorId") ?? ""),
@@ -88,6 +89,8 @@ export async function POST(request: Request) {
       categoria: String(form.get("categoria") ?? ""),
       documentoId: String(form.get("documentoId") ?? ""),
       substituirId: String(form.get("substituirId") ?? ""),
+      agendamentoId: semAgendamento ? null : String(form.get("agendamentoId") ?? ""),
+      semAgendamento,
       responsavel: staff.actor.usuarioNome,
       arquivo: { nome: arquivo.name, tipo: arquivo.type, bytes },
     });

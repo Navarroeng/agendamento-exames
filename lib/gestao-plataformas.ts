@@ -875,6 +875,8 @@ export type DocumentoRhRegistro = {
   enviadoPor: string | null;
   origem: "navarro" | "agrovias" | null;
   vigente: boolean;
+  agendamentoId?: string | null;
+  substituidoEm?: string | null;
   removidoEm?: string | null;
   removidoPor?: string | null;
 };

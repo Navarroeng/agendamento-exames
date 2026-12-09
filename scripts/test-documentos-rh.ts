@@ -37,6 +37,8 @@ function doc(parcial: Partial<DocumentoRhVisao> & Pick<DocumentoRhVisao, "id" | 
     enviadoPor: null,
     origem: null,
     vigente: true,
+    agendamentoId: null,
+    substituidoEm: null,
     removidoEm: null,
     removidoPor: null,
     ...parcial,

@@ -7,6 +7,7 @@ import {
   colaboradorNoCadastro,
   cursosVisiveisExternos,
 } from "@/lib/acesso-externo-agrovias";
+import { montarLinhasAsoAssinadoFicha } from "@/lib/aso-assinado-ficha";
 import { categoriaDocumentoRhValida, lerRemocaoDocumentoRh } from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
@@ -20,6 +21,7 @@ import {
   type RequisitoRegistro,
   type SituacaoDocumentoRh,
 } from "@/lib/gestao-plataformas";
+import { montarHistoricoExamesColaborador, type ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -40,7 +42,6 @@ import {
   lerRosterPortalCache,
   podeFecharPeriodosPortal,
 } from "@/lib/portal-agrovias-throttle.server";
-import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 
 const BUCKET = "gestao-plataformas-anexos";
 
@@ -569,6 +570,8 @@ export async function obraPortalAgrovias(obraId: string) {
 }
 
 const COLUNAS_DOCUMENTO_RH =
+  "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por, agendamento_id";
+const COLUNAS_DOCUMENTO_RH_COM_REMOCAO =
   "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por";
 const COLUNAS_DOCUMENTO_RH_BASE =
   "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente";
@@ -588,9 +591,16 @@ async function consultarDocumentosRhPortal(
   const completo = await consultar(COLUNAS_DOCUMENTO_RH);
   if (
     completo.error &&
-    (completo.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(completo.error.message ?? ""))
+    (completo.error.code === "42703" || /agendamento_id|schema cache/i.test(completo.error.message ?? ""))
   ) {
-    return consultar(COLUNAS_DOCUMENTO_RH_BASE);
+    const comRemocao = await consultar(COLUNAS_DOCUMENTO_RH_COM_REMOCAO);
+    if (
+      comRemocao.error &&
+      (comRemocao.error.code === "42703" || /removido_|substituido_em|schema cache/i.test(comRemocao.error.message ?? ""))
+    ) {
+      return consultar(COLUNAS_DOCUMENTO_RH_BASE);
+    }
+    return comRemocao;
   }
   return completo;
 }
@@ -617,6 +627,8 @@ function mapDocumentosRhFicha(
       enviadoPor: row.enviado_por ? String(row.enviado_por) : null,
       origem,
       vigente: row.vigente !== false,
+      agendamentoId: row.agendamento_id ? String(row.agendamento_id) : null,
+      substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
       removidoEm: remocao.removidoEm,
       removidoPor: remocao.removidoPor,
     };
@@ -638,9 +650,10 @@ export async function fichaPortalAgrovias(
   await fecharPeriodosSePreciso(admin, clienteId, hoje);
 
   const precisaObras = aba === "obras";
-  const precisaAgendamentos = aba === "agendamentos" || aba === "asos" || aba === "esocial";
+  const precisaAgendamentos =
+    aba === "agendamentos" || aba === "asos" || aba === "esocial" || aba === "rh";
   const precisaCursos = aba === "cursos";
-  const precisaRh = aba === "rh";
+  const precisaRh = aba === "rh" || aba === "asos";
 
   const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, documentosRes] =
     await Promise.all([
@@ -717,9 +730,16 @@ export async function fichaPortalAgrovias(
       atendimentos: { proximos: [] as never[], historico: [] as never[] },
       exames: [] as never[],
       asos: [] as never[],
+      asosAssinados: [] as ReturnType<typeof montarLinhasAsoAssinadoFicha>,
       esocial: [] as never[],
       cursos: [] as { id: string; nome: string; realizadoEm: string; validade: string | null }[],
       documentos: [] as ReturnType<typeof mapDocumentosRhFicha>,
+      agendamentosAso: [] as {
+        id: string;
+        tipoExame: string;
+        dataIso: string | null;
+        situacao: string;
+      }[],
     },
   };
 
@@ -764,6 +784,16 @@ export async function fichaPortalAgrovias(
     });
   }
 
+  const historicoAso = precisaAgendamentos
+    ? montarHistoricoExamesColaborador({
+        agendamentos: (agendamentosRes.data ?? []) as Parameters<
+          typeof montarHistoricoExamesColaborador
+        >[0]["agendamentos"],
+        cpf: colaborador.cpfDigits,
+        agendamentoId: colaborador.historicoAgendamentoId,
+      })
+    : [];
+
   if (precisaAgendamentos) {
     const exames = agendamentosVisiveisExternos({
       agendamentos: agendamentosRes.data ?? [],
@@ -771,45 +801,55 @@ export async function fichaPortalAgrovias(
       agendamentoId: colaborador.historicoAgendamentoId,
       hoje,
     });
-    base.ficha.proximos = exames.proximos;
-    base.ficha.realizados = exames.realizados;
-    const abasComplemento =
-      aba === "agendamentos"
-        ? (["agendamentos"] as const)
-        : aba === "asos"
-          ? (["asos"] as const)
-          : (["esocial"] as const);
-    const complementos = await complementosFichaPortal({
-      clienteId,
-      clienteNome: acesso.acesso.clienteNome,
-      cpf: colaborador.cpfDigits,
-      nome: colaborador.nome,
-      hoje,
-      agendamentoId: colaborador.historicoAgendamentoId,
-      agendamentosVisiveis: [...exames.proximos, ...exames.realizados],
-      agendamentosDetalhe: (agendamentosRes.data ?? []) as {
-        id?: string | null;
-        colaborador?: string | null;
-        colaborador_cpf?: string | null;
-        aso?: string | null;
-        status?: string | null;
-        data_agendamento?: string | null;
-        horario?: string | null;
-        clinica_nome?: string | null;
-        envio_esocial?: boolean | string | null;
-        data_envio_esocial?: string | null;
-        esocial_recibo?: string | null;
-        esocial_envio_cancelado?: boolean | null;
-        agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
-      }[],
-      abas: [...abasComplemento],
-    });
-    if (aba === "agendamentos") {
-      base.ficha.atendimentos = complementos.atendimentos as typeof base.ficha.atendimentos;
-      base.ficha.exames = complementos.exames as typeof base.ficha.exames;
+    if (aba === "agendamentos" || aba === "esocial" || aba === "asos") {
+      base.ficha.proximos = exames.proximos;
+      base.ficha.realizados = exames.realizados;
     }
-    if (aba === "asos") base.ficha.asos = complementos.asos as typeof base.ficha.asos;
-    if (aba === "esocial") base.ficha.esocial = complementos.esocial as typeof base.ficha.esocial;
+    base.ficha.agendamentosAso = historicoAso.map((item) => ({
+      id: item.id,
+      tipoExame: item.tipoExame,
+      dataIso: item.dataIso,
+      situacao: item.situacao,
+    }));
+    if (aba === "agendamentos" || aba === "asos" || aba === "esocial") {
+      const abasComplemento =
+        aba === "agendamentos"
+          ? (["agendamentos"] as const)
+          : aba === "asos"
+            ? (["asos"] as const)
+            : (["esocial"] as const);
+      const complementos = await complementosFichaPortal({
+        clienteId,
+        clienteNome: acesso.acesso.clienteNome,
+        cpf: colaborador.cpfDigits,
+        nome: colaborador.nome,
+        hoje,
+        agendamentoId: colaborador.historicoAgendamentoId,
+        agendamentosVisiveis: [...exames.proximos, ...exames.realizados],
+        agendamentosDetalhe: (agendamentosRes.data ?? []) as {
+          id?: string | null;
+          colaborador?: string | null;
+          colaborador_cpf?: string | null;
+          aso?: string | null;
+          status?: string | null;
+          data_agendamento?: string | null;
+          horario?: string | null;
+          clinica_nome?: string | null;
+          envio_esocial?: boolean | string | null;
+          data_envio_esocial?: string | null;
+          esocial_recibo?: string | null;
+          esocial_envio_cancelado?: boolean | null;
+          agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
+        }[],
+        abas: [...abasComplemento],
+      });
+      if (aba === "agendamentos") {
+        base.ficha.atendimentos = complementos.atendimentos as typeof base.ficha.atendimentos;
+        base.ficha.exames = complementos.exames as typeof base.ficha.exames;
+      }
+      if (aba === "asos") base.ficha.asos = complementos.asos as typeof base.ficha.asos;
+      if (aba === "esocial") base.ficha.esocial = complementos.esocial as typeof base.ficha.esocial;
+    }
   }
 
   if (precisaCursos) {
@@ -828,10 +868,25 @@ export async function fichaPortalAgrovias(
     if (documentosRes.error) {
       return { ok: false as const, status: 503, error: "Não foi possível carregar os documentos de RH." };
     }
-    base.ficha.documentos = mapDocumentosRhFicha(
+    const documentos = mapDocumentosRhFicha(
       (documentosRes.data ?? []) as unknown as Record<string, unknown>[],
       colaborador.id
     );
+    if (aba === "rh") base.ficha.documentos = documentos;
+    if (aba === "asos" || aba === "rh") {
+      base.ficha.asosAssinados = montarLinhasAsoAssinadoFicha({
+        agendamentos: historicoAso,
+        documentos: documentos.map((doc) => ({
+          id: doc.id,
+          agendamentoId: doc.agendamentoId,
+          arquivoNome: doc.arquivoNome,
+          vigente: doc.vigente,
+          temArquivo: doc.temArquivo,
+          removidoEm: doc.removidoEm,
+          substituidoEm: doc.substituidoEm,
+        })),
+      });
+    }
   }
 
   return base;
@@ -843,6 +898,8 @@ export async function enviarDocumentoPortalAgrovias(params: {
   categoria?: string | null;
   identificacao?: string | null;
   substituirId?: string | null;
+  agendamentoId?: string | null;
+  semAgendamento?: boolean;
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
 }) {
   const acesso = await resolverAcessoExternoAgrovias();
@@ -874,6 +931,8 @@ export async function enviarDocumentoPortalAgrovias(params: {
     identificacao: params.identificacao ?? null,
     documentoId: documentoId || null,
     substituirId: String(params.substituirId ?? "").trim() || null,
+    agendamentoId: params.semAgendamento ? null : String(params.agendamentoId ?? "").trim() || null,
+    semAgendamento: Boolean(params.semAgendamento),
     origem: "agrovias",
     responsavel: acesso.acesso.nome,
     arquivo: params.arquivo,
