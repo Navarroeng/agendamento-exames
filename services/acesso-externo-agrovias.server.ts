@@ -524,7 +524,9 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
         .eq("colaborador_id", colaborador.id),
       admin
         .from("agendamentos")
-        .select("id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado")
+        .select(
+          "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
+        )
         .eq("cliente_id", clienteId)
         .order("data_agendamento", { ascending: false })
         .limit(200),
@@ -584,7 +586,20 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
     clienteNome: acesso.acesso.clienteNome,
     cpf: colaborador.cpfDigits,
     nome: colaborador.nome,
+    hoje,
+    agendamentoId: colaborador.historicoAgendamentoId,
     agendamentosVisiveis: [...exames.proximos, ...exames.realizados],
+    agendamentosDetalhe: (agendamentosRes.data ?? []) as {
+      id?: string | null;
+      colaborador?: string | null;
+      colaborador_cpf?: string | null;
+      aso?: string | null;
+      status?: string | null;
+      data_agendamento?: string | null;
+      horario?: string | null;
+      clinica_nome?: string | null;
+      agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
+    }[],
   });
   return {
     ok: true as const,
@@ -608,6 +623,7 @@ export async function fichaPortalAgrovias(colaboradorId: string) {
       }),
       proximos: exames.proximos,
       realizados: exames.realizados,
+      atendimentos: complementos.atendimentos,
       exames: complementos.exames,
       asos: complementos.asos,
       esocial: complementos.esocial,

@@ -17,7 +17,13 @@ import {
   type PeriodicoFontePortal,
   type TipoDocumentoSstPortal,
 } from "@/lib/portal-agrovias-consulta";
+import {
+  montarAtendimentosFichaPortal,
+  payloadAtendimentoSemClinica,
+  type EnderecoClinicaPortal,
+} from "@/lib/portal-agrovias-agendamentos";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { ExameRecord } from "@/lib/types";
 
 const BUCKET = "gestao-plataformas-anexos";
 
@@ -417,6 +423,8 @@ export async function complementosFichaPortal(params: {
   clienteNome: string;
   cpf: string;
   nome: string;
+  hoje: string;
+  agendamentoId?: string | null;
   agendamentosVisiveis: {
     id: string;
     tipoExame: string;
@@ -424,13 +432,46 @@ export async function complementosFichaPortal(params: {
     horarioLabel: string;
     situacao: string;
   }[];
+  agendamentosDetalhe: {
+    id?: string | null;
+    colaborador?: string | null;
+    colaborador_cpf?: string | null;
+    aso?: string | null;
+    status?: string | null;
+    data_agendamento?: string | null;
+    horario?: string | null;
+    clinica_nome?: string | null;
+    agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
+  }[];
 }) {
   const consulta = await consultaPortalAgrovias(params.clienteId, params.clienteNome);
   const admin = createAdminClient();
-  const asosRes = await admin
-    .from("gestao_plataforma_asos_publicados")
-    .select("id, agendamento_id, arquivo_nome")
-    .eq("cliente_id", params.clienteId);
+  const nomesClinica = Array.from(
+    new Set(
+      params.agendamentosDetalhe
+        .map((item) => String(item.clinica_nome ?? "").trim())
+        .filter(Boolean)
+    )
+  );
+  const [asosRes, porFantasia, porRazao, examesRes] = await Promise.all([
+    admin
+      .from("gestao_plataforma_asos_publicados")
+      .select("id, agendamento_id, arquivo_nome")
+      .eq("cliente_id", params.clienteId),
+    nomesClinica.length
+      ? admin
+          .from("clinicas")
+          .select("nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep")
+          .in("nome_fantasia", nomesClinica)
+      : Promise.resolve({ data: [], error: null }),
+    nomesClinica.length
+      ? admin
+          .from("clinicas")
+          .select("nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep")
+          .in("razao_social", nomesClinica)
+      : Promise.resolve({ data: [], error: null }),
+    admin.from("exames").select("id, nome, preparo").eq("ativo", true).limit(500),
+  ]);
   const publicados: AsoPublicadoFonte[] =
     asosRes.error && tabelaAusente(asosRes.error)
       ? []
@@ -439,6 +480,46 @@ export async function complementosFichaPortal(params: {
           agendamentoId: String(row.agendamento_id),
           arquivoNome: String(row.arquivo_nome ?? "aso.pdf"),
         }));
+  const clinicas = [
+    ...(((porFantasia.data ?? []) as Record<string, unknown>[]) ?? []),
+    ...(((porRazao.data ?? []) as Record<string, unknown>[]) ?? []),
+  ];
+  const enderecosPorClinica = new Map<string, EnderecoClinicaPortal | null>();
+  for (const nome of nomesClinica) {
+    const clinica = clinicas.find((row) => {
+      const fantasia = String(row.nome_fantasia ?? "").trim();
+      const razao = String(row.razao_social ?? "").trim();
+      return fantasia === nome || razao === nome;
+    });
+    enderecosPorClinica.set(
+      nome,
+      clinica
+        ? {
+            rua: clinica.rua ? String(clinica.rua) : null,
+            numero: clinica.numero ? String(clinica.numero) : null,
+            bairro: clinica.bairro ? String(clinica.bairro) : null,
+            cidade: clinica.cidade ? String(clinica.cidade) : null,
+            estado: clinica.estado ? String(clinica.estado) : null,
+            cep: clinica.cep ? String(clinica.cep) : null,
+          }
+        : null
+    );
+  }
+  const catalogo = ((examesRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    nome: String(row.nome ?? ""),
+    preparo: row.preparo ? String(row.preparo) : null,
+  })) as ExameRecord[];
+  const atendimentos = montarAtendimentosFichaPortal({
+    hoje: params.hoje,
+    cpf: params.cpf,
+    nome: params.nome,
+    agendamentoId: params.agendamentoId,
+    agendamentos: params.agendamentosDetalhe,
+    periodicos: consulta.periodicos,
+    enderecosPorClinica,
+    catalogoExames: catalogo,
+  });
   return {
     exames: examesDaFichaPortal({
       periodicos: consulta.periodicos,
@@ -446,6 +527,10 @@ export async function complementosFichaPortal(params: {
       cpf: params.cpf,
       nome: params.nome,
     }),
+    atendimentos: {
+      proximos: atendimentos.proximos.map(payloadAtendimentoSemClinica),
+      historico: atendimentos.historico.map(payloadAtendimentoSemClinica),
+    },
     asos: asosDoColaborador({
       publicados,
       agendamentos: consulta.agendamentos,

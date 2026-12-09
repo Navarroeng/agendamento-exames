@@ -143,7 +143,8 @@ assert.deepEqual(
   ["Periódico"]
 );
 assert.equal(exames.proximos[0]?.horarioLabel, "09:15");
-assert.equal(exames.proximos[0]?.localLabel, "Clínica Norte");
+assert.equal(exames.proximos[0]?.localLabel, "Não informado");
+assert.equal(JSON.stringify(exames).includes("Clínica"), false);
 assert.equal(exames.realizados[0]?.situacao, "ASO retido");
 assert.equal("exames" in (exames.proximos[0] ?? {}), false);
 assert.equal(exames.proximos.some((item) => item.id === "outro" || item.id === "cancelado"), false);

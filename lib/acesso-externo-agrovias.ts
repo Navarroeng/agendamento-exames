@@ -138,7 +138,7 @@ export function agendamentosVisiveisExternos(params: {
       id: String(agendamento.id ?? "").trim() || data,
       dataLabel: formatDateIsoToBR(data),
       horarioLabel: horario || "Não informado",
-      localLabel: String(agendamento.clinica_nome ?? "").trim() || "Não informado",
+      localLabel: "Não informado",
       tipoExame: String(agendamento.aso ?? "").trim() || "Não informado",
       situacao: SITUACAO_EXAME[status] ?? "Não informado",
     };
