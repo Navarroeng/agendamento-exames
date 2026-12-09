@@ -441,23 +441,46 @@ export async function complementosFichaPortal(params: {
     data_agendamento?: string | null;
     horario?: string | null;
     clinica_nome?: string | null;
+    envio_esocial?: boolean | string | null;
+    data_envio_esocial?: string | null;
+    esocial_recibo?: string | null;
+    esocial_envio_cancelado?: boolean | null;
     agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
   }[];
+  /** Quando informado, carrega só o bloco pedido. */
+  abas?: ReadonlyArray<"agendamentos" | "asos" | "esocial">;
 }) {
-  const consulta = await consultaPortalAgrovias(params.clienteId, params.clienteNome);
+  const abas = new Set(params.abas?.length ? params.abas : (["agendamentos", "asos", "esocial"] as const));
   const admin = createAdminClient();
-  const nomesClinica = Array.from(
-    new Set(
-      params.agendamentosDetalhe
-        .map((item) => String(item.clinica_nome ?? "").trim())
-        .filter(Boolean)
-    )
-  );
-  const [asosRes, porFantasia, porRazao, examesRes] = await Promise.all([
-    admin
-      .from("gestao_plataforma_asos_publicados")
-      .select("id, agendamento_id, arquivo_nome")
-      .eq("cliente_id", params.clienteId),
+  const agendamentos = params.agendamentosDetalhe.map((row) => mapAgendamento(row as Record<string, unknown>));
+  const idsPessoa = agendamentos
+    .filter((item) => {
+      const digits = String(item.colaboradorCpf ?? "").replace(/\D/g, "");
+      const alvo = params.cpf.replace(/\D/g, "");
+      return alvo && digits === alvo;
+    })
+    .map((item) => item.id);
+  const nomesClinica = abas.has("agendamentos")
+    ? Array.from(
+        new Set(
+          params.agendamentosDetalhe
+            .map((item) => String(item.clinica_nome ?? "").trim())
+            .filter(Boolean)
+        )
+      )
+    : [];
+
+  const cpfDigits = params.cpf.replace(/\D/g, "");
+  const [asosRes, porFantasia, porRazao, examesRes, periodicosCpf, periodicosNome] = await Promise.all([
+    abas.has("asos")
+      ? idsPessoa.length
+        ? admin
+            .from("gestao_plataforma_asos_publicados")
+            .select("id, agendamento_id, arquivo_nome")
+            .eq("cliente_id", params.clienteId)
+            .in("agendamento_id", idsPessoa.slice(0, 200))
+        : Promise.resolve({ data: [], error: null })
+      : Promise.resolve({ data: [], error: null }),
     nomesClinica.length
       ? admin
           .from("clinicas")
@@ -470,8 +493,30 @@ export async function complementosFichaPortal(params: {
           .select("nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep")
           .in("razao_social", nomesClinica)
       : Promise.resolve({ data: [], error: null }),
-    admin.from("exames").select("id, nome, preparo").eq("ativo", true).limit(500),
+    abas.has("agendamentos")
+      ? admin.from("exames").select("id, nome, preparo").eq("ativo", true).limit(500)
+      : Promise.resolve({ data: [], error: null }),
+    abas.has("agendamentos") && cpfDigits
+      ? admin
+          .from("periodicos_futuros")
+          .select(
+            "id, colaborador, colaborador_cpf, cargo_nome, tipo_exame, exame_nome, proxima_data, status, cancelado_em, motivo_cancelamento, agendamento_vinculado_id, cliente_nome"
+          )
+          .eq("colaborador_cpf", cpfDigits)
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
+    abas.has("agendamentos") && params.nome.trim()
+      ? admin
+          .from("periodicos_futuros")
+          .select(
+            "id, colaborador, colaborador_cpf, cargo_nome, tipo_exame, exame_nome, proxima_data, status, cancelado_em, motivo_cancelamento, agendamento_vinculado_id, cliente_nome"
+          )
+          .ilike("cliente_nome", params.clienteNome)
+          .ilike("colaborador", params.nome.trim())
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
   ]);
+
   const publicados: AsoPublicadoFonte[] =
     asosRes.error && tabelaAusente(asosRes.error)
       ? []
@@ -510,45 +555,75 @@ export async function complementosFichaPortal(params: {
     nome: String(row.nome ?? ""),
     preparo: row.preparo ? String(row.preparo) : null,
   })) as ExameRecord[];
-  const atendimentos = montarAtendimentosFichaPortal({
-    hoje: params.hoje,
-    cpf: params.cpf,
-    nome: params.nome,
-    agendamentoId: params.agendamentoId,
-    agendamentos: params.agendamentosDetalhe,
-    periodicos: consulta.periodicos,
-    enderecosPorClinica,
-    catalogoExames: catalogo,
+  const periodicosFonte = new Map<string, PeriodicoFontePortal>();
+  for (const row of [
+    ...(((periodicosCpf.data ?? []) as Record<string, unknown>[]) ?? []),
+    ...(((periodicosNome.data ?? []) as Record<string, unknown>[]) ?? []),
+  ]) {
+    periodicosFonte.set(String(row.id), {
+      id: String(row.id),
+      colaborador: String(row.colaborador ?? ""),
+      colaboradorCpf: row.colaborador_cpf ? String(row.colaborador_cpf) : null,
+      cargo: row.cargo_nome ? String(row.cargo_nome) : null,
+      tipoExame: String(row.tipo_exame || row.exame_nome || "Exame"),
+      proximaData: String(row.proxima_data ?? ""),
+      status: String(row.status ?? ""),
+      canceladoEm: row.cancelado_em ? String(row.cancelado_em) : null,
+      motivoCancelamento: row.motivo_cancelamento ? String(row.motivo_cancelamento) : null,
+      agendamentoVinculadoId: row.agendamento_vinculado_id ? String(row.agendamento_vinculado_id) : null,
+    });
+  }
+  const periodicos = montarPeriodicosPortal({
+    periodicos: Array.from(periodicosFonte.values()),
+    agendamentos,
   });
+  const atendimentos = abas.has("agendamentos")
+    ? montarAtendimentosFichaPortal({
+        hoje: params.hoje,
+        cpf: params.cpf,
+        nome: params.nome,
+        agendamentoId: params.agendamentoId,
+        agendamentos: params.agendamentosDetalhe,
+        periodicos,
+        enderecosPorClinica,
+        catalogoExames: catalogo,
+      })
+    : { proximos: [], historico: [] };
   return {
-    exames: examesDaFichaPortal({
-      periodicos: consulta.periodicos,
-      agendamentos: params.agendamentosVisiveis,
-      cpf: params.cpf,
-      nome: params.nome,
-    }),
+    exames: abas.has("agendamentos")
+      ? examesDaFichaPortal({
+          periodicos,
+          agendamentos: params.agendamentosVisiveis,
+          cpf: params.cpf,
+          nome: params.nome,
+        })
+      : [],
     atendimentos: {
       proximos: atendimentos.proximos.map(payloadAtendimentoSemClinica),
       historico: atendimentos.historico.map(payloadAtendimentoSemClinica),
     },
-    asos: asosDoColaborador({
-      publicados,
-      agendamentos: consulta.agendamentos,
-      cpf: params.cpf,
-    }).map((item) => ({
-      id: item.id,
-      tipoExame: item.tipoExame,
-      data: item.data,
-      arquivoNome: item.arquivoNome,
-    })),
-    esocial: eventosEsocialPortal({
-      agendamentos: consulta.agendamentos,
-      cpf: params.cpf,
-    }).map((item) => ({
-      id: item.id,
-      tipoEvento: item.tipoEvento,
-      dataTransmissao: item.dataTransmissao,
-      recibo: item.recibo,
-    })),
+    asos: abas.has("asos")
+      ? asosDoColaborador({
+          publicados,
+          agendamentos,
+          cpf: params.cpf,
+        }).map((item) => ({
+          id: item.id,
+          tipoExame: item.tipoExame,
+          data: item.data,
+          arquivoNome: item.arquivoNome,
+        }))
+      : [],
+    esocial: abas.has("esocial")
+      ? eventosEsocialPortal({
+          agendamentos,
+          cpf: params.cpf,
+        }).map((item) => ({
+          id: item.id,
+          tipoEvento: item.tipoEvento,
+          dataTransmissao: item.dataTransmissao,
+          recibo: item.recibo,
+        }))
+      : [],
   };
 }

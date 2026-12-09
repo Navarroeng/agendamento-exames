@@ -317,7 +317,7 @@ assert.match(portalServidor, /resolverAcessoExternoAgrovias/);
 assert.match(readFileSync(join(raiz, "app/api/portal-agrovias/documento/route.ts"), "utf8"), /export async function DELETE/);
 assert.match(portal, /confirmacaoDocumentoRhAberta\(\)/);
 assert.match(portal, /method: "DELETE"/);
-assert.match(portal, /manterAba: true/);
+assert.match(portal, /atualizarDocumentosRh/);
 assert.match(ficha, /confirmacaoDocumentoRhAberta\(\)/);
 assert.match(painel, /confirmacaoDocumentoRhAberta\(\)/);
 assert.match(readFileSync(join(raiz, "supabase/migrations/174_documento_rh_remocao.sql"), "utf8"), /removido_em/);

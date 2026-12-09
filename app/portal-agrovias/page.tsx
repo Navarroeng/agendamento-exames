@@ -1,5 +1,3 @@
-import { PortalAgroviasPage } from "@/components/portal-agrovias/PortalAgroviasPage";
-
 export default function PortalAgrovias() {
-  return <PortalAgroviasPage />;
+  return null;
 }
