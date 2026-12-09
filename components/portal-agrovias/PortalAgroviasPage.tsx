@@ -43,6 +43,10 @@ import {
   mesclarFichaCachePortal,
   type SecaoPortalAgrovias,
 } from "@/lib/portal-agrovias-cache-cliente";
+import {
+  extrairPedacoFicha,
+  mesclarPedacoFicha,
+} from "@/lib/portal-agrovias-ficha-merge";
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
   const tipo = (resposta.headers.get("content-type") ?? "").toLowerCase();
@@ -193,6 +197,7 @@ export function PortalAgroviasPage() {
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [aba, setAba] = useState<Aba>("obras");
   const [abasCarregadas, setAbasCarregadas] = useState<Partial<Record<Aba, boolean>>>({});
+  const [errosAba, setErrosAba] = useState<Partial<Record<Aba, string>>>({});
   const [chaveSessao, setChaveSessao] = useState("");
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
@@ -322,8 +327,20 @@ export function PortalAgroviasPage() {
     if (chaveSessao) {
       const cache = lerFichaCachePortal(chaveSessao, id);
       if (cache && cache[`_aba_${abaAlvo}`]) {
-        setFicha((atual) => ({ ...(atual ?? { colaborador: { id, nome: "", cargo: "" } }), ...(cache as Ficha) }));
+        const pedaco = extrairPedacoFicha(cache, abaAlvo);
+        setFicha((atual) =>
+          mesclarPedacoFicha(
+            (atual ?? { colaborador: { id, nome: "", cargo: "" } }) as Record<string, unknown>,
+            pedaco
+          ) as Ficha
+        );
         setAbasCarregadas((atual) => ({ ...atual, [abaAlvo]: true }));
+        setErrosAba((atual) => {
+          if (!atual[abaAlvo]) return atual;
+          const proximo = { ...atual };
+          delete proximo[abaAlvo];
+          return proximo;
+        });
         return null;
       }
     }
@@ -336,24 +353,34 @@ export function PortalAgroviasPage() {
       const json = await lerJson<{ ficha?: Ficha; error?: string }>(resposta, "Não foi possível abrir a ficha.");
       if (pedido !== pedidoFicha.current) return null;
       if (!resposta.ok || !json.ficha || json.ficha.colaborador.id !== id) {
-        return json.error || "Não foi possível abrir a ficha.";
+        const mensagem = json.error || "Não foi possível abrir a ficha.";
+        setErrosAba((atual) => ({ ...atual, [abaAlvo]: mensagem }));
+        return mensagem;
       }
+      const pedaco = extrairPedacoFicha(json.ficha as unknown as Record<string, unknown>, abaAlvo);
       setFicha((atual) => {
-        const mesclado = {
-          ...(atual ?? { colaborador: json.ficha!.colaborador }),
-          ...json.ficha!,
-          colaborador: json.ficha!.colaborador,
-        };
+        const mesclado = mesclarPedacoFicha(
+          (atual ?? { colaborador: json.ficha!.colaborador }) as Record<string, unknown>,
+          pedaco
+        ) as Ficha;
         if (chaveSessao) {
-          mesclarFichaCachePortal(chaveSessao, id, { ...mesclado, [`_aba_${abaAlvo}`]: true });
+          mesclarFichaCachePortal(chaveSessao, id, { ...pedaco, [`_aba_${abaAlvo}`]: true });
         }
         return mesclado;
       });
       setAbasCarregadas((atual) => ({ ...atual, [abaAlvo]: true }));
+      setErrosAba((atual) => {
+        if (!atual[abaAlvo]) return atual;
+        const proximo = { ...atual };
+        delete proximo[abaAlvo];
+        return proximo;
+      });
       return null;
     } catch (falha: unknown) {
       if (pedido !== pedidoFicha.current) return null;
-      return falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
+      const mensagem = falha instanceof Error ? falha.message : "Não foi possível abrir a ficha.";
+      setErrosAba((atual) => ({ ...atual, [abaAlvo]: mensagem }));
+      return mensagem;
     } finally {
       if (pedido === pedidoFicha.current) setCarregandoAba(false);
     }
@@ -368,6 +395,7 @@ export function PortalAgroviasPage() {
       setFichaId(id);
       setAba(abaAlvo);
       setAbasCarregadas({});
+      setErrosAba({});
       setFicha(
         semente
           ? { colaborador: semente }
@@ -386,17 +414,38 @@ export function PortalAgroviasPage() {
 
   async function trocarAbaFicha(proxima: Aba) {
     setAba(proxima);
-    if (!fichaId || abasCarregadas[proxima]) return;
+    if (!fichaId || (abasCarregadas[proxima] && !errosAba[proxima])) return;
     const pedido = ++pedidoFicha.current;
-    const mensagem = await carregarAbaFicha(fichaId, proxima, pedido);
-    if (mensagem) setErro(mensagem);
+    await carregarAbaFicha(fichaId, proxima, pedido);
+  }
+
+  async function tentarNovamenteAba() {
+    if (!fichaId) return;
+    const pedido = ++pedidoFicha.current;
+    setAbasCarregadas((atual) => {
+      const proximo = { ...atual };
+      delete proximo[aba];
+      return proximo;
+    });
+    await carregarAbaFicha(fichaId, aba, pedido);
   }
 
   async function atualizarDocumentosRh(): Promise<string | null> {
     if (!fichaId) return "Abra a ficha novamente.";
     const pedido = pedidoFicha.current;
     if (chaveSessao) invalidarFichaCachePortal(chaveSessao, fichaId);
-    setAbasCarregadas((atual) => ({ ...atual, rh: false, asos: false }));
+    setAbasCarregadas((atual) => {
+      const proximo = { ...atual };
+      delete proximo.rh;
+      delete proximo.asos;
+      return proximo;
+    });
+    setErrosAba((atual) => {
+      const proximo = { ...atual };
+      delete proximo.rh;
+      delete proximo.asos;
+      return proximo;
+    });
     const abaAtual = aba;
     const mensagemRh = await carregarAbaFicha(fichaId, "rh", pedido);
     const mensagemAsos =
@@ -524,6 +573,9 @@ export function PortalAgroviasPage() {
             aba={aba}
             setAba={(proxima) => void trocarAbaFicha(proxima)}
             carregandoAba={carregandoAba}
+            abaPronta={Boolean(abasCarregadas[aba])}
+            erroAba={errosAba[aba] ?? null}
+            onTentarNovamente={() => void tentarNovamenteAba()}
             onAbrirArquivo={abrirArquivo}
             onEnviar={enviarRh}
             onRemover={removerRh}
@@ -555,6 +607,9 @@ export function PortalAgroviasPage() {
               aba={aba}
               setAba={(proxima) => void trocarAbaFicha(proxima)}
               carregandoAba={carregandoAba}
+              abaPronta={Boolean(abasCarregadas[aba])}
+              erroAba={errosAba[aba] ?? null}
+              onTentarNovamente={() => void tentarNovamenteAba()}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
               onRemover={removerRh}
@@ -583,6 +638,9 @@ export function PortalAgroviasPage() {
               aba={aba}
               setAba={(proxima) => void trocarAbaFicha(proxima)}
               carregandoAba={carregandoAba}
+              abaPronta={Boolean(abasCarregadas[aba])}
+              erroAba={errosAba[aba] ?? null}
+              onTentarNovamente={() => void tentarNovamenteAba()}
               onAbrirArquivo={abrirArquivo}
               onEnviar={enviarRh}
               onRemover={removerRh}
@@ -701,7 +759,8 @@ function PainelPeriodicos({
   );
 }
 
-function PainelExames({ ficha }: { ficha: Ficha }) {
+function PainelExames({ ficha, pronta }: { ficha: Ficha; pronta: boolean }) {
+  if (!pronta) return <SkeletonPainel />;
   if (ficha.atendimentos) {
     return <PortalAgendamentosFicha proximos={ficha.atendimentos.proximos} historico={ficha.atendimentos.historico} />;
   }
@@ -724,25 +783,24 @@ function PainelExames({ ficha }: { ficha: Ficha }) {
   }
   return (
     <div className="space-y-3">
-      <ListaExames titulo="Próximos agendamentos" linhas={ficha.proximos} vazio="Nenhum agendamento futuro." />
-      <ListaExames titulo="Histórico" linhas={ficha.realizados} vazio="Nenhum atendimento no histórico." />
+      <ListaExames titulo="Próximos agendamentos" linhas={ficha.proximos ?? []} vazio="Nenhum agendamento futuro." />
+      <ListaExames titulo="Histórico" linhas={ficha.realizados ?? []} vazio="Nenhum atendimento no histórico." />
     </div>
   );
 }
 
 function PainelAsos({
   ficha,
+  pronta,
   onBaixar,
-  onEnviar,
-  onRemover,
   onAbrirArquivo,
 }: {
   ficha: Ficha;
+  pronta: boolean;
   onBaixar: (id: string) => void;
-  onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
-  onRemover: (id: string) => Promise<string | null>;
   onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
 }) {
+  if (!pronta) return <SkeletonPainel />;
   const publicados = (ficha.asos ?? []).map((aso) => ({
     ...aso,
     data: aso.data ? labelDataPortal(aso.data) : "Data não informada",
@@ -750,11 +808,10 @@ function PainelAsos({
   return (
     <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
       <PainelAsosAssinados
+        modo="portal"
         linhas={ficha.asosAssinados ?? []}
         publicados={publicados}
-        onEnviar={onEnviar}
         onAbrir={onAbrirArquivo}
-        onRemover={onRemover}
         onBaixarPublicado={onBaixar}
       />
     </section>
@@ -804,6 +861,9 @@ function FichaPortalColaborador({
   aba,
   setAba,
   carregandoAba = false,
+  abaPronta = false,
+  erroAba = null,
+  onTentarNovamente,
   onAbrirArquivo,
   onEnviar,
   onRemover,
@@ -819,6 +879,9 @@ function FichaPortalColaborador({
   aba: Aba;
   setAba: (aba: Aba) => void;
   carregandoAba?: boolean;
+  abaPronta?: boolean;
+  erroAba?: string | null;
+  onTentarNovamente?: () => void;
   onAbrirArquivo: (id: string, baixar: boolean) => Promise<ResultadoUrlRh>;
   onEnviar: (envio: EnvioDocumentoRh) => Promise<string | null>;
   onRemover: (id: string) => Promise<string | null>;
@@ -944,38 +1007,51 @@ function FichaPortalColaborador({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden break-words px-4 pb-6 pt-4 sm:px-5">
             {carregandoAba ? <SkeletonPainel /> : null}
-            {!carregandoAba && aba === "obras" ? (
+            {!carregandoAba && erroAba ? (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+                <p>{erroAba}</p>
+                {onTentarNovamente ? (
+                  <button
+                    type="button"
+                    className="mt-2 text-sm font-semibold text-[#4945FF] underline"
+                    onClick={onTentarNovamente}
+                  >
+                    Tentar novamente
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {!carregandoAba && !erroAba && aba === "obras" ? (
               <div role="tabpanel" id="portal-ficha-painel-obras" aria-labelledby="portal-ficha-aba-obras">
-                <PainelObras ficha={ficha} />
+                {abaPronta ? <PainelObras ficha={ficha} /> : <SkeletonPainel />}
               </div>
             ) : null}
-            {!carregandoAba && aba === "agendamentos" ? (
+            {!carregandoAba && !erroAba && aba === "agendamentos" ? (
               <div role="tabpanel" id="portal-ficha-painel-agendamentos" aria-labelledby="portal-ficha-aba-agendamentos">
-                <PainelExames ficha={ficha} />
+                <PainelExames ficha={ficha} pronta={abaPronta} />
               </div>
             ) : null}
-            {!carregandoAba && aba === "asos" ? (
+            {!carregandoAba && !erroAba && aba === "asos" ? (
               <div role="tabpanel" id="portal-ficha-painel-asos" aria-labelledby="portal-ficha-aba-asos">
                 <PainelAsos
                   ficha={ficha}
+                  pronta={abaPronta}
                   onBaixar={onBaixarAso}
-                  onEnviar={onEnviar}
-                  onRemover={onRemover}
                   onAbrirArquivo={onAbrirArquivo}
                 />
               </div>
             ) : null}
-            {!carregandoAba && aba === "esocial" ? (
+            {!carregandoAba && !erroAba && aba === "esocial" ? (
               <div role="tabpanel" id="portal-ficha-painel-esocial" aria-labelledby="portal-ficha-aba-esocial">
-                <PainelEsocial ficha={ficha} />
+                {abaPronta ? <PainelEsocial ficha={ficha} /> : <SkeletonPainel />}
               </div>
             ) : null}
-            {!carregandoAba && aba === "cursos" ? (
+            {!carregandoAba && !erroAba && aba === "cursos" ? (
               <div role="tabpanel" id="portal-ficha-painel-cursos" aria-labelledby="portal-ficha-aba-cursos">
-                <PainelCursos ficha={ficha} />
+                {abaPronta ? <PainelCursos ficha={ficha} /> : <SkeletonPainel />}
               </div>
             ) : null}
-            {!carregandoAba && aba === "rh" ? (
+            {!carregandoAba && !erroAba && aba === "rh" ? (
               <section
                 role="tabpanel"
                 id="portal-ficha-painel-rh"
@@ -984,25 +1060,29 @@ function FichaPortalColaborador({
               >
                 <h3 className="font-semibold text-[#101D4A]">Documentos de RH</h3>
                 <div className="mt-3">
-                  <ListaDocumentosRh
-                    modo="portal"
-                    documentos={ficha.documentos ?? []}
-                    opcoesAsoAssinado={opcoesVinculoAsoAssinado({
-                      agendamentos: ficha.agendamentosAso ?? [],
-                      documentos: (ficha.documentos ?? []).map((doc) => ({
-                        id: doc.id,
-                        agendamentoId: doc.agendamentoId ?? null,
-                        arquivoNome: doc.arquivoNome,
-                        vigente: doc.vigente,
-                        temArquivo: doc.temArquivo,
-                        removidoEm: doc.removidoEm,
-                        substituidoEm: doc.substituidoEm ?? null,
-                      })),
-                    })}
-                    onEnviar={onEnviar}
-                    onRemover={onRemover}
-                    onAbrir={onAbrirArquivo}
-                  />
+                  {abaPronta ? (
+                    <ListaDocumentosRh
+                      modo="portal"
+                      documentos={ficha.documentos ?? []}
+                      opcoesAsoAssinado={opcoesVinculoAsoAssinado({
+                        agendamentos: ficha.agendamentosAso ?? [],
+                        documentos: (ficha.documentos ?? []).map((doc) => ({
+                          id: doc.id,
+                          agendamentoId: doc.agendamentoId ?? null,
+                          arquivoNome: doc.arquivoNome,
+                          vigente: doc.vigente,
+                          temArquivo: doc.temArquivo,
+                          removidoEm: doc.removidoEm,
+                          substituidoEm: doc.substituidoEm ?? null,
+                        })),
+                      })}
+                      onEnviar={onEnviar}
+                      onRemover={onRemover}
+                      onAbrir={onAbrirArquivo}
+                    />
+                  ) : (
+                    <SkeletonPainel />
+                  )}
                 </div>
               </section>
             ) : null}

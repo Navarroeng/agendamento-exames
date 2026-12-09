@@ -599,6 +599,7 @@ export function GestaoFichaColaborador({
                 <p className="text-sm text-rose-700">{examesErro || "Não foi possível carregar os ASOs."}</p>
               ) : (
                 <PainelAsosAssinados
+                  modo="interno"
                   linhas={linhasAsoAssinado}
                   salvando={salvando}
                   onEnviar={async (envio) => {
