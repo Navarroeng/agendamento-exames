@@ -25,16 +25,18 @@ import { baixarArquivoRh, PreviaDocumentoRh, type PedidoPreviaRh } from "@/compo
 import {
   BOTAO_PRI,
   BOTAO_SEC,
-  BotaoBaixar,
-  BotaoVisualizar,
   Etiqueta,
   IconUploadMini,
   IconeDocumentoSuave,
-  MenuAcoes,
 } from "@/components/documentos-rh/ui-ficha-docs";
+import { IconEye } from "@/components/ui/icons/OutlineIcons";
 
 const BOTAO = BOTAO_SEC;
 const BOTAO_PRIMARIO = BOTAO_PRI;
+const BOTAO_REMOVER =
+  "inline-flex h-8 w-[5.75rem] items-center justify-center rounded-lg border border-[#F1C4C9] bg-white px-2.5 text-[12px] font-semibold text-[#9f1239] disabled:opacity-60";
+const LINHA_RH =
+  "grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_2.5rem_6.75rem_5.75rem] sm:items-center sm:gap-3";
 
 export function confirmacaoDocumentoRhAberta(): boolean {
   return typeof document !== "undefined" && document.querySelector("[data-confirmacao-rh]") !== null;
@@ -465,36 +467,41 @@ export function ListaDocumentosRh({
             return (
               <li
                 key={item.id}
-                className="flex min-h-16 flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                className="px-3 py-2.5"
                 aria-busy={chave === chaveItem}
               >
-                <div className="flex min-w-0 items-start gap-3">
-                  <IconeDocumentoSuave />
-                  <div className="min-w-0">
-                    <p className="break-words text-[14px] font-semibold text-[#101D4A]">{item.identificacao}</p>
-                    <p className="text-[12px] text-slate-500">{SITUACAO_DOCUMENTO_RH_LABEL[item.situacao]}</p>
-                    {item.observacao ? <p className="text-[12px] text-amber-800">{item.observacao}</p> : null}
-                    {erros[chaveItem] ? <p className="text-[12px] text-rose-700" role="alert">{erros[chaveItem]}</p> : null}
+                <div className={LINHA_RH}>
+                  <div className="flex min-w-0 items-start gap-3">
+                    <IconeDocumentoSuave />
+                    <div className="min-w-0">
+                      <p className="break-words text-[14px] font-semibold text-[#101D4A]">{item.identificacao}</p>
+                      <p className="text-[12px] text-slate-500">{SITUACAO_DOCUMENTO_RH_LABEL[item.situacao]}</p>
+                      {item.observacao ? <p className="text-[12px] text-amber-800">{item.observacao}</p> : null}
+                      {erros[chaveItem] ? <p className="text-[12px] text-rose-700" role="alert">{erros[chaveItem]}</p> : null}
+                    </div>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <Etiqueta tom="ambar">Pendente</Etiqueta>
-                  <SeletorArquivo
-                    rotulo={chave === chaveItem ? "Enviando…" : "Anexar"}
-                    ariaLabel={`Anexar ${item.identificacao}`}
-                    disabled={chave !== null || salvando}
-                    primario
-                    comIcone
-                    onArquivo={(arquivo) =>
-                      void enviar(chaveItem, {
-                        arquivo,
-                        categoria: null,
-                        identificacao: item.identificacao,
-                        substituirId: null,
-                        documentoId: item.id,
-                      })
-                    }
-                  />
+                  <div className="hidden sm:block" aria-hidden />
+                  <div className="flex items-center sm:justify-center">
+                    <Etiqueta tom="ambar">Pendente</Etiqueta>
+                  </div>
+                  <div className="flex items-center sm:justify-end">
+                    <SeletorArquivo
+                      rotulo={chave === chaveItem ? "Enviando…" : "Anexar"}
+                      ariaLabel={`Anexar ${item.identificacao}`}
+                      disabled={chave !== null || salvando}
+                      primario
+                      comIcone
+                      onArquivo={(arquivo) =>
+                        void enviar(chaveItem, {
+                          arquivo,
+                          categoria: null,
+                          identificacao: item.identificacao,
+                          substituirId: null,
+                          documentoId: item.id,
+                        })
+                      }
+                    />
+                  </div>
                 </div>
               </li>
             );
@@ -553,9 +560,9 @@ function Categoria({
   const naoAplicavel = grupo.arquivos.some((arquivo) => arquivo.situacao === "nao_aplicavel");
   const pendente = acoesCategoria.anexar && !naoAplicavel;
   return (
-    <li className={`px-3 ${pendente || naoAplicavel ? "min-h-16 py-2.5" : "py-2.5"}`}>
+    <li className="px-3 py-2.5">
       {pendente || naoAplicavel ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className={LINHA_RH}>
           <div className="flex min-w-0 items-start gap-3">
             <IconeDocumentoSuave />
             <div className="min-w-0">
@@ -563,10 +570,18 @@ function Categoria({
               {acoesCategoria.anexar && vinculoAso?.unico ? (
                 <p className="text-[12px] text-slate-500">Vínculo: {vinculoAso.unico.rotulo}</p>
               ) : null}
+              {acoes.erros[chaveAnexar] ? (
+                <p className="mt-1 text-[12px] text-rose-700" role="alert">
+                  {acoes.erros[chaveAnexar]}
+                </p>
+              ) : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="hidden sm:block" aria-hidden />
+          <div className="flex items-center sm:justify-center">
             {naoAplicavel ? <Etiqueta tom="neutro">Não se aplica</Etiqueta> : <Etiqueta tom="ambar">Pendente</Etiqueta>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             {pendente ? (
               <SeletorArquivo
                 rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
@@ -611,7 +626,6 @@ function Categoria({
           </select>
         </label>
       ) : null}
-      {acoes.erros[chaveAnexar] ? <p className="mt-1 text-[12px] text-rose-700" role="alert">{acoes.erros[chaveAnexar]}</p> : null}
       {organizar ? <p className="mt-1 text-[12px] text-amber-800" role="status">{organizar}</p> : null}
       {!pendente && !naoAplicavel ? <Arquivos grupo={grupo} nome={nome} categoria={null} {...acoes} /> : null}
     </li>
@@ -660,9 +674,7 @@ function Arquivo({
   reenvioTexto,
   onReenvioTexto,
   onAbrirReenvio,
-  onEnviar,
   onVisualizar,
-  onBaixar,
   onPedirRemocao,
   onConferir,
   onPedirReenvio,
@@ -671,90 +683,69 @@ function Arquivo({
   nome: string;
 } & AcoesArquivo) {
   const chaveArquivo = `arquivo:${arquivo.id}`;
-  const chaveSubstituir = `substituir:${arquivo.id}`;
   const acoesLinha = acoesArquivoDocumentoRh(false);
   const observacao = observacaoVisivelRh(arquivo);
   const situacaoReal = rotuloSituacaoArquivoRh(arquivo.situacao);
   const mostrarConferencia = situacaoReal !== "Anexado";
-  const itensMenu = [
-    acoesLinha.substituir
-      ? {
-          id: "substituir",
-          rotulo: enviando === chaveSubstituir ? "Enviando…" : "Substituir",
-          arquivo: true as const,
-          accept: ACCEPT_ANEXO_RH,
-          disabled: ocupado,
-          onClick: () => undefined,
-          onArquivo: (arquivoNovo: File) => onEnviar(chaveSubstituir, arquivoNovo, arquivo.id),
-        }
-      : null,
-    acoesLinha.remover
-      ? {
-          id: "remover",
-          rotulo: "Remover",
-          perigo: true as const,
-          disabled: ocupado,
-          onClick: () => onPedirRemocao(arquivo, document.activeElement as HTMLElement),
-        }
-      : null,
-    modo === "interno" && arquivo.situacao === "recebido" && onConferir
-      ? {
-          id: "conferir",
-          rotulo: "Conferir",
-          disabled: ocupado,
-          onClick: () => void onConferir(arquivo.id),
-        }
-      : null,
-    modo === "interno" && arquivo.situacao === "recebido" && onPedirReenvio
-      ? {
-          id: "reenvio",
-          rotulo: "Pedir reenvio",
-          disabled: ocupado,
-          onClick: () => onAbrirReenvio(arquivo.id),
-        }
-      : null,
-  ].filter(Boolean) as Array<{
-    id: string;
-    rotulo: string;
-    perigo?: boolean;
-    disabled?: boolean;
-    onClick: () => void;
-    arquivo?: boolean;
-    accept?: string;
-    onArquivo?: (arquivo: File) => void;
-  }>;
 
   return (
-    <div className="flex flex-col gap-2 py-1 sm:flex-row sm:items-start sm:justify-between" aria-busy={enviando === chaveSubstituir}>
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <IconeDocumentoSuave />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-2 py-0.5" aria-busy={enviando === `remover:${arquivo.id}`}>
+      <div className={LINHA_RH}>
+        <div className="flex min-w-0 items-start gap-3">
+          <IconeDocumentoSuave />
+          <div className="min-w-0">
             <p className="text-[14px] font-semibold text-[#101D4A]">{nome}</p>
-            <Etiqueta tom="verde">Anexado</Etiqueta>
-            {mostrarConferencia ? <Etiqueta tom="azul">{situacaoReal}</Etiqueta> : null}
+            <p className="mt-0.5 break-words text-[13px] font-medium text-[#101D4A]">
+              {arquivo.arquivoNome || nome}
+            </p>
+            <p className="text-[12px] text-slate-500">{descricaoEnvioRh(arquivo)}</p>
+            {mostrarConferencia ? (
+              <p className="text-[12px] text-slate-500">Situação: {situacaoReal}</p>
+            ) : null}
+            {observacao ? <p className="text-[12px] text-amber-800">{observacao}</p> : null}
+            {erros[chaveArquivo] ? <p className="text-[12px] text-rose-700" role="alert">{erros[chaveArquivo]}</p> : null}
           </div>
+        </div>
+        <div className="flex items-center sm:justify-center">
           <button
             type="button"
-            className="mt-0.5 break-words text-left text-[13px] font-medium text-[#101D4A] hover:underline"
+            className="inline-flex h-10 w-10 items-center justify-center text-[#101D4A] hover:text-[#C4A15A] sm:h-8 sm:w-8"
+            title="Visualizar"
+            aria-label={`Visualizar ${arquivo.arquivoNome || nome}`}
             onClick={(event) => onVisualizar(arquivo, event.currentTarget)}
           >
-            {arquivo.arquivoNome || nome}
+            <IconEye size={18} />
           </button>
-          <p className="text-[12px] text-slate-500">{descricaoEnvioRh(arquivo)}</p>
-          {observacao ? <p className="text-[12px] text-amber-800">{observacao}</p> : null}
-          {erros[chaveArquivo] ? <p className="text-[12px] text-rose-700" role="alert">{erros[chaveArquivo]}</p> : null}
-          {erros[chaveSubstituir] ? <p className="text-[12px] text-rose-700" role="alert">{erros[chaveSubstituir]}</p> : null}
+        </div>
+        <div className="flex items-center sm:justify-center">
+          <Etiqueta tom="verde">Anexado</Etiqueta>
+        </div>
+        <div className="flex items-center sm:justify-end">
+          {acoesLinha.remover ? (
+            <button
+              type="button"
+              className={BOTAO_REMOVER}
+              disabled={ocupado}
+              onClick={(event) => onPedirRemocao(arquivo, event.currentTarget)}
+            >
+              Remover
+            </button>
+          ) : null}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-        <BotaoVisualizar onClick={(gatilho) => onVisualizar(arquivo, gatilho)} />
-        <BotaoBaixar onClick={() => onBaixar(chaveArquivo, arquivo.id, arquivo.arquivoNome || nome)} />
-        {itensMenu.length > 0 ? <MenuAcoes disabled={ocupado} itens={itensMenu} /> : null}
-      </div>
+      {modo === "interno" && arquivo.situacao === "recebido" && onConferir && onPedirReenvio ? (
+        <div className="flex flex-wrap gap-2 pl-12">
+          <button type="button" className={BOTAO} disabled={ocupado} onClick={() => void onConferir(arquivo.id)}>
+            Conferir
+          </button>
+          <button type="button" className={BOTAO} disabled={ocupado} onClick={() => onAbrirReenvio(arquivo.id)}>
+            Pedir reenvio
+          </button>
+        </div>
+      ) : null}
       {reenvioId === arquivo.id && onPedirReenvio ? (
         <form
-          className="grid w-full gap-2 sm:col-span-2"
+          className="grid w-full gap-2 pl-12"
           onSubmit={(event) => {
             event.preventDefault();
             void onPedirReenvio(arquivo.id);
@@ -796,7 +787,7 @@ function SeletorArquivo({
     <>
       <button
         type="button"
-        className={primario ? BOTAO_PRIMARIO : BOTAO}
+        className={`${primario ? BOTAO_PRIMARIO : BOTAO} w-[5.75rem]`}
         disabled={disabled}
         aria-label={ariaLabel}
         onClick={() => ref.current?.click()}
