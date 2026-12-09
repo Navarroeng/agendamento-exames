@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SITUACAO_DOCUMENTO_RH_LABEL } from "@/lib/gestao-plataformas";
 import {
   ACCEPT_ANEXO_RH,
   LIMITE_ANEXO_RH_TEXTO,
+  acoesArquivoDocumentoRh,
+  acoesCategoriaDocumentoRh,
   descricaoEnvioRh,
   descricaoRemocaoRh,
   montarDocumentosRh,
@@ -61,9 +63,10 @@ export function ListaDocumentosRh({
   const [previa, setPrevia] = useState<PedidoPreviaRh | null>(null);
   const [cicloPrevia, setCicloPrevia] = useState(0);
   const [remocao, setRemocao] = useState<{ id: string; nome: string; categoria: string; unica: boolean } | null>(null);
-  const [erroRemocao, setErroRemocao] = useState("");
   const focoPrevia = useRef<HTMLElement | null>(null);
   const focoRemocao = useRef<HTMLElement | null>(null);
+  const listaRef = useRef<HTMLDivElement>(null);
+  const rolagemRef = useRef<{ el: HTMLElement; top: number } | null>(null);
 
   async function enviar(chaveEnvio: string, envio: EnvioDocumentoRh): Promise<boolean> {
     const erroLocal = validarAnexoDocumentoRh({
@@ -136,28 +139,61 @@ export function ListaDocumentosRh({
     }
   }
 
+  function guardarRolagem() {
+    let pai = listaRef.current?.parentElement ?? null;
+    while (pai) {
+      const estilo = getComputedStyle(pai);
+      if (/(auto|scroll)/.test(estilo.overflowY)) {
+        rolagemRef.current = { el: pai, top: pai.scrollTop };
+        return;
+      }
+      pai = pai.parentElement;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const guardada = rolagemRef.current;
+    if (!guardada) return;
+    guardada.el.scrollTop = guardada.top;
+    rolagemRef.current = null;
+  }, [documentos]);
+
   async function confirmarRemocao(id: string) {
-    const chaveRemover = `remover:${id}`;
-    setChave(chaveRemover);
-    setErroRemocao("");
+    const chaveArquivo = `arquivo:${id}`;
+    guardarRolagem();
+    setChave(`remover:${id}`);
+    setErros((atual) => {
+      const proximo = { ...atual };
+      delete proximo[chaveArquivo];
+      return proximo;
+    });
     if (previa?.id === id) fecharPrevia();
     try {
       const erro = await onRemover(id);
       if (erro) {
-        setErroRemocao(erro);
+        rolagemRef.current = null;
+        setErros((atual) => ({ ...atual, [chaveArquivo]: erro }));
+        setRemocao(null);
+        focoRemocao.current?.focus();
         return;
       }
       setRemocao(null);
       focoRemocao.current?.focus();
     } catch (falha: unknown) {
-      setErroRemocao(falha instanceof Error ? falha.message : "Não foi possível remover o arquivo.");
+      rolagemRef.current = null;
+      setErros((atual) => ({
+        ...atual,
+        [chaveArquivo]: falha instanceof Error ? falha.message : "Não foi possível remover o arquivo.",
+      }));
+      setRemocao(null);
+      focoRemocao.current?.focus();
     } finally {
       setChave(null);
     }
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={listaRef} className="space-y-4">
       <p className="text-xs text-slate-500">{LIMITE_ANEXO_RH_TEXTO}</p>
       <ul className="divide-y divide-[#E6EAF2] rounded-xl border border-[#E6EAF2]">
         {lista.categorias.map((categoria) => (
@@ -190,7 +226,6 @@ export function ListaDocumentosRh({
             onBaixar={(chaveEnvio, id, nome) => void baixar(chaveEnvio, id, nome)}
             onPedirRemocao={(arquivo, gatilho) => {
               focoRemocao.current = gatilho;
-              setErroRemocao("");
               setRemocao({
                 id: arquivo.id,
                 nome: arquivo.arquivoNome || categoria.nome,
@@ -281,7 +316,6 @@ export function ListaDocumentosRh({
           onBaixar={(chaveEnvio, id, nome) => void baixar(chaveEnvio, id, nome)}
           onPedirRemocao={(arquivo, gatilho) => {
             focoRemocao.current = gatilho;
-            setErroRemocao("");
             setRemocao({
               id: arquivo.id,
               nome: arquivo.arquivoNome || "Outros documentos",
@@ -393,10 +427,8 @@ export function ListaDocumentosRh({
       <ConfirmacaoRemocaoRh
         pedido={remocao}
         ocupado={chave === (remocao ? `remover:${remocao.id}` : "")}
-        erro={erroRemocao}
         onCancelar={() => {
           setRemocao(null);
-          setErroRemocao("");
           focoRemocao.current?.focus();
         }}
         onConfirmar={() => {
@@ -418,7 +450,7 @@ function Categoria({
   grupo: GrupoDocumentosRh;
   chaveAnexar: string;
 } & AcoesArquivo) {
-  const vazio = grupo.arquivos.length === 0;
+  const acoesCategoria = acoesCategoriaDocumentoRh(grupo.arquivos.length);
   const organizar = mensagemOrganizacaoCategoriaRh(
     grupo.arquivos.map((arquivo) => arquivo.arquivoNome || nome)
   );
@@ -427,9 +459,9 @@ function Categoria({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-[#101D4A]">{nome}</p>
-          {vazio ? <p className="text-xs text-slate-500">Não anexado</p> : null}
+          {acoesCategoria.anexar ? <p className="text-xs text-slate-500">Não anexado</p> : null}
         </div>
-        {vazio ? (
+        {acoesCategoria.anexar ? (
           <SeletorArquivo
             rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
             ariaLabel={`Anexar ${nome}`}
@@ -514,6 +546,7 @@ function Arquivo({
 } & AcoesArquivo) {
   const chaveArquivo = `arquivo:${arquivo.id}`;
   const chaveSubstituir = `substituir:${arquivo.id}`;
+  const acoesLinha = acoesArquivoDocumentoRh(historico);
   const remocao = descricaoRemocaoRh(arquivo);
   const observacao = observacaoVisivelRh(arquivo);
   const situacao = historico ? (remocao ? "Removido" : "Versão anterior") : rotuloSituacaoArquivoRh(arquivo.situacao);
@@ -542,24 +575,24 @@ function Arquivo({
         <button type="button" className={BOTAO} onClick={() => onBaixar(chaveArquivo, arquivo.id, arquivo.arquivoNome || nome)}>
           Baixar
         </button>
-        {historico ? null : (
-          <>
-            <SeletorArquivo
-              rotulo={enviando === chaveSubstituir ? "Enviando…" : "Substituir"}
-              ariaLabel={`Substituir ${arquivo.arquivoNome || nome}`}
-              disabled={ocupado}
-              onArquivo={(arquivoNovo) => onEnviar(chaveSubstituir, arquivoNovo, arquivo.id)}
-            />
-            <button
-              type="button"
-              className={BOTAO}
-              disabled={ocupado}
-              onClick={(event) => onPedirRemocao(arquivo, event.currentTarget)}
-            >
-              Remover
-            </button>
-          </>
-        )}
+        {acoesLinha.substituir ? (
+          <SeletorArquivo
+            rotulo={enviando === chaveSubstituir ? "Enviando…" : "Substituir"}
+            ariaLabel={`Substituir ${arquivo.arquivoNome || nome}`}
+            disabled={ocupado}
+            onArquivo={(arquivoNovo) => onEnviar(chaveSubstituir, arquivoNovo, arquivo.id)}
+          />
+        ) : null}
+        {acoesLinha.remover ? (
+          <button
+            type="button"
+            className={BOTAO}
+            disabled={ocupado}
+            onClick={(event) => onPedirRemocao(arquivo, event.currentTarget)}
+          >
+            Remover
+          </button>
+        ) : null}
         {!historico && modo === "interno" && arquivo.situacao === "recebido" && onConferir && onPedirReenvio ? (
           <>
             <button type="button" className={BOTAO} disabled={ocupado} onClick={() => void onConferir(arquivo.id)}>
@@ -640,13 +673,11 @@ function SeletorArquivo({
 function ConfirmacaoRemocaoRh({
   pedido,
   ocupado,
-  erro,
   onCancelar,
   onConfirmar,
 }: {
   pedido: { id: string; nome: string; categoria: string; unica: boolean } | null;
   ocupado: boolean;
-  erro: string;
   onCancelar: () => void;
   onConfirmar: () => void;
 }) {
@@ -718,7 +749,6 @@ function ConfirmacaoRemocaoRh({
           Remover {pedido.nome} de {pedido.categoria}? O arquivo deixa de ser o vigente e permanece no histórico. Nenhuma versão anterior volta a valer.
           {pedido.unica && pedido.categoria !== "Outros documentos" ? " A categoria volta a Não anexado." : ""}
         </p>
-        {erro ? <p className="mt-2 text-sm text-rose-700" role="alert">{erro}</p> : null}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <button ref={cancelarRef} type="button" className={BOTAO} disabled={ocupado} onClick={onCancelar}>
             Cancelar
