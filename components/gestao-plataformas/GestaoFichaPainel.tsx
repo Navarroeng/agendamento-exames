@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
+import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import {
@@ -139,7 +140,7 @@ function PainelObra({
 
   useEffect(() => {
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape" || escBloqueado) return;
+      if (event.key !== "Escape" || escBloqueado || previaDocumentoRhAberta()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onFechar();

@@ -1,4 +1,4 @@
-import type { EnvioDocumentoRh } from "@/lib/documentos-rh";
+import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 
 export async function postarDocumentoRhGestao(
   colaboradorId: string,
@@ -23,13 +23,10 @@ export async function postarDocumentoRhGestao(
   return { erro: null, json };
 }
 
-export async function abrirDocumentoRhGestao(id: string, baixar: boolean): Promise<string | null> {
+export async function abrirDocumentoRhGestao(id: string, baixar: boolean): Promise<ResultadoUrlRh> {
   const resposta = await fetch(
     `/api/gestao-plataformas/anexos?tipo=rh&id=${encodeURIComponent(id)}&baixar=${baixar ? "1" : "0"}`
   );
   const json = (await resposta.json().catch(() => ({}))) as { url?: string; error?: string };
-  if (!resposta.ok || !json.url) return json.error || "Não foi possível abrir o arquivo.";
-  const janela = window.open(json.url, "_blank", "noopener,noreferrer");
-  if (!janela) return "Não foi possível abrir o arquivo.";
-  return null;
+  return resultadoUrlRh({ ok: resposta.ok, url: json.url, erro: json.error });
 }
