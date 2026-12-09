@@ -86,6 +86,7 @@ function PainelObra({
   onEditarCadastro,
   onNovoRequisito,
   onEditarRequisito,
+  onAbrirColaborador,
 }: {
   hoje: string;
   responsavelSessao: string;
@@ -113,6 +114,7 @@ function PainelObra({
   onEditarCadastro: () => void;
   onNovoRequisito: (obraId: string) => void;
   onEditarRequisito: (requisito: RequisitoRegistro) => void;
+  onAbrirColaborador?: (colaboradorId: string) => void;
 }) {
   const [motivo, setMotivo] = useState("");
   const [selecionados, setSelecionados] = useState<string[]>([]);
@@ -470,6 +472,16 @@ function PainelObra({
                     Fim das atividades: {alocacao.fimAtividades ? formatDateIsoToBR(alocacao.fimAtividades) : "Não informado"}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
+                    {obra && onAbrirColaborador ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        data-ficha-colaborador={alocacao.colaboradorId}
+                        onClick={() => onAbrirColaborador(alocacao.colaboradorId)}
+                      >
+                        Abrir ficha
+                      </button>
+                    ) : null}
                     <button type="button" className="btn" onClick={() => onCorrigirDatas(alocacao)}>
                       Ajustar datas
                     </button>
@@ -635,31 +647,38 @@ function PainelObra({
 }
 
 export function GestaoFichaPainel(
-  props: Parameters<typeof PainelObra>[0] & { escBloqueado?: boolean }
-) {
-  if (props.colaborador && !props.obra) {
-    return (
-      <GestaoFichaColaborador
-        colaborador={props.colaborador}
-        plataformas={props.plataformas}
-        obras={props.obras}
-        alocacoes={props.alocacoes}
-        liberacoesAbertas={props.liberacoesAbertas}
-        cursos={props.cursos}
-        certificados={props.certificados}
-        documentosRh={props.documentosRh}
-        documentosRhEventos={props.documentosRhEventos}
-        salvando={props.salvando}
-        escBloqueado={props.escBloqueado}
-        hoje={props.hoje}
-        onFechar={props.onFechar}
-        onEnviar={props.onEnviar}
-        onEncerrarAlocacao={props.onEncerrarAlocacao}
-        onCorrigirDatas={props.onCorrigirDatas}
-        onRecarregar={props.onRecarregar}
-        onEditarCadastro={props.onEditarCadastro}
-      />
-    );
+  props: Parameters<typeof PainelObra>[0] & {
+    escBloqueado?: boolean;
+    fichaColaborador?: ClienteColaboradorLinha | null;
+    onFecharFicha?: () => void;
   }
-  return <PainelObra {...props} />;
+) {
+  const ficha = props.fichaColaborador ?? (props.colaborador && !props.obra ? props.colaborador : null);
+  return (
+    <>
+      {props.obra ? <PainelObra {...props} /> : null}
+      {ficha ? (
+        <GestaoFichaColaborador
+          colaborador={ficha}
+          plataformas={props.plataformas}
+          obras={props.obras}
+          alocacoes={props.alocacoes}
+          liberacoesAbertas={props.liberacoesAbertas}
+          cursos={props.cursos}
+          certificados={props.certificados}
+          documentosRh={props.documentosRh}
+          documentosRhEventos={props.documentosRhEventos}
+          salvando={props.salvando}
+          escBloqueado={props.escBloqueado}
+          hoje={props.hoje}
+          onFechar={props.onFecharFicha ?? props.onFechar}
+          onEnviar={props.onEnviar}
+          onEncerrarAlocacao={props.onEncerrarAlocacao}
+          onCorrigirDatas={props.onCorrigirDatas}
+          onRecarregar={props.onRecarregar}
+          onEditarCadastro={props.onEditarCadastro}
+        />
+      ) : null}
+    </>
+  );
 }

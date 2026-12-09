@@ -20,6 +20,8 @@ export async function GET(request: Request) {
       ok: true,
       realizados: resultado.realizados,
       proximos: resultado.proximos,
+      atendimentos: resultado.atendimentos,
+      esocial: resultado.esocial,
     });
   } catch (err) {
     console.error("[api/gestao-plataformas/exames] GET", err);

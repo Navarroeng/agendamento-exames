@@ -33,6 +33,7 @@ import {
   listarColaboradoresPortal,
   listarHistoricoExamesColaborador,
 } from "@/services/portal-colaboradores.server";
+import { complementosFichaPortal } from "@/services/portal-agrovias-publicacoes.server";
 
 const BUCKET = "gestao-plataformas-anexos";
 type AdminGestao = ReturnType<typeof createAdminClient>;
@@ -69,7 +70,13 @@ type ExameFicha = {
 };
 
 export async function listarExamesRealizadosGestao(colaboradorId: string): Promise<
-  | { ok: true; realizados: ExameFicha[]; proximos: ExameFicha[] }
+  | {
+      ok: true;
+      realizados: ExameFicha[];
+      proximos: ExameFicha[];
+      atendimentos: { proximos: unknown[]; historico: unknown[] };
+      esocial: { id: string; tipoEvento: string; dataTransmissao: string; recibo: string }[];
+    }
   | { ok: false; status: number; error: string }
 > {
   const escopo = await resolverEscopoGestaoPlataformas();
@@ -85,10 +92,62 @@ export async function listarExamesRealizadosGestao(colaboradorId: string): Promi
     agendamentoId: linha.historicoAgendamentoId,
   });
   const hoje = todayIsoSaoPaulo();
+  const proximos = examesProximosDoColaborador({ exames: historico, hoje });
+  const realizados = examesRealizadosDoColaborador({ exames: historico, hoje });
+
+  const admin = createAdminClient();
+  const { data: agendamentosDetalhe } = await admin
+    .from("agendamentos")
+    .select(
+      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
+    )
+    .eq("cliente_id", escopo.escopo.clienteId)
+    .order("data_agendamento", { ascending: false })
+    .limit(200);
+
+  const complementos = await complementosFichaPortal({
+    clienteId: escopo.escopo.clienteId,
+    clienteNome: escopo.escopo.clienteNome,
+    cpf: linha.cpfDigits,
+    nome: linha.nome,
+    hoje,
+    agendamentoId: linha.historicoAgendamentoId,
+    agendamentosVisiveis: [...proximos, ...realizados].map((item) => ({
+      id: item.id,
+      tipoExame: item.tipoExame,
+      dataLabel: item.dataLabel,
+      horarioLabel: "",
+      situacao: item.situacao,
+    })),
+    agendamentosDetalhe: (agendamentosDetalhe ?? []) as {
+      id?: string | null;
+      colaborador?: string | null;
+      colaborador_cpf?: string | null;
+      aso?: string | null;
+      status?: string | null;
+      data_agendamento?: string | null;
+      horario?: string | null;
+      clinica_nome?: string | null;
+      envio_esocial?: boolean | string | null;
+      data_envio_esocial?: string | null;
+      esocial_recibo?: string | null;
+      esocial_envio_cancelado?: boolean | null;
+      agendamento_exames?: { id?: string | null; tipo_exame?: string | null }[] | null;
+    }[],
+    abas: ["agendamentos", "esocial"],
+  });
+
   return {
     ok: true,
-    realizados: examesRealizadosDoColaborador({ exames: historico, hoje }),
-    proximos: examesProximosDoColaborador({ exames: historico, hoje }),
+    realizados,
+    proximos,
+    atendimentos: complementos.atendimentos,
+    esocial: complementos.esocial.map((item) => ({
+      id: item.id,
+      tipoEvento: item.tipoEvento,
+      dataTransmissao: item.dataTransmissao,
+      recibo: item.recibo,
+    })),
   };
 }
 
