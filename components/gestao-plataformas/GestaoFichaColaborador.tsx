@@ -341,6 +341,9 @@ export function GestaoFichaColaborador({
     temArquivo: Boolean(doc.arquivoPath),
     removidoEm: doc.removidoEm ?? null,
     substituidoEm: doc.substituidoEm ?? null,
+    enviadoEm: doc.enviadoEm ?? null,
+    enviadoPor: doc.enviadoPor ?? null,
+    origem: doc.origem ?? null,
   }));
   const linhasAsoAssinado = montarLinhasAsoAssinadoFicha({
     agendamentos: agendamentosAso,
