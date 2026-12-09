@@ -9,7 +9,6 @@ import {
   acoesArquivoDocumentoRh,
   acoesCategoriaDocumentoRh,
   descricaoEnvioRh,
-  descricaoRemocaoRh,
   montarDocumentosRh,
   mensagemOrganizacaoCategoriaRh,
   observacaoVisivelRh,
@@ -501,30 +500,17 @@ function Arquivos({
   ...acoes
 }: { grupo: GrupoDocumentosRh; nome: string; categoria: CategoriaDocumentoRh | null } & AcoesArquivo) {
   return (
-    <>
-      <ul className="mt-1">
-        {grupo.arquivos.map((arquivo) => (
-          <Arquivo key={arquivo.id} arquivo={arquivo} nome={nome} historico={false} {...acoes} />
-        ))}
-      </ul>
-      {grupo.historico.length > 0 ? (
-        <details className="mt-2">
-          <summary className="cursor-pointer text-xs font-medium text-slate-500">Versões anteriores</summary>
-          <ul>
-            {grupo.historico.map((arquivo) => (
-              <Arquivo key={arquivo.id} arquivo={arquivo} nome={nome} historico {...acoes} />
-            ))}
-          </ul>
-        </details>
-      ) : null}
-    </>
+    <ul className="mt-1">
+      {grupo.arquivos.map((arquivo) => (
+        <Arquivo key={arquivo.id} arquivo={arquivo} nome={nome} {...acoes} />
+      ))}
+    </ul>
   );
 }
 
 function Arquivo({
   arquivo,
   nome,
-  historico,
   ocupado,
   enviando,
   erros,
@@ -542,14 +528,12 @@ function Arquivo({
 }: {
   arquivo: DocumentoRhVisao;
   nome: string;
-  historico: boolean;
 } & AcoesArquivo) {
   const chaveArquivo = `arquivo:${arquivo.id}`;
   const chaveSubstituir = `substituir:${arquivo.id}`;
-  const acoesLinha = acoesArquivoDocumentoRh(historico);
-  const remocao = descricaoRemocaoRh(arquivo);
+  const acoesLinha = acoesArquivoDocumentoRh(false);
   const observacao = observacaoVisivelRh(arquivo);
-  const situacao = historico ? (remocao ? "Removido" : "Versão anterior") : rotuloSituacaoArquivoRh(arquivo.situacao);
+  const situacao = rotuloSituacaoArquivoRh(arquivo.situacao);
   return (
     <li className="mt-2 flex flex-wrap items-start justify-between gap-2" aria-busy={enviando === chaveSubstituir}>
       <div className="min-w-0">
@@ -563,7 +547,6 @@ function Arquivo({
         <p className="text-xs text-slate-500">
           {situacao} · {descricaoEnvioRh(arquivo)}
         </p>
-        {remocao ? <p className="text-xs text-slate-500">{remocao}</p> : null}
         {observacao ? <p className="text-xs text-amber-800">{observacao}</p> : null}
         {erros[chaveArquivo] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveArquivo]}</p> : null}
         {erros[chaveSubstituir] ? <p className="text-xs text-rose-700" role="alert">{erros[chaveSubstituir]}</p> : null}
@@ -593,7 +576,7 @@ function Arquivo({
             Remover
           </button>
         ) : null}
-        {!historico && modo === "interno" && arquivo.situacao === "recebido" && onConferir && onPedirReenvio ? (
+        {modo === "interno" && arquivo.situacao === "recebido" && onConferir && onPedirReenvio ? (
           <>
             <button type="button" className={BOTAO} disabled={ocupado} onClick={() => void onConferir(arquivo.id)}>
               Conferir
@@ -604,7 +587,7 @@ function Arquivo({
           </>
         ) : null}
       </div>
-      {!historico && reenvioId === arquivo.id && onPedirReenvio ? (
+      {reenvioId === arquivo.id && onPedirReenvio ? (
         <form
           className="mt-1 grid w-full gap-2"
           onSubmit={(event) => {
@@ -746,7 +729,7 @@ function ConfirmacaoRemocaoRh({
       >
         <h2 id={tituloId} className="text-base font-bold text-[#101D4A]">Remover arquivo</h2>
         <p className="mt-2 text-sm text-slate-600">
-          Remover {pedido.nome} de {pedido.categoria}? O arquivo deixa de ser o vigente e permanece no histórico. Nenhuma versão anterior volta a valer.
+          Remover {pedido.nome} de {pedido.categoria}? O arquivo deixa esta ficha e nenhuma versão anterior volta a aparecer.
           {pedido.unica && pedido.categoria !== "Outros documentos" ? " A categoria volta a Não anexado." : ""}
         </p>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
