@@ -5,6 +5,8 @@ import { ANEXO_GESTAO_MAX_BYTES } from "../lib/gestao-plataformas";
 import {
   CATEGORIAS_DOCUMENTO_RH,
   categoriaClaraDocumentoRh,
+  erroArquivoVigenteRh,
+  mensagemOrganizacaoCategoriaRh,
   midiaDocumentoRh,
   montarDocumentosRh,
   resultadoUrlRh,
@@ -81,6 +83,44 @@ assert.deepEqual(lista.categorias.map((item) => item.nome), nomes);
 const rg = lista.categorias.find((item) => item.id === "rg");
 assert.deepEqual(rg?.arquivos.map((item) => item.id), ["rg-2", "rg-1"]);
 assert.deepEqual(rg?.historico.map((item) => item.id), ["rg-antigo"]);
+assert.match(
+  mensagemOrganizacaoCategoriaRh((rg?.arquivos ?? []).map((item) => item.arquivoNome)) ?? "",
+  /verso\.jpg, frente\.jpg/
+);
+assert.equal(mensagemOrganizacaoCategoriaRh(["rg.jpg"]), null);
+assert.equal(erroArquivoVigenteRh({ vigentes: [], substituirId: null }), null);
+assert.equal(
+  erroArquivoVigenteRh({ vigentes: [{ id: "rg-1", nome: "rg.jpg" }], substituirId: null }),
+  "Esta categoria já tem um arquivo vigente."
+);
+assert.equal(
+  erroArquivoVigenteRh({ vigentes: [{ id: "rg-1", nome: "rg.jpg" }], substituirId: "rg-1" }),
+  null
+);
+assert.equal(
+  erroArquivoVigenteRh({ vigentes: [{ id: "rg-1", nome: "rg.jpg" }], substituirId: "outro" }),
+  "Este arquivo não pode ser substituído."
+);
+assert.match(
+  erroArquivoVigenteRh({
+    vigentes: [
+      { id: "rg-2", nome: "verso.jpg" },
+      { id: "rg-1", nome: "frente.jpg" },
+    ],
+    substituirId: null,
+  }) ?? "",
+  /verso\.jpg, frente\.jpg/
+);
+assert.equal(
+  erroArquivoVigenteRh({
+    vigentes: [
+      { id: "rg-2", nome: "verso.jpg" },
+      { id: "rg-1", nome: "frente.jpg" },
+    ],
+    substituirId: "rg-1",
+  }),
+  null
+);
 assert.equal(lista.categorias.find((item) => item.id === "cpf")?.arquivos.length, 0);
 assert.deepEqual(lista.solicitacoes.map((item) => item.id), ["pedido"]);
 assert.deepEqual(lista.outros.arquivos.map((item) => item.id), ["aso", "contrato"]);
@@ -146,6 +186,16 @@ assert.match(previa, /<iframe/);
 assert.match(previa, /zoomPreviaRh/);
 assert.match(listaFonte, /PreviaDocumentoRh/);
 assert.match(listaFonte, /onVisualizar/);
+assert.match(listaFonte, /mensagemOrganizacaoCategoriaRh/);
+assert.doesNotMatch(listaFonte, /Adicionar arquivo/);
+assert.match(anexos, /publicar_documento_rh_vigente/);
+assert.match(anexos, /erroArquivoVigenteRh/);
+assert.match(anexos, /A versão anterior foi mantida/);
+const migrationRh = readFileSync(join(raiz, "supabase/migrations/173_documento_rh_um_vigente.sql"), "utf8");
+assert.match(migrationRh, /pg_advisory_xact_lock/);
+assert.match(migrationRh, /documento_rh_impedir_segundo_vigente/);
+assert.match(migrationRh, /Não altera nem apaga linhas já gravadas/);
+assert.match(migrationRh, /idx_gestao_plataforma_documentos_rh_um_vigente/);
 assert.doesNotMatch(envio, /window\.open/);
 assert.match(envio, /resultadoUrlRh/);
 assert.match(abrirPortal, /resultadoUrlRh/);

@@ -7,6 +7,7 @@ import {
   LIMITE_ANEXO_RH_TEXTO,
   descricaoEnvioRh,
   montarDocumentosRh,
+  mensagemOrganizacaoCategoriaRh,
   rotuloSituacaoArquivoRh,
   validarAnexoDocumentoRh,
   type CategoriaDocumentoRh,
@@ -133,7 +134,6 @@ export function ListaDocumentosRh({
             nome={categoria.nome}
             grupo={categoria}
             chaveAnexar={`anexar:${categoria.id}`}
-            chaveAdicionar={`adicionar:${categoria.id}`}
             ocupado={chave !== null || salvando}
             enviando={chave}
             erros={erros}
@@ -346,15 +346,16 @@ function Categoria({
   nome,
   grupo,
   chaveAnexar,
-  chaveAdicionar,
   ...acoes
 }: {
   nome: string;
   grupo: GrupoDocumentosRh;
   chaveAnexar: string;
-  chaveAdicionar: string;
 } & AcoesArquivo) {
   const vazio = grupo.arquivos.length === 0;
+  const organizar = mensagemOrganizacaoCategoriaRh(
+    grupo.arquivos.map((arquivo) => arquivo.arquivoNome || nome)
+  );
   return (
     <li className="px-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -362,22 +363,18 @@ function Categoria({
           <p className="text-sm font-medium text-[#101D4A]">{nome}</p>
           {vazio ? <p className="text-xs text-slate-500">Não anexado</p> : null}
         </div>
-        <SeletorArquivo
-          rotulo={
-            acoes.enviando === (vazio ? chaveAnexar : chaveAdicionar)
-              ? "Enviando…"
-              : vazio
-                ? "Anexar"
-                : "Adicionar arquivo"
-          }
-          ariaLabel={vazio ? `Anexar ${nome}` : `Adicionar arquivo em ${nome}`}
-          disabled={acoes.ocupado}
-          primario
-          onArquivo={(arquivo) => acoes.onEnviar(vazio ? chaveAnexar : chaveAdicionar, arquivo, null)}
-        />
+        {vazio ? (
+          <SeletorArquivo
+            rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
+            ariaLabel={`Anexar ${nome}`}
+            disabled={acoes.ocupado}
+            primario
+            onArquivo={(arquivo) => acoes.onEnviar(chaveAnexar, arquivo, null)}
+          />
+        ) : null}
       </div>
       {acoes.erros[chaveAnexar] ? <p className="mt-1 text-xs text-rose-700" role="alert">{acoes.erros[chaveAnexar]}</p> : null}
-      {acoes.erros[chaveAdicionar] ? <p className="mt-1 text-xs text-rose-700" role="alert">{acoes.erros[chaveAdicionar]}</p> : null}
+      {organizar ? <p className="mt-1 text-xs text-amber-800" role="status">{organizar}</p> : null}
       <Arquivos grupo={grupo} nome={nome} categoria={null} {...acoes} />
     </li>
   );
