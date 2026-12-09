@@ -6,9 +6,11 @@ import { usePathname } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
 import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalListaColaboradores";
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
+import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos";
 import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
@@ -88,6 +90,7 @@ type Ficha = {
   }[];
   proximos: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
   realizados: { id: string; dataLabel: string; horarioLabel: string; localLabel: string; tipoExame: string; situacao: string }[];
+  atendimentos?: { proximos: AtendimentoFichaPortal[]; historico: AtendimentoFichaPortal[] };
   exames?: ExameFicha[];
   asos?: AsoFicha[];
   esocial?: EsocialFicha[];
@@ -564,6 +567,9 @@ function PainelPeriodicos({
 }
 
 function PainelExames({ ficha }: { ficha: Ficha }) {
+  if (ficha.atendimentos) {
+    return <PortalAgendamentosFicha proximos={ficha.atendimentos.proximos} historico={ficha.atendimentos.historico} />;
+  }
   const exames = ficha.exames ?? [];
   if (ficha.exames) {
     return (
@@ -584,7 +590,7 @@ function PainelExames({ ficha }: { ficha: Ficha }) {
   return (
     <div className="space-y-3">
       <ListaExames titulo="Próximos agendamentos" linhas={ficha.proximos} vazio="Nenhum agendamento futuro." />
-      <ListaExames titulo="Exames realizados" linhas={ficha.realizados} vazio="Nenhum exame realizado." />
+      <ListaExames titulo="Histórico" linhas={ficha.realizados} vazio="Nenhum atendimento no histórico." />
     </div>
   );
 }

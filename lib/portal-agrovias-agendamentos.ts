@@ -1,0 +1,225 @@
+import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { isAgendamentoCancelado } from "@/lib/contrato-agendamentos";
+import { isValidCPF, normalizeCpfDigits } from "@/lib/cpf";
+import { collectExamesComPreparo } from "@/lib/exame-preparo";
+import { formatHorarioDisplay } from "@/lib/format-datetime";
+import { labelDataPortal } from "@/lib/portal-agrovias-consulta";
+import type { ExameRecord } from "@/lib/types";
+
+export type AtendimentoFichaPortal = {
+  id: string;
+  tipo: "agendado" | "programado";
+  tipoOcupacional: string;
+  situacao: string;
+  dataIso: string | null;
+  dataLabel: string | null;
+  horarioLabel: string | null;
+  exames: { id: string; nome: string }[];
+  endereco: string | null;
+  mapaUrl: string | null;
+  preparos: { nome: string; preparo: string }[];
+  secao: "proximos" | "historico";
+};
+
+export type EnderecoClinicaPortal = {
+  rua?: string | null;
+  numero?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  estado?: string | null;
+  cep?: string | null;
+};
+
+const SITUACAO: Record<string, string> = {
+  agendado: "Agendado",
+  aso_retido: "ASO retido",
+};
+
+export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string | null {
+  if (!endereco) return null;
+  const cidadeUf =
+    endereco.cidade && endereco.estado
+      ? `${String(endereco.cidade).trim()}/${String(endereco.estado).trim()}`
+      : String(endereco.cidade ?? endereco.estado ?? "").trim() || null;
+  const texto = [
+    String(endereco.rua ?? "").trim() || null,
+    String(endereco.numero ?? "").trim() ? `nº ${String(endereco.numero).trim()}` : null,
+    String(endereco.complemento ?? "").trim() || null,
+    String(endereco.bairro ?? "").trim() || null,
+    cidadeUf,
+    String(endereco.cep ?? "").trim() ? `CEP ${String(endereco.cep).trim()}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return texto || null;
+}
+
+export function urlMapaEnderecoPortal(endereco: string | null | undefined): string | null {
+  const texto = String(endereco ?? "").trim();
+  if (!texto) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(texto)}`;
+}
+
+export function textoSemClinicaPortal(valor: string | null | undefined, nomesClinica: readonly string[]): string {
+  let texto = String(valor ?? "");
+  for (const nome of nomesClinica) {
+    const alvo = nome.trim();
+    if (!alvo) continue;
+    texto = texto.split(alvo).join("").replace(/\s{2,}/g, " ").trim();
+  }
+  return texto.replace(/^[,·\-\s]+|[,·\-\s]+$/g, "").trim();
+}
+
+function cpfValido(valor: string | null | undefined): string {
+  const digits = normalizeCpfDigits(valor);
+  return isValidCPF(digits) ? digits : "";
+}
+
+function dataIso(valor: string | null | undefined): string | null {
+  const iso = String(valor ?? "").trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : null;
+}
+
+function horarioLabel(valor: string | null | undefined): string | null {
+  const bruto = String(valor ?? "").trim();
+  if (!bruto) return null;
+  return formatHorarioDisplay(bruto).slice(0, 5) || bruto;
+}
+
+export function montarAtendimentosFichaPortal(params: {
+  hoje: string;
+  cpf?: string | null;
+  nome?: string | null;
+  agendamentoId?: string | null;
+  agendamentos: readonly {
+    id?: string | null;
+    colaborador?: string | null;
+    colaborador_cpf?: string | null;
+    aso?: string | null;
+    status?: string | null;
+    data_agendamento?: string | null;
+    horario?: string | null;
+    clinica_nome?: string | null;
+    agendamento_exames?: readonly { id?: string | null; tipo_exame?: string | null }[] | null;
+  }[];
+  periodicos: readonly {
+    id: string;
+    colaborador: string;
+    colaboradorCpf: string;
+    tipoExame: string;
+    situacao: string;
+    previsao: string | null;
+    data: string | null;
+    horario: string | null;
+    agendamentoId: string | null;
+  }[];
+  enderecosPorClinica: ReadonlyMap<string, EnderecoClinicaPortal | null>;
+  catalogoExames?: readonly Pick<ExameRecord, "id" | "nome" | "preparo">[];
+}): { proximos: AtendimentoFichaPortal[]; historico: AtendimentoFichaPortal[] } {
+  const cpf = cpfValido(params.cpf);
+  const nome = String(params.nome ?? "").trim().toLocaleLowerCase("pt-BR");
+  const agendamentoId = String(params.agendamentoId ?? "").trim();
+  const catalogo = (params.catalogoExames ?? []) as ExameRecord[];
+  const cards: AtendimentoFichaPortal[] = [];
+  const ocupados = new Set<string>();
+
+  for (const periodico of params.periodicos) {
+    const mesmo =
+      (cpf && periodico.colaboradorCpf === cpf) ||
+      (!cpf && periodico.colaborador.trim().toLocaleLowerCase("pt-BR") === nome);
+    if (!mesmo) continue;
+    if (periodico.situacao === "Agendado" && periodico.agendamentoId) {
+      ocupados.add(periodico.agendamentoId);
+      continue;
+    }
+    if (periodico.situacao !== "Programado") continue;
+    cards.push({
+      id: `periodico:${periodico.id}`,
+      tipo: "programado",
+      tipoOcupacional: periodico.tipoExame.trim() || "Periódico",
+      situacao: "Aguardando agendamento",
+      dataIso: periodico.previsao,
+      dataLabel: periodico.previsao ? `Previsão ${labelDataPortal(periodico.previsao)}` : null,
+      horarioLabel: null,
+      exames: [],
+      endereco: null,
+      mapaUrl: null,
+      preparos: [],
+      secao: "proximos",
+    });
+  }
+
+  for (const agendamento of params.agendamentos) {
+    if (isAgendamentoCancelado(agendamento.status)) continue;
+    const status = String(agendamento.status ?? "").trim().toLowerCase();
+    if (status !== "agendado" && status !== "aso_retido") continue;
+    const id = String(agendamento.id ?? "").trim();
+    if (!id) continue;
+    const mesmo = cpf
+      ? cpfValido(agendamento.colaborador_cpf) === cpf
+      : agendamentoId
+        ? id === agendamentoId
+        : String(agendamento.colaborador ?? "").trim().toLocaleLowerCase("pt-BR") === nome;
+    if (!mesmo) continue;
+    const data = dataIso(agendamento.data_agendamento);
+    if (!data) continue;
+
+    const clinicaChave = String(agendamento.clinica_nome ?? "").trim();
+    const endereco = formatarEnderecoAtendimentoPortal(
+      clinicaChave ? params.enderecosPorClinica.get(clinicaChave) ?? null : null
+    );
+    const exames = (agendamento.agendamento_exames ?? [])
+      .map((exame, indice) => ({
+        id: String(exame.id ?? `${id}-exame-${indice}`),
+        nome: String(exame.tipo_exame ?? "").trim(),
+      }))
+      .filter((exame) => exame.nome);
+    const preparos = collectExamesComPreparo(
+      exames.map((exame) => ({ exame_id: "", tipo_exame: exame.nome })),
+      catalogo
+    );
+
+    cards.push({
+      id,
+      tipo: "agendado",
+      tipoOcupacional: String(agendamento.aso ?? "").trim() || "Exame",
+      situacao: SITUACAO[status] ?? "Não informado",
+      dataIso: data,
+      dataLabel: formatDateIsoToBR(data),
+      horarioLabel: horarioLabel(agendamento.horario),
+      exames,
+      endereco,
+      mapaUrl: urlMapaEnderecoPortal(endereco),
+      preparos,
+      secao: status === "aso_retido" || data < params.hoje ? "historico" : "proximos",
+    });
+    ocupados.add(id);
+  }
+
+  const proximos = cards
+    .filter((item) => item.secao === "proximos")
+    .sort((a, b) => String(a.dataIso ?? "").localeCompare(String(b.dataIso ?? "")) || a.tipoOcupacional.localeCompare(b.tipoOcupacional));
+  const historico = cards
+    .filter((item) => item.secao === "historico")
+    .sort((a, b) => String(b.dataIso ?? "").localeCompare(String(a.dataIso ?? "")) || a.tipoOcupacional.localeCompare(b.tipoOcupacional));
+
+  return { proximos, historico };
+}
+
+export function payloadAtendimentoSemClinica(atendimento: AtendimentoFichaPortal): AtendimentoFichaPortal {
+  return {
+    id: atendimento.id,
+    tipo: atendimento.tipo,
+    tipoOcupacional: atendimento.tipoOcupacional,
+    situacao: atendimento.situacao,
+    dataIso: atendimento.dataIso,
+    dataLabel: atendimento.dataLabel,
+    horarioLabel: atendimento.horarioLabel,
+    exames: atendimento.exames.map((exame) => ({ id: exame.id, nome: exame.nome })),
+    endereco: atendimento.endereco,
+    mapaUrl: atendimento.mapaUrl,
+    preparos: atendimento.preparos.map((item) => ({ nome: item.nome, preparo: item.preparo })),
+    secao: atendimento.secao,
+  };
+}

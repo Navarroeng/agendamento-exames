@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  formatarEnderecoAtendimentoPortal,
+  montarAtendimentosFichaPortal,
+  payloadAtendimentoSemClinica,
+  urlMapaEnderecoPortal,
+} from "../lib/portal-agrovias-agendamentos";
+
+const endereco = formatarEnderecoAtendimentoPortal({
+  rua: "Rua das Flores",
+  numero: "120",
+  complemento: "Sala 2",
+  bairro: "Centro",
+  cidade: "Vitória",
+  estado: "ES",
+  cep: "29000-000",
+});
+assert.equal(
+  endereco,
+  "Rua das Flores, nº 120, Sala 2, Centro, Vitória/ES, CEP 29000-000"
+);
+assert.equal(formatarEnderecoAtendimentoPortal({}), null);
+assert.match(urlMapaEnderecoPortal(endereco) ?? "", /maps\/search/);
+
+const montados = montarAtendimentosFichaPortal({
+  hoje: "2026-12-09",
+  cpf: "52998224725",
+  nome: "Ana",
+  agendamentos: [
+    {
+      id: "ag-1",
+      colaborador_cpf: "529.982.247-25",
+      aso: "Admissional",
+      status: "agendado",
+      data_agendamento: "2026-12-20",
+      horario: "09:30:00",
+      clinica_nome: "Clínica Norte",
+      agendamento_exames: [
+        { id: "e1", tipo_exame: "Exame clínico" },
+        { id: "e2", tipo_exame: "Audiometria" },
+      ],
+    },
+    {
+      id: "ag-2",
+      colaborador_cpf: "52998224725",
+      aso: "Periódico",
+      status: "agendado",
+      data_agendamento: "2026-11-01",
+      horario: "08:00",
+      clinica_nome: "Clínica Norte",
+      agendamento_exames: [{ id: "e3", tipo_exame: "Espiroometria" }],
+    },
+    {
+      id: "ag-3",
+      colaborador_cpf: "52998224725",
+      aso: "Demissional",
+      status: "aso_retido",
+      data_agendamento: "2026-10-01",
+      horario: "10:00",
+      clinica_nome: "Clínica Sul",
+      agendamento_exames: [],
+    },
+    {
+      id: "outro",
+      colaborador_cpf: "39053344705",
+      aso: "Periódico",
+      status: "agendado",
+      data_agendamento: "2026-12-15",
+      clinica_nome: "Outra",
+    },
+  ],
+  periodicos: [
+    {
+      id: "p1",
+      colaborador: "Ana",
+      colaboradorCpf: "52998224725",
+      tipoExame: "Periódico",
+      situacao: "Programado",
+      previsao: "2027-01-15",
+      data: null,
+      horario: null,
+      agendamentoId: null,
+    },
+    {
+      id: "p2",
+      colaborador: "Ana",
+      colaboradorCpf: "52998224725",
+      tipoExame: "Periódico",
+      situacao: "Agendado",
+      previsao: null,
+      data: "2026-12-20",
+      horario: "09:30",
+      agendamentoId: "ag-1",
+    },
+  ],
+  enderecosPorClinica: new Map([
+    [
+      "Clínica Norte",
+      { rua: "Rua A", numero: "10", bairro: "Centro", cidade: "Vitória", estado: "ES", cep: "29000-000" },
+    ],
+    ["Clínica Sul", null],
+  ]),
+  catalogoExames: [{ id: "c1", nome: "Audiometria", preparo: "Evitar ruído" }],
+});
+
+assert.equal(montados.proximos.some((item) => item.id === "ag-1"), true);
+assert.equal(montados.proximos.some((item) => item.id === "periodico:p1"), true);
+assert.equal(montados.proximos.some((item) => item.id === "periodico:p2"), false);
+assert.deepEqual(
+  montados.proximos.find((item) => item.id === "ag-1")?.exames.map((exame) => exame.nome),
+  ["Exame clínico", "Audiometria"]
+);
+assert.equal(
+  montados.proximos.find((item) => item.id === "ag-1")?.endereco,
+  "Rua A, nº 10, Centro, Vitória/ES, CEP 29000-000"
+);
+assert.equal(montados.proximos.find((item) => item.id === "periodico:p1")?.situacao, "Aguardando agendamento");
+assert.equal(montados.proximos.find((item) => item.id === "periodico:p1")?.horarioLabel, null);
+assert.equal(montados.historico.find((item) => item.id === "ag-2")?.situacao, "Agendado");
+assert.equal(montados.historico.find((item) => item.id === "ag-3")?.situacao, "ASO retido");
+assert.equal(montados.historico.find((item) => item.id === "ag-3")?.endereco, null);
+assert.equal(montados.proximos.find((item) => item.id === "ag-1")?.preparos[0]?.preparo, "Evitar ruído");
+assert.equal(
+  JSON.stringify(payloadAtendimentoSemClinica(montados.proximos.find((item) => item.id === "ag-1")!)).includes(
+    "Clínica"
+  ),
+  false
+);
+
+const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
+const card = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgendamentosFicha.tsx"), "utf8");
+const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
+const publicacoes = readFileSync(join(process.cwd(), "services/portal-agrovias-publicacoes.server.ts"), "utf8");
+assert.match(pagina, /PortalAgendamentosFicha/);
+assert.match(card, /Copiar endereço/);
+assert.match(card, /Ver no mapa/);
+assert.match(card, /Local de atendimento ainda não informado/);
+assert.match(card, /Exames ainda não informados/);
+assert.match(card, /target="_blank"/);
+assert.doesNotMatch(card, /clinica_nome|nome_fantasia|Clínica/);
+assert.match(servidor, /agendamento_exames\(id, tipo_exame\)/);
+assert.match(publicacoes, /montarAtendimentosFichaPortal/);
+assert.doesNotMatch(publicacoes, /clinicaNome:/);
+
+console.log("portal agrovias agendamentos ok");
