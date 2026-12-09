@@ -8,8 +8,21 @@ import {
   cursosVisiveisExternos,
 } from "@/lib/acesso-externo-agrovias";
 import { montarLinhasAsoAssinadoFicha } from "@/lib/aso-assinado-ficha";
-import { categoriaDocumentoRhValida, lerRemocaoDocumentoRh } from "@/lib/documentos-rh";
+import {
+  categoriaDocumentoRhValida,
+  lerRemocaoDocumentoRh,
+  nomeCategoriaDocumentoRh,
+} from "@/lib/documentos-rh";
 import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import {
+  agruparPendenciasDocumentais,
+  filtrarGruposPendencias,
+  montarPendenciasCategoriasRh,
+  montarPendenciasRequisitosDocumentais,
+  montarPendenciasSolicitacoesAvulsas,
+  totaisPendenciasDocumentais,
+} from "@/lib/portal-documentos-pendentes";
+import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
 import {
   rotuloSituacaoPeriodo,
   situacaoPeriodoAlocacao,
@@ -31,7 +44,6 @@ import {
 import { marcarDocumentoRhRemovido, registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
-import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
 import { detalheObraPortal, montarListasPortal } from "@/lib/portal-agrovias-obras";
 import {
   complementosFichaPortal,
@@ -248,10 +260,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             .eq("cliente_id", clienteId)
         : Promise.resolve({ data: [], error: null }),
       precisaVisaoExtra
-        ? admin
-            .from("gestao_plataforma_documentos_rh")
-            .select("id, colaborador_id, identificacao, arquivo_path, situacao")
-            .eq("cliente_id", clienteId)
+        ? consultarDocumentosRhVisao(admin, clienteId)
         : Promise.resolve({ data: [], error: null }),
       precisaVisaoExtra
         ? admin
@@ -348,6 +357,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
       {
         id: linha.id,
         nome: linha.nome,
+        cargo: linha.cargo,
         situacao: linha.situacao,
         cpfDigits: linha.cpfDigits,
       },
@@ -360,7 +370,19 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
         const colaboradorId = String(row.colaborador_id ?? "");
         const identificacao = String(row.identificacao ?? "").trim();
         if (!id || !colaboradorId || identificacao.length < 2) return [];
-        return [{ id, colaboradorId, identificacao, situacao: String(row.situacao ?? "") }];
+        return [
+          {
+            id,
+            colaboradorId,
+            identificacao,
+            categoria: row.categoria ? String(row.categoria) : null,
+            situacao: String(row.situacao ?? ""),
+            temArquivo: Boolean(row.arquivo_path),
+            vigente: row.vigente !== false,
+            removidoEm: row.removido_em ? String(row.removido_em) : null,
+            substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
+          },
+        ];
       });
   const cursosPorId = new Map(
     ((cursosRes.data ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), String(row.nome ?? "Curso")])
@@ -575,6 +597,30 @@ const COLUNAS_DOCUMENTO_RH_COM_REMOCAO =
   "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente, substituido_em, removido_em, removido_por";
 const COLUNAS_DOCUMENTO_RH_BASE =
   "id, identificacao, categoria, incluido_em, arquivo_nome, arquivo_path, situacao, observacao, enviado_em, enviado_por, origem, vigente";
+const COLUNAS_DOCUMENTO_RH_VISAO =
+  "id, colaborador_id, identificacao, categoria, arquivo_path, situacao, vigente, substituido_em, removido_em";
+const COLUNAS_DOCUMENTO_RH_VISAO_BASE =
+  "id, colaborador_id, identificacao, arquivo_path, situacao";
+
+async function consultarDocumentosRhVisao(
+  admin: ReturnType<typeof createAdminClient>,
+  clienteId: string
+) {
+  const completo = await admin
+    .from("gestao_plataforma_documentos_rh")
+    .select(COLUNAS_DOCUMENTO_RH_VISAO)
+    .eq("cliente_id", clienteId);
+  if (
+    completo.error &&
+    (completo.error.code === "42703" || /categoria|vigente|removido_|substituido_em|schema cache/i.test(completo.error.message ?? ""))
+  ) {
+    return admin
+      .from("gestao_plataforma_documentos_rh")
+      .select(COLUNAS_DOCUMENTO_RH_VISAO_BASE)
+      .eq("cliente_id", clienteId);
+  }
+  return completo;
+}
 
 async function consultarDocumentosRhPortal(
   admin: ReturnType<typeof createAdminClient>,
@@ -987,3 +1033,225 @@ export async function urlDocumentoPortalAgrovias(documentoId: string, baixar = f
   }
   return { ok: true as const, url: assinado.signedUrl };
 }
+
+export async function listarDocumentosPendentesPortal(params?: {
+  busca?: string;
+  categorias?: string[];
+  obraIds?: string[];
+  plataformaIds?: string[];
+  incluirDemitidos?: boolean;
+  pagina?: number;
+  porPagina?: number;
+}) {
+  const acesso = await resolverAcessoExternoAgrovias();
+  if (!acesso.ok) return acesso;
+  const admin = createAdminClient();
+  const clienteId = acesso.acesso.clienteId;
+  const hoje = todayIsoSaoPaulo();
+  const colaboradores = await rosterDoCliente(clienteId);
+  const [rhRes, alocacoesRes, obrasRes, plataformasRes, requisitosRes] = await Promise.all([
+    consultarDocumentosRhVisao(admin, clienteId),
+    admin
+      .from("gestao_plataforma_alocacoes")
+      .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
+      .eq("cliente_id", clienteId),
+    admin
+      .from("gestao_plataforma_obras")
+      .select("id, plataforma_id, nome, empresa_responsavel, inicio_previsto, responsavel_acompanhamento")
+      .eq("cliente_id", clienteId),
+    admin.from("gestao_plataformas").select("id, nome, link_acesso, arquivada_em").eq("cliente_id", clienteId),
+    admin
+      .from("gestao_plataforma_requisitos")
+      .select(
+        "id, obra_id, abrangencia, cargo, colaborador_id, tipo, titulo, recorrente, competencia, responsavel, prazo, validade, postado_em, situacao, motivo_recusa, agendamento_id, certificado_id"
+      )
+      .eq("cliente_id", clienteId),
+  ]);
+  if (rhRes.error || alocacoesRes.error || obrasRes.error || plataformasRes.error || requisitosRes.error) {
+    return { ok: false as const, status: 503, error: "Não foi possível carregar os documentos pendentes." };
+  }
+
+  const documentosRh = ((rhRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
+    const id = String(row.id ?? "");
+    const colaboradorId = String(row.colaborador_id ?? "");
+    const identificacao = String(row.identificacao ?? "").trim();
+    if (!id || !colaboradorId || identificacao.length < 2) return [];
+    return [
+      {
+        id,
+        colaboradorId,
+        identificacao,
+        categoria: row.categoria ? String(row.categoria) : null,
+        situacao: String(row.situacao ?? ""),
+        temArquivo: Boolean(row.arquivo_path),
+        vigente: row.vigente !== false,
+        removidoEm: row.removido_em ? String(row.removido_em) : null,
+        substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
+      },
+    ];
+  });
+  const alocacoes: AlocacaoRegistro[] = ((alocacoesRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    obraId: String(row.obra_id),
+    colaboradorId: String(row.colaborador_id),
+    encerradaEm: row.encerrada_em ? String(row.encerrada_em) : null,
+    inicioAtividades: row.inicio_atividades ? String(row.inicio_atividades).slice(0, 10) : null,
+    fimAtividades: row.fim_atividades ? String(row.fim_atividades).slice(0, 10) : null,
+  }));
+  const obras: ObraRegistro[] = ((obrasRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    plataformaId: row.plataforma_id ? String(row.plataforma_id) : null,
+    nome: String(row.nome ?? "Obra"),
+    empresaResponsavel: String(row.empresa_responsavel ?? ""),
+    inicioPrevisto: row.inicio_previsto ? String(row.inicio_previsto).slice(0, 10) : null,
+    responsavelAcompanhamento: String(row.responsavel_acompanhamento ?? ""),
+  }));
+  const plataformas: PlataformaRegistro[] = ((plataformasRes.data ?? []) as Record<string, unknown>[]).map(
+    (row) => ({
+      id: String(row.id),
+      nome: String(row.nome ?? "Plataforma"),
+      linkAcesso: String(row.link_acesso ?? ""),
+      arquivadaEm: row.arquivada_em ? String(row.arquivada_em) : null,
+    })
+  );
+  const pessoas = colaboradores.flatMap((linha) => {
+    if (linha.situacao !== "ativo" && linha.situacao !== "demitido") return [];
+    return [
+      {
+        id: linha.id,
+        nome: linha.nome,
+        cargo: linha.cargo,
+        situacao: linha.situacao as "ativo" | "demitido",
+        cpfDigits: linha.cpfDigits,
+        cpfMascarado: linha.cpfMascarado,
+      },
+    ];
+  });
+  const categorias = montarPendenciasCategoriasRh({
+    colaboradores: pessoas,
+    documentosRh,
+    incluirDemitidos: true,
+  });
+  const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
+  const solicitacoes = montarPendenciasSolicitacoesAvulsas(documentosRh, cobertas);
+  const requisitos = mapearRequisitosPortal((requisitosRes.data ?? []) as Record<string, unknown>[]);
+  const requisitosItens = montarPendenciasRequisitosDocumentais({
+    requisitos,
+    hoje,
+  });
+  const itens = [...categorias, ...solicitacoes, ...requisitosItens];
+  const grupos = agruparPendenciasDocumentais({
+    itens,
+    colaboradores: pessoas,
+    alocacoes,
+    obras,
+    plataformas,
+    hoje,
+  });
+  const filtrados = filtrarGruposPendencias({
+    grupos,
+    busca: String(params?.busca ?? ""),
+    categorias: params?.categorias ?? [],
+    obraIds: params?.obraIds ?? [],
+    plataformaIds: params?.plataformaIds ?? [],
+    incluirDemitidos: Boolean(params?.incluirDemitidos),
+  });
+  const porPagina = Math.min(50, Math.max(10, Number(params?.porPagina) || 20));
+  const pagina = Math.max(1, Number(params?.pagina) || 1);
+  const inicio = (pagina - 1) * porPagina;
+  const fatia = filtrados.slice(inicio, inicio + porPagina);
+  const totais = totaisPendenciasDocumentais(filtrados);
+  const totaisGerais = totaisPendenciasDocumentais(
+    filtrarGruposPendencias({
+      grupos,
+      busca: "",
+      categorias: [],
+      obraIds: [],
+      plataformaIds: [],
+      incluirDemitidos: false,
+    })
+  );
+  return {
+    ok: true as const,
+    hoje,
+    totais,
+    totaisGerais,
+    pagina,
+    porPagina,
+    totalGrupos: filtrados.length,
+    temMais: inicio + porPagina < filtrados.length,
+    grupos: fatia,
+    filtros: {
+      obras: obras
+        .map((obra) => ({
+          id: obra.id,
+          nome: obra.nome,
+          plataformaId: obra.plataformaId,
+        }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+      plataformas: plataformas
+        .map((plataforma) => ({ id: plataforma.id, nome: plataforma.nome }))
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    },
+  };
+}
+
+export async function marcarCategoriaRhNaoAplicavelPortal(params: {
+  colaboradorId: string;
+  categoria: string;
+}) {
+  const acesso = await resolverAcessoExternoAgrovias();
+  if (!acesso.ok) return acesso;
+  if (params.categoria !== "cnh") {
+    return { ok: false as const, status: 400, error: "Somente a CNH pode ser marcada como não se aplica." };
+  }
+  const colaborador = await colaboradorDoEscopo(acesso.acesso.clienteId, params.colaboradorId);
+  if (!colaborador) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
+  const admin = createAdminClient();
+  const { data: existentes } = await admin
+    .from("gestao_plataforma_documentos_rh")
+    .select("id, categoria, identificacao, arquivo_path, vigente, situacao")
+    .eq("cliente_id", acesso.acesso.clienteId)
+    .eq("colaborador_id", colaborador.id);
+  const ja = (existentes ?? []).some(
+    (row) =>
+      String(row.categoria ?? "") === "cnh" &&
+      String(row.situacao ?? "") === "nao_aplicavel" &&
+      row.vigente !== false
+  );
+  if (ja) return { ok: true as const };
+  const { randomUUID } = await import("node:crypto");
+  const id = randomUUID();
+  const { error } = await admin.from("gestao_plataforma_documentos_rh").insert({
+    id,
+    cliente_id: acesso.acesso.clienteId,
+    colaborador_id: colaborador.id,
+    identificacao: nomeCategoriaDocumentoRh("cnh") ?? "CNH",
+    categoria: "cnh",
+    origem: "agrovias",
+    vigente: true,
+    arquivo_path: null,
+    arquivo_nome: null,
+    situacao: "nao_aplicavel",
+    enviado_em: new Date().toISOString(),
+    enviado_por: acesso.acesso.nome,
+  });
+  if (error) {
+    if (/nao_aplicavel|situacao/i.test(error.message ?? "")) {
+      return {
+        ok: false as const,
+        status: 503,
+        error: "A estrutura de “Não se aplica” ainda não está aplicada no banco.",
+      };
+    }
+    return { ok: false as const, status: 409, error: "Não foi possível marcar a CNH como não se aplica." };
+  }
+  await admin.from("gestao_plataforma_documento_rh_eventos").insert({
+    cliente_id: acesso.acesso.clienteId,
+    documento_id: id,
+    situacao: "nao_aplicavel",
+    responsavel: acesso.acesso.nome,
+  });
+  return { ok: true as const };
+}
+

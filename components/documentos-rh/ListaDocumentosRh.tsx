@@ -43,6 +43,7 @@ export function ListaDocumentosRh({
   onConferir,
   onPedirReenvio,
   onSolicitar,
+  onMarcarNaoAplicavel,
 }: {
   documentos: DocumentoRhVisao[];
   modo: "interno" | "portal";
@@ -54,6 +55,7 @@ export function ListaDocumentosRh({
   onConferir?: (id: string) => Promise<string | null>;
   onPedirReenvio?: (id: string, observacao: string) => Promise<string | null>;
   onSolicitar?: (identificacao: string) => Promise<string | null>;
+  onMarcarNaoAplicavel?: (categoria: CategoriaDocumentoRh) => Promise<string | null>;
 }) {
   const lista = montarDocumentosRh(documentos);
   const [chave, setChave] = useState<string | null>(null);
@@ -229,6 +231,14 @@ export function ListaDocumentosRh({
                     onSelecionar: setVinculoAso,
                   }
                 : null
+            }
+            onMarcarNaoAplicavel={
+              categoria.id === "cnh" && modo === "interno" && onMarcarNaoAplicavel
+                ? async () => {
+                    const erro = await onMarcarNaoAplicavel("cnh");
+                    if (erro) setErros((atual) => ({ ...atual, [`anexar:${categoria.id}`]: erro }));
+                  }
+                : undefined
             }
             onEnviar={(chaveEnvio, arquivo, substituirId) => {
               if (categoria.id === "aso_assinado" && !substituirId) {
@@ -494,6 +504,7 @@ function Categoria({
   grupo,
   chaveAnexar,
   vinculoAso,
+  onMarcarNaoAplicavel,
   ...acoes
 }: {
   nome: string;
@@ -506,30 +517,45 @@ function Categoria({
     selecionado: string;
     onSelecionar: (valor: string) => void;
   } | null;
+  onMarcarNaoAplicavel?: () => Promise<void>;
 } & AcoesArquivo) {
   const acoesCategoria = acoesCategoriaDocumentoRh(grupo.arquivos.length);
   const organizar = mensagemOrganizacaoCategoriaRh(
     grupo.arquivos.map((arquivo) => arquivo.arquivoNome || nome)
   );
+  const naoAplicavel = grupo.arquivos.some((arquivo) => arquivo.situacao === "nao_aplicavel");
   return (
     <li className="px-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-[#101D4A]">{nome}</p>
-          {acoesCategoria.anexar ? <p className="text-xs text-slate-500">Não anexado</p> : null}
+          {naoAplicavel ? <p className="text-xs text-slate-500">Não se aplica</p> : null}
+          {acoesCategoria.anexar && !naoAplicavel ? <p className="text-xs text-slate-500">Não anexado</p> : null}
           {acoesCategoria.anexar && vinculoAso?.unico ? (
             <p className="text-xs text-slate-500">Vínculo: {vinculoAso.unico.rotulo}</p>
           ) : null}
         </div>
-        {acoesCategoria.anexar ? (
-          <SeletorArquivo
-            rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
-            ariaLabel={`Anexar ${nome}`}
-            disabled={acoes.ocupado || Boolean(vinculoAso?.precisaEscolher && !vinculoAso.selecionado)}
-            primario
-            onArquivo={(arquivo) => acoes.onEnviar(chaveAnexar, arquivo, null)}
-          />
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {acoesCategoria.anexar && !naoAplicavel ? (
+            <SeletorArquivo
+              rotulo={acoes.enviando === chaveAnexar ? "Enviando…" : "Anexar"}
+              ariaLabel={`Anexar ${nome}`}
+              disabled={acoes.ocupado || Boolean(vinculoAso?.precisaEscolher && !vinculoAso.selecionado)}
+              primario
+              onArquivo={(arquivo) => acoes.onEnviar(chaveAnexar, arquivo, null)}
+            />
+          ) : null}
+          {acoesCategoria.anexar && onMarcarNaoAplicavel && !naoAplicavel ? (
+            <button
+              type="button"
+              className={BOTAO}
+              disabled={acoes.ocupado}
+              onClick={() => void onMarcarNaoAplicavel()}
+            >
+              Não se aplica
+            </button>
+          ) : null}
+        </div>
       </div>
       {acoesCategoria.anexar && vinculoAso?.precisaEscolher ? (
         <label className="mt-2 block text-xs text-slate-600">

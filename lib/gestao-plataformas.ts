@@ -814,6 +814,7 @@ export type AcaoGestaoPlataformas =
       fimAtividades: string | null;
     }
   | { acao: "solicitar_documento"; colaboradorId: string; identificacao: string }
+  | { acao: "marcar_documento_nao_aplicavel"; colaboradorId: string; categoria: "cnh" }
   | { acao: "conferir_documento"; id: string }
   | { acao: "solicitar_reenvio"; id: string; observacao: string }
   | { acao: "conceder_acesso"; email: string; nome: string }
@@ -841,6 +842,7 @@ export const SITUACOES_DOCUMENTO_RH = [
   "recebido",
   "conferido",
   "reenvio_solicitado",
+  "nao_aplicavel",
 ] as const;
 
 export type SituacaoDocumentoRh = (typeof SITUACOES_DOCUMENTO_RH)[number];
@@ -850,6 +852,7 @@ export const SITUACAO_DOCUMENTO_RH_LABEL: Record<SituacaoDocumentoRh, string> = 
   recebido: "Recebido",
   conferido: "Conferido",
   reenvio_solicitado: "Reenvio solicitado",
+  nao_aplicavel: "Não se aplica",
 };
 
 export type DocumentoRhEvento = {

@@ -9,6 +9,7 @@ import {
   buscarDetalheObraPortal,
   PainelObraPortal,
 } from "@/components/portal-agrovias/PortalListasAgrovias";
+import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocumentosPendentes";
 import type { ObraDetalhePortal } from "@/lib/portal-agrovias-obras";
 
 const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
@@ -35,19 +36,36 @@ function CartaoIndicador({
   valor,
   href,
   onClick,
+  onTentarNovamente,
 }: {
   icone: NavIconKey;
   titulo: string;
   valor: number | null;
   href?: string;
   onClick?: () => void;
+  onTentarNovamente?: () => void;
 }) {
   const corpo = (
     <>
       <NavIcon iconKey={icone} size={22} className="text-[#C4A15A]" />
       <p className="mt-3 break-words text-sm font-semibold text-[#101D4A]">{titulo}</p>
       {valor === null ? (
-        <p className="mt-2 text-sm text-rose-700">Não foi possível carregar.</p>
+        <div className="mt-2 space-y-2">
+          <p className="text-sm text-rose-700">Não foi possível carregar.</p>
+          {onTentarNovamente ? (
+            <button
+              type="button"
+              className="text-sm font-semibold text-[#C4A15A] underline-offset-2 hover:underline"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onTentarNovamente();
+              }}
+            >
+              Tentar novamente
+            </button>
+          ) : null}
+        </div>
       ) : (
         <p className="mt-2 text-3xl font-bold leading-none text-[#101D4A]">{valor}</p>
       )}
@@ -85,12 +103,14 @@ export function PortalVisaoGeral({
   fichaAberta,
   onAbrirColaborador,
   onBaixar,
+  onAtualizarVisao,
 }: {
   visao: VisaoPortalAgrovias | null;
   carregando: boolean;
   fichaAberta: boolean;
   onAbrirColaborador: (id: string, aba: AbaVisao | "obras") => void;
   onBaixar: (caminho: string) => void;
+  onAtualizarVisao?: () => void;
 }) {
   const [lista, setLista] = useState<"pendencias" | "vencimentos" | null>(null);
   const [obraId, setObraId] = useState<string | null>(null);
@@ -147,7 +167,7 @@ export function PortalVisaoGeral({
   }, [obraId, fichaAberta]);
 
   useEffect(() => {
-    if (!lista || fichaAberta) return;
+    if (!lista || lista === "pendencias" || fichaAberta) return;
     function aoTeclar(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -169,7 +189,7 @@ export function PortalVisaoGeral({
   const exames = visao.exames;
   const obras = visao.obras;
   const vencimentos = visao.vencimentos;
-  const itensLista = lista === "pendencias" ? pendencias : lista === "vencimentos" ? vencimentos : null;
+  const itensLista = lista === "vencimentos" ? vencimentos : null;
 
   return (
     <div className="space-y-4">
@@ -192,6 +212,7 @@ export function PortalVisaoGeral({
           titulo="Documentos pendentes"
           valor={visao.documentosPendentes}
           onClick={() => setLista("pendencias")}
+          onTentarNovamente={onAtualizarVisao}
         />
         <CartaoIndicador
           icone="calendar"
@@ -211,7 +232,14 @@ export function PortalVisaoGeral({
             ) : null}
           </div>
           {pendencias === null ? (
-            <p className="mt-3 text-sm text-rose-700">Não foi possível carregar as pendências.</p>
+            <div className="mt-3 space-y-2">
+              <p className="text-sm text-rose-700">Não foi possível carregar as pendências.</p>
+              {onAtualizarVisao ? (
+                <button type="button" className="text-sm font-semibold text-[#C4A15A]" onClick={onAtualizarVisao}>
+                  Tentar novamente
+                </button>
+              ) : null}
+            </div>
           ) : pendencias.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">Nenhuma pendência para acompanhar.</p>
           ) : (
@@ -309,7 +337,14 @@ export function PortalVisaoGeral({
         </span>
         <span className="shrink-0 text-[#C4A15A]" aria-hidden="true">→</span>
       </Link>
-      {montado && lista && itensLista
+      <ModalDocumentosPendentes
+        aberto={lista === "pendencias"}
+        fichaAberta={fichaAberta}
+        onFechar={() => setLista(null)}
+        onAbrirFicha={(id) => onAbrirColaborador(id, "rh")}
+        onAtualizarIndicador={() => onAtualizarVisao?.()}
+      />
+      {montado && lista === "vencimentos" && itensLista
         ? createPortal(
             <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/45 p-4 sidebar:items-center" role="presentation">
               <div
@@ -320,7 +355,7 @@ export function PortalVisaoGeral({
               >
                 <div className="flex items-start justify-between gap-3">
                   <h2 id="visao-lista-titulo" className="text-base font-bold text-[#101D4A]">
-                    {lista === "pendencias" ? "Pendências para acompanhar" : "Vencimentos em 30 dias"}
+                    Vencimentos em 30 dias
                   </h2>
                   <button
                     type="button"
@@ -332,26 +367,18 @@ export function PortalVisaoGeral({
                   </button>
                 </div>
                 {itensLista.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">
-                    {lista === "pendencias" ? "Nenhuma pendência para acompanhar." : "Nenhum vencimento nos próximos 30 dias."}
-                  </p>
+                  <p className="mt-3 text-sm text-slate-500">Nenhum vencimento nos próximos 30 dias.</p>
                 ) : (
                   <ul className="mt-2 divide-y divide-[#E6EAF2]">
-                    {lista === "pendencias"
-                      ? (itensLista as PendenciaVisao[]).map((item) => (
-                          <li key={item.id}>
-                            <ItemPendencia item={item} onPessoa={abrirPessoa} onObra={abrirObra} />
-                          </li>
-                        ))
-                      : (itensLista as VencimentoVisao[]).map((item) => (
-                          <li key={item.id}>
-                            <ItemPendencia
-                              item={{ ...item, situacao: item.validade.split("-").reverse().join("/") }}
-                              onPessoa={abrirPessoa}
-                              onObra={abrirObra}
-                            />
-                          </li>
-                        ))}
+                    {(itensLista as VencimentoVisao[]).map((item) => (
+                      <li key={item.id}>
+                        <ItemPendencia
+                          item={{ ...item, situacao: item.validade.split("-").reverse().join("/") }}
+                          onPessoa={abrirPessoa}
+                          onObra={abrirObra}
+                        />
+                      </li>
+                    ))}
                   </ul>
                 )}
               </div>
@@ -401,7 +428,10 @@ function ItemPendencia({
     >
       <span className="min-w-0">
         <span className="block break-words font-semibold text-[#101D4A]">{item.titulo}</span>
-        <span className="block break-words text-sm text-slate-500">{item.contexto}</span>
+        <span className="block break-words text-sm text-slate-500">
+          {item.contexto}
+          {item.origemLabel ? ` · ${item.origemLabel}` : ""}
+        </span>
       </span>
       <span className="rounded-full bg-[#F8F1DE] px-2 py-1 text-xs font-semibold text-[#8A6A1F]">{item.situacao}</span>
     </button>

@@ -539,6 +539,11 @@ export function PortalAgroviasPage() {
               fichaAberta={Boolean(fichaId)}
               onAbrirColaborador={(id, abaDestino) => void abrir(id, { aba: abaDestino })}
               onBaixar={(caminho) => void baixarPublicacao(caminho)}
+              onAtualizarVisao={() => {
+                if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["visao"]);
+                secoesProntas.current.visao = false;
+                void carregarLista("visao", () => true, true).catch(() => undefined);
+              }}
             />
             <FichaPortalColaborador
               aberta={Boolean(fichaId)}
