@@ -362,11 +362,15 @@ export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): Lis
   const solicitacoes: DocumentoRhVisao[] = [];
 
   for (const doc of documentos) {
+    const destino = grupoDocumentoRh(doc);
     if (!doc.temArquivo) {
+      if (doc.situacao === "nao_aplicavel" && destino !== "outros" && doc.vigente !== false) {
+        porId.get(destino)!.arquivos.push(doc);
+        continue;
+      }
       solicitacoes.push(doc);
       continue;
     }
-    const destino = grupoDocumentoRh(doc);
     const grupo = destino === "outros" ? outros : porId.get(destino)!;
     // ASO Assinado: só o vigente na categoria de RH; demais atendimentos ficam na aba ASOs.
     if (destino === "aso_assinado") {

@@ -163,10 +163,61 @@ const base = {
     }),
   ],
   documentosRh: [
-    { id: "rh1", colaboradorId: "c1", identificacao: "RG", situacao: "aguardando_envio" },
-    { id: "rh2", colaboradorId: "c2", identificacao: "CPF", situacao: "reenvio_solicitado" },
-    { id: "rh3", colaboradorId: "c1", identificacao: "Foto", situacao: "recebido" },
-    { id: "rh4", colaboradorId: "c1", identificacao: "CNH", situacao: "conferido" },
+    {
+      id: "rh1",
+      colaboradorId: "c1",
+      identificacao: "RG",
+      categoria: "rg",
+      situacao: "aguardando_envio",
+      temArquivo: false,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
+    {
+      id: "rh2",
+      colaboradorId: "c2",
+      identificacao: "CPF",
+      categoria: "cpf",
+      situacao: "reenvio_solicitado",
+      temArquivo: false,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
+    {
+      id: "rh3",
+      colaboradorId: "c1",
+      identificacao: "Foto 3x4",
+      categoria: "foto_3x4",
+      situacao: "recebido",
+      temArquivo: true,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
+    {
+      id: "rh4",
+      colaboradorId: "c1",
+      identificacao: "CNH",
+      categoria: "cnh",
+      situacao: "conferido",
+      temArquivo: true,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
+    {
+      id: "rh5",
+      colaboradorId: "c1",
+      identificacao: "Outro doc",
+      categoria: null,
+      situacao: "aguardando_envio",
+      temArquivo: false,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
   ],
   certificados: [
     { id: "cert1", colaboradorId: "c1", validade: "2026-12-20", cursoNome: "NR da janela" },
@@ -221,18 +272,24 @@ assert.deepEqual(
 );
 assert.equal(visao.obras?.some((item) => item.nome === "Gamma" || item.nome === "Delta"), false);
 
-assert.equal(visao.documentosPendentes, 5);
+// 3 requisitos abertos + categorias RH faltantes dos ativos (c1, c1b, c2) + solicitação avulsa.
+assert.ok((visao.documentosPendentes ?? 0) > 5);
+assert.equal(visao.documentosPendentes, visao.pendencias?.length ?? null);
 assert.deepEqual(
-  visao.pendencias?.map((item) => [item.titulo, item.situacao, item.aba]),
+  visao.pendencias?.filter((item) => item.origem === "requisito").map((item) => [item.titulo, item.situacao, item.aba]),
   [
     ["Curso vencido", "Vencido", "cursos"],
     ["ASO antigo", "Pendente", "agendamentos"],
     ["NR recente", "Pendente", null],
-    ["CPF", "Reenvio solicitado", "rh"],
-    ["RG", "Aguardando envio", "rh"],
   ]
 );
-assert.equal(visao.pendencias?.some((item) => item.titulo === "Laudo vigente" || item.titulo === "Foto"), false);
+assert.ok(visao.pendencias?.some((item) => item.titulo === "RG" && item.situacao === "Aguardando envio"));
+assert.ok(visao.pendencias?.some((item) => item.titulo === "CPF" && item.colaboradorId === "c2"));
+assert.ok(visao.pendencias?.some((item) => item.titulo === "ASO Assinado" && item.colaboradorId === "c1"));
+assert.ok(visao.pendencias?.some((item) => item.titulo === "Outro doc" && item.origem === "solicitacao_rh"));
+assert.equal(visao.pendencias?.some((item) => item.titulo === "Laudo vigente"), false);
+assert.equal(visao.pendencias?.some((item) => item.titulo === "Foto 3x4" && item.colaboradorId === "c1"), false);
+assert.equal(visao.pendencias?.some((item) => item.titulo === "CNH" && item.colaboradorId === "c1" && item.origem === "categoria_rh"), false);
 
 assert.equal(visao.vencimentos30, 3);
 assert.deepEqual(
@@ -279,7 +336,7 @@ assert.equal(rhFalhou.vencimentos30, 3);
 const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
 const visaoUi = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalVisaoGeral.tsx"), "utf8");
 const menu = readFileSync(join(process.cwd(), "components/layout/Sidebar.tsx"), "utf8");
-const colaboradores = readFileSync(join(process.cwd(), "app/portal-agrovias/colaboradores/page.tsx"), "utf8");
+const layout = readFileSync(join(process.cwd(), "app/portal-agrovias/layout.tsx"), "utf8");
 const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
 assert.match(pagina, /secao === "visao"/);
 assert.match(pagina, /PortalVisaoGeral/);
@@ -289,8 +346,10 @@ assert.match(visaoUi, /Consultar documentos SST/);
 assert.doesNotMatch(visaoUi, /Dados ilustrativos/);
 assert.match(menu, /label: "Visão geral"/);
 assert.match(menu, /href: "\/portal-agrovias\/colaboradores"/);
-assert.match(colaboradores, /PortalAgroviasPage/);
-assert.match(servidor, /id, colaborador_id, identificacao, arquivo_path, situacao/);
-assert.doesNotMatch(servidor, /select\("id, colaborador_id, identificacao, arquivo_path, situacao, categoria/);
+assert.match(layout, /PortalAgroviasPage/);
+assert.match(servidor, /consultarDocumentosRhVisao/);
+assert.match(servidor, /listarDocumentosPendentesPortal/);
+assert.match(visaoUi, /ModalDocumentosPendentes/);
+assert.match(visaoUi, /Documentos pendentes/);
 
 console.log("portal visao ok");

@@ -657,6 +657,15 @@ export function GestaoFichaColaborador({
                   });
                   return ok === false ? "Não foi possível solicitar o documento." : null;
                 }}
+                onMarcarNaoAplicavel={async (categoria) => {
+                  if (categoria !== "cnh") return "Categoria inválida.";
+                  const ok = await onEnviar({
+                    acao: "marcar_documento_nao_aplicavel",
+                    colaboradorId: colaborador.id,
+                    categoria: "cnh",
+                  });
+                  return ok === false ? "Não foi possível marcar a CNH como não se aplica." : null;
+                }}
               />
             </section>
           ) : null}

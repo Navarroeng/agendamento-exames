@@ -5,32 +5,30 @@ import {
   alocacaoEmAndamento,
   liberacoesVigentes,
   requisitoVenceNaJanela,
-  requisitoVencido,
-  SITUACAO_DOCUMENTO_RH_LABEL,
-  SITUACAO_REQUISITO_LABEL,
   type AlocacaoRegistro,
   type LiberacaoRegistro,
   type ObraRegistro,
   type PlataformaRegistro,
   type RequisitoRegistro,
-  type SituacaoDocumentoRh,
   type TipoRequisito,
 } from "@/lib/gestao-plataformas";
 import type { AgendamentoFontePortal, PeriodicoPortal } from "@/lib/portal-agrovias-consulta";
+import {
+  montarPendenciasCategoriasRh,
+  montarPendenciasRequisitosDocumentais,
+  montarPendenciasSolicitacoesAvulsas,
+  type DocumentoRhPendenciaFonte,
+} from "@/lib/portal-documentos-pendentes";
 
 export type PessoaVisaoFonte = {
   id: string;
   nome: string;
   situacao: "ativo" | "demitido";
   cpfDigits: string;
+  cargo?: string;
 };
 
-export type DocumentoRhVisaoFonte = {
-  id: string;
-  colaboradorId: string;
-  identificacao: string;
-  situacao: string;
-};
+export type DocumentoRhVisaoFonte = DocumentoRhPendenciaFonte;
 
 export type CertificadoVisaoFonte = {
   id: string;
@@ -49,6 +47,8 @@ export type PendenciaVisao = {
   colaboradorId: string | null;
   obraId: string | null;
   aba: AbaVisao | null;
+  origem?: "categoria_rh" | "solicitacao_rh" | "requisito";
+  origemLabel?: string;
 };
 
 export type ExameVisao = {
@@ -92,8 +92,6 @@ export type VisaoPortalAgrovias = {
   vencimentos: VencimentoVisao[] | null;
 };
 
-const SITUACOES_RH_PENDENTES = new Set(["aguardando_envio", "reenvio_solicitado"]);
-
 function textoComparavel(valor: string): string {
   return valor
     .normalize("NFD")
@@ -114,27 +112,11 @@ function horarioCurto(valor: string | null | undefined): string | null {
   return /^\d{2}:\d{2}$/.test(texto) ? texto : null;
 }
 
-function requisitoEmAberto(requisito: RequisitoRegistro, hoje: string): boolean {
-  return (
-    requisito.situacao === "pendente" ||
-    requisito.situacao === "pronto_para_postar" ||
-    requisito.situacao === "recusado" ||
-    requisitoVencido(requisito, hoje)
-  );
-}
-
 function abaDoTipo(tipo: TipoRequisito, colaboradorId: string | null): AbaVisao | null {
   if (!colaboradorId) return null;
   if (tipo === "exame") return "agendamentos";
   if (tipo === "curso") return "cursos";
   return "rh";
-}
-
-function rotuloRh(situacao: string): string {
-  if (situacao in SITUACAO_DOCUMENTO_RH_LABEL) {
-    return SITUACAO_DOCUMENTO_RH_LABEL[situacao as SituacaoDocumentoRh];
-  }
-  return situacao;
 }
 
 function chavePrazo(prazo: string | null, validade: string | null, hoje: string): [number, string] {
@@ -198,46 +180,72 @@ function montarPendencias(params: {
   hoje: string;
   requisitos: readonly RequisitoRegistro[];
   documentosRh: readonly DocumentoRhVisaoFonte[];
+  colaboradores: readonly PessoaVisaoFonte[];
   obras: readonly ObraRegistro[] | null;
   pessoas: ReturnType<typeof indicePessoas>;
 }): PendenciaVisao[] {
   const obras = new Map((params.obras ?? []).map((obra) => [obra.id, obra.nome]));
   const linhas: { item: PendenciaVisao; grupo: number; data: string }[] = [];
-  for (const requisito of params.requisitos) {
-    if (!requisitoEmAberto(requisito, params.hoje)) continue;
-    const [grupo, data] = chavePrazo(requisito.prazo, requisito.validade, params.hoje);
+
+  const categorias = montarPendenciasCategoriasRh({
+    colaboradores: params.colaboradores.map((pessoa) => ({
+      id: pessoa.id,
+      nome: pessoa.nome,
+      cargo: pessoa.cargo ?? "",
+      situacao: pessoa.situacao,
+      cpfDigits: pessoa.cpfDigits,
+    })),
+    documentosRh: params.documentosRh,
+  });
+  const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
+  const solicitacoes = montarPendenciasSolicitacoesAvulsas(params.documentosRh, cobertas);
+  const requisitos = montarPendenciasRequisitosDocumentais({
+    requisitos: params.requisitos,
+    hoje: params.hoje,
+  });
+
+  for (const item of requisitos) {
+    const obraId = item.colaboradorId.startsWith("obra:")
+      ? item.colaboradorId.slice("obra:".length)
+      : params.requisitos.find((req) => `req:${req.id}` === item.id)?.obraId ?? null;
+    const colaboradorId = item.colaboradorId.startsWith("obra:") ? null : item.colaboradorId;
+    const requisito = params.requisitos.find((req) => `req:${req.id}` === item.id);
+    const [grupo, data] = chavePrazo(requisito?.prazo ?? null, requisito?.validade ?? null, params.hoje);
     linhas.push({
       grupo,
       data,
       item: {
-        id: `req:${requisito.id}`,
-        titulo: requisito.titulo,
-        contexto: requisito.colaboradorId
-          ? params.pessoas.nome(requisito.colaboradorId)
-          : obras.get(requisito.obraId) ?? "Obra",
-        situacao: requisitoVencido(requisito, params.hoje) ? "Vencido" : SITUACAO_REQUISITO_LABEL[requisito.situacao],
-        colaboradorId: requisito.colaboradorId,
-        obraId: requisito.obraId,
-        aba: abaDoTipo(requisito.tipo, requisito.colaboradorId),
+        id: item.id,
+        titulo: item.titulo,
+        contexto: colaboradorId ? params.pessoas.nome(colaboradorId) : obras.get(obraId ?? "") ?? "Obra",
+        situacao: item.situacao,
+        colaboradorId,
+        obraId,
+        aba: requisito ? abaDoTipo(requisito.tipo, colaboradorId) : null,
+        origem: item.origem,
+        origemLabel: item.origemLabel,
       },
     });
   }
-  for (const documento of params.documentosRh) {
-    if (!SITUACOES_RH_PENDENTES.has(documento.situacao)) continue;
+
+  for (const item of [...categorias, ...solicitacoes]) {
     linhas.push({
       grupo: 2,
       data: "",
       item: {
-        id: `rh:${documento.id}`,
-        titulo: documento.identificacao,
-        contexto: params.pessoas.nome(documento.colaboradorId),
-        situacao: rotuloRh(documento.situacao),
-        colaboradorId: documento.colaboradorId,
+        id: item.id,
+        titulo: item.titulo,
+        contexto: params.pessoas.nome(item.colaboradorId),
+        situacao: item.situacao,
+        colaboradorId: item.colaboradorId,
         obraId: null,
         aba: "rh",
+        origem: item.origem,
+        origemLabel: item.origemLabel,
       },
     });
   }
+
   return linhas
     .sort(
       (a, b) =>
@@ -248,6 +256,7 @@ function montarPendencias(params: {
     )
     .map((linha) => linha.item);
 }
+
 
 function montarVencimentos(params: {
   hoje: string;
@@ -383,11 +392,12 @@ export function montarVisaoPortal(params: {
           .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id))
       : null;
   const pendencias =
-    params.requisitos !== null && params.documentosRh !== null
+    params.requisitos !== null && params.documentosRh !== null && params.colaboradores !== null
       ? montarPendencias({
           hoje: params.hoje,
           requisitos: params.requisitos,
           documentosRh: params.documentosRh,
+          colaboradores: params.colaboradores,
           obras: params.obras,
           pessoas,
         })

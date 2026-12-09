@@ -613,6 +613,7 @@ export async function executarGestaoPlataformas(params: {
 
   if (
     acao.acao === "solicitar_documento" ||
+    acao.acao === "marcar_documento_nao_aplicavel" ||
     acao.acao === "conferir_documento" ||
     acao.acao === "solicitar_reenvio"
   ) {
@@ -1274,12 +1275,62 @@ async function tratarDocumentoRh(params: {
   escopoClienteId: string;
   acao: Extract<
     AcaoGestaoPlataformas,
-    { acao: "solicitar_documento" | "conferir_documento" | "solicitar_reenvio" }
+    {
+      acao:
+        | "solicitar_documento"
+        | "marcar_documento_nao_aplicavel"
+        | "conferir_documento"
+        | "solicitar_reenvio";
+    }
   >;
   responsavel: string;
   agora: string;
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const { admin, escopoClienteId, acao, responsavel } = params;
+  if (acao.acao === "marcar_documento_nao_aplicavel") {
+    if (acao.categoria !== "cnh") {
+      return { ok: false, status: 400, error: "Somente a CNH pode ser marcada como não se aplica." };
+    }
+    const { colaboradores } = await listarColaboradoresPortal(escopoClienteId);
+    if (!colaboradores.some((linha) => linha.id === acao.colaboradorId.trim())) {
+      return { ok: false, status: 404, error: "Colaborador não encontrado." };
+    }
+    const { data, error } = await admin
+      .from("gestao_plataforma_documentos_rh")
+      .insert({
+        cliente_id: escopoClienteId,
+        colaborador_id: acao.colaboradorId.trim(),
+        identificacao: nomeCategoriaDocumentoRh("cnh") ?? "CNH",
+        categoria: "cnh",
+        origem: "navarro",
+        vigente: true,
+        situacao: "nao_aplicavel",
+        arquivo_path: null,
+        arquivo_nome: null,
+        enviado_em: params.agora,
+        enviado_por: responsavel,
+      })
+      .select("id")
+      .single();
+    if (error || !data) {
+      if (/nao_aplicavel|situacao/i.test(error?.message ?? "")) {
+        return {
+          ok: false,
+          status: 503,
+          error: "A estrutura de “Não se aplica” ainda não está aplicada no banco.",
+        };
+      }
+      return { ok: false, status: 409, error: "Não foi possível marcar a CNH como não se aplica." };
+    }
+    await registrarEventoDocumento({
+      admin,
+      clienteId: escopoClienteId,
+      documentoId: String(data.id),
+      situacao: "nao_aplicavel",
+      responsavel,
+    });
+    return { ok: true };
+  }
   if (acao.acao === "solicitar_documento") {
     const identificacaoInformada = acao.identificacao.trim();
     if (identificacaoInformada.length < 2) {
