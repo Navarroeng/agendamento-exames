@@ -701,7 +701,7 @@ export async function fichaPortalAgrovias(
   const precisaCursos = aba === "cursos";
   const precisaRh = aba === "rh" || aba === "asos";
 
-  const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, documentosRes] =
+  const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, treinamentosRes, documentosRes] =
     await Promise.all([
       precisaObras
         ? admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId)
@@ -742,6 +742,16 @@ export async function fichaPortalAgrovias(
             .select("id, curso_id, realizado_em, validade")
             .eq("cliente_id", clienteId)
             .eq("colaborador_id", colaborador.id)
+        : Promise.resolve({ data: [], error: null }),
+      precisaCursos
+        ? admin
+            .from("gestao_plataforma_treinamentos")
+            .select(
+              "id, codigo_nr, nome_treinamento, data_inicio, data_conclusao, carga_horaria_minutos, situacao, proximo_treinamento_em, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
+            )
+            .eq("cliente_id", clienteId)
+            .eq("colaborador_id", colaborador.id)
+            .eq("vigente", true)
         : Promise.resolve({ data: [], error: null }),
       precisaRh ? consultarDocumentosRhPortal(admin, clienteId, colaborador.id) : Promise.resolve({ data: [], error: null }),
     ]);
@@ -903,6 +913,41 @@ export async function fichaPortalAgrovias(
   }
 
   if (precisaCursos) {
+    const {
+      rotuloCargaHorariaMinutos,
+      SITUACAO_TREINAMENTO_NR_LABEL,
+    } = await import("@/lib/gestao-plataforma-treinamentos");
+    const treinamentosPublicados = (
+      treinamentosRes.error ? [] : ((treinamentosRes.data ?? []) as Record<string, unknown>[])
+    )
+      .filter((row) => {
+        const situacao = String(row.situacao ?? "");
+        return (
+          situacao === "aguardando_assinaturas" ||
+          situacao === "assinado" ||
+          situacao === "anexo_externo"
+        );
+      })
+      .map((row) => {
+        const situacao = String(row.situacao ?? "") as keyof typeof SITUACAO_TREINAMENTO_NR_LABEL;
+        const codigo = row.codigo_nr ? String(row.codigo_nr) : "";
+        const nome = String(row.nome_treinamento ?? "Treinamento");
+        return {
+          id: String(row.id),
+          nome: codigo ? `${codigo} — ${nome}` : nome,
+          realizadoEm: String(row.data_conclusao || row.data_inicio || "").slice(0, 10),
+          validade: row.proximo_treinamento_em
+            ? String(row.proximo_treinamento_em).slice(0, 10)
+            : null,
+          situacaoLabel: SITUACAO_TREINAMENTO_NR_LABEL[situacao] || situacao,
+          cargaHorariaLabel: rotuloCargaHorariaMinutos(
+            row.carga_horaria_minutos == null ? null : Number(row.carga_horaria_minutos)
+          ),
+          temArquivo: Boolean(
+            row.arquivo_assinado_path || row.arquivo_gerado_path || row.arquivo_externo_path
+          ),
+        };
+      });
     base.ficha.cursos = cursosVisiveisExternos({
       cursos: (cursosRes.data ?? []).map((row) => ({ id: String(row.id), nome: String(row.nome) })),
       certificados: (certificadosRes.data ?? []).map((row) => ({
@@ -911,6 +956,7 @@ export async function fichaPortalAgrovias(
         realizadoEm: String(row.realizado_em ?? "").slice(0, 10),
         validade: row.validade ? String(row.validade).slice(0, 10) : null,
       })),
+      treinamentos: treinamentosPublicados,
     });
   }
 
@@ -1018,6 +1064,56 @@ export async function urlDocumentoPortalAgrovias(documentoId: string, baixar = f
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
   const admin = createAdminClient();
+
+  if (documentoId.startsWith("treinamento:")) {
+    const id = documentoId.slice("treinamento:".length);
+    const { data } = await admin
+      .from("gestao_plataforma_treinamentos")
+      .select(
+        "arquivo_assinado_path, arquivo_assinado_nome, arquivo_gerado_path, arquivo_gerado_nome, arquivo_externo_path, arquivo_externo_nome, colaborador_id, situacao, vigente"
+      )
+      .eq("id", id)
+      .eq("cliente_id", acesso.acesso.clienteId)
+      .maybeSingle();
+    if (!data || data.vigente === false) {
+      return { ok: false as const, status: 404, error: "Certificado não encontrado." };
+    }
+    const situacao = String(data.situacao ?? "");
+    if (
+      situacao !== "aguardando_assinaturas" &&
+      situacao !== "assinado" &&
+      situacao !== "anexo_externo"
+    ) {
+      return { ok: false as const, status: 403, error: "Certificado ainda não publicado." };
+    }
+    const colaborador = await colaboradorDoEscopo(
+      acesso.acesso.clienteId,
+      String(data.colaborador_id)
+    );
+    if (!colaborador) {
+      return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
+    }
+    const path = String(
+      data.arquivo_assinado_path || data.arquivo_gerado_path || data.arquivo_externo_path || ""
+    );
+    const nome = String(
+      data.arquivo_assinado_nome ||
+        data.arquivo_gerado_nome ||
+        data.arquivo_externo_nome ||
+        "certificado.pdf"
+    );
+    if (!path || !path.startsWith(`${acesso.acesso.clienteId}/`)) {
+      return { ok: false as const, status: 404, error: "Arquivo não encontrado." };
+    }
+    const { data: assinado, error } = await admin.storage
+      .from(BUCKET)
+      .createSignedUrl(path, 120, baixar ? { download: nome } : undefined);
+    if (error || !assinado?.signedUrl) {
+      return { ok: false as const, status: 404, error: "Arquivo não encontrado." };
+    }
+    return { ok: true as const, url: assinado.signedUrl };
+  }
+
   const { data } = await admin
     .from("gestao_plataforma_documentos_rh")
     .select("arquivo_path, arquivo_nome, colaborador_id, cliente_id")

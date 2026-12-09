@@ -803,7 +803,25 @@ export type AcaoGestaoPlataformas =
       liberadoEm: string;
       responsavel: string;
     }
-  | { acao: "salvar_curso"; id?: string; nome: string; valorCentavos: number }
+  | {
+      acao: "salvar_curso";
+      id?: string;
+      nome: string;
+      valorCentavos: number;
+      codigo?: string | null;
+      tituloTreinamento?: string | null;
+      conteudoProgramatico?: string | null;
+      cargaHorariaMinutos?: number | null;
+      cargaHorariaTeoriaMinutos?: number | null;
+      cargaHorariaPraticaMinutos?: number | null;
+      tipoTreinamento?: "inicial" | "periodico" | "eventual" | null;
+      modalidade?: string | null;
+      periodicidadeMeses?: number | null;
+      instrutores?: { nome: string; qualificacao: string }[];
+      responsavelTecnicoNome?: string | null;
+      responsavelTecnicoQualificacao?: string | null;
+      organizacaoMinistrante?: string | null;
+    }
   | { acao: "inativar_curso"; id: string }
   | { acao: "reativar_curso"; id: string }
   | {
@@ -825,6 +843,19 @@ export type CursoCatalogo = {
   nome: string;
   valorCentavos: number;
   inativadoEm: string | null;
+  codigo?: string | null;
+  tituloTreinamento?: string | null;
+  conteudoProgramatico?: string | null;
+  cargaHorariaMinutos?: number | null;
+  cargaHorariaTeoriaMinutos?: number | null;
+  cargaHorariaPraticaMinutos?: number | null;
+  tipoTreinamento?: "inicial" | "periodico" | "eventual" | null;
+  modalidade?: string | null;
+  periodicidadeMeses?: number | null;
+  instrutores?: { nome: string; qualificacao: string }[];
+  responsavelTecnicoNome?: string | null;
+  responsavelTecnicoQualificacao?: string | null;
+  organizacaoMinistrante?: string | null;
 };
 
 export type CertificadoRegistro = {
@@ -916,10 +947,31 @@ export function centavosDeReais(
 export function validarCursoEntrada(input: {
   nome: string;
   valorCentavos: number;
+  tipoTreinamento?: string | null;
+  cargaHorariaMinutos?: number | null;
+  periodicidadeMeses?: number | null;
 }): string | null {
-  if (input.nome.trim().length < 2) return "Informe o nome do curso.";
+  if (input.nome.trim().length < 2) return "Informe o nome da NR ou do treinamento.";
   if (!Number.isInteger(input.valorCentavos) || input.valorCentavos < 0) {
     return "Informe o valor do curso em reais.";
+  }
+  if (
+    input.tipoTreinamento &&
+    !["inicial", "periodico", "eventual"].includes(input.tipoTreinamento)
+  ) {
+    return "Tipo de treinamento inválido.";
+  }
+  if (
+    input.cargaHorariaMinutos != null &&
+    (!Number.isInteger(input.cargaHorariaMinutos) || input.cargaHorariaMinutos <= 0)
+  ) {
+    return "Informe a carga horária em minutos.";
+  }
+  if (
+    input.periodicidadeMeses != null &&
+    (!Number.isInteger(input.periodicidadeMeses) || input.periodicidadeMeses <= 0)
+  ) {
+    return "Informe a periodicidade em meses.";
   }
   return null;
 }

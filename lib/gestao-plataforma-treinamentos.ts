@@ -1,0 +1,301 @@
+/** Treinamentos NR da Gestão AgroVias — tipos e regras de apresentação/emissão. */
+
+export const TIPOS_TREINAMENTO_NR = ["inicial", "periodico", "eventual"] as const;
+export type TipoTreinamentoNr = (typeof TIPOS_TREINAMENTO_NR)[number];
+
+export const TIPO_TREINAMENTO_NR_LABEL: Record<TipoTreinamentoNr, string> = {
+  inicial: "Inicial",
+  periodico: "Periódico",
+  eventual: "Eventual",
+};
+
+export const SITUACOES_TREINAMENTO_NR = [
+  "rascunho",
+  "concluido",
+  "aguardando_assinaturas",
+  "assinado",
+  "anexo_externo",
+] as const;
+export type SituacaoTreinamentoNr = (typeof SITUACOES_TREINAMENTO_NR)[number];
+
+export const SITUACAO_TREINAMENTO_NR_LABEL: Record<SituacaoTreinamentoNr, string> = {
+  rascunho: "Rascunho",
+  concluido: "Concluído",
+  aguardando_assinaturas: "Aguardando assinaturas",
+  assinado: "Assinado",
+  anexo_externo: "Certificado anexado",
+};
+
+export type InstrutorTreinamentoNr = {
+  nome: string;
+  qualificacao: string;
+};
+
+export type CursoCatalogoNr = {
+  id: string;
+  nome: string;
+  valorCentavos: number;
+  inativadoEm: string | null;
+  codigo: string | null;
+  tituloTreinamento: string | null;
+  conteudoProgramatico: string | null;
+  cargaHorariaMinutos: number | null;
+  cargaHorariaTeoriaMinutos: number | null;
+  cargaHorariaPraticaMinutos: number | null;
+  tipoTreinamento: TipoTreinamentoNr | null;
+  modalidade: string | null;
+  periodicidadeMeses: number | null;
+  instrutores: InstrutorTreinamentoNr[];
+  responsavelTecnicoNome: string | null;
+  responsavelTecnicoQualificacao: string | null;
+  organizacaoMinistrante: string | null;
+};
+
+export type TreinamentoNrRegistro = {
+  id: string;
+  colaboradorId: string;
+  cursoId: string | null;
+  situacao: SituacaoTreinamentoNr;
+  codigoNr: string | null;
+  nomeTreinamento: string;
+  conteudoProgramatico: string | null;
+  dataInicio: string | null;
+  dataConclusao: string | null;
+  cargaHorariaMinutos: number | null;
+  localRealizacao: string | null;
+  tipoTreinamento: TipoTreinamentoNr | null;
+  modalidade: string | null;
+  instrutores: InstrutorTreinamentoNr[];
+  responsavelTecnicoNome: string | null;
+  responsavelTecnicoQualificacao: string | null;
+  organizacaoMinistrante: string | null;
+  proximoTreinamentoEm: string | null;
+  numeroCertificado: string | null;
+  emitidoEm: string | null;
+  versao: number;
+  vigente: boolean;
+  arquivoGeradoPath: string | null;
+  arquivoGeradoNome: string | null;
+  arquivoAssinadoPath: string | null;
+  arquivoAssinadoNome: string | null;
+  arquivoExternoPath: string | null;
+  arquivoExternoNome: string | null;
+};
+
+export type SnapshotCertificadoNr = {
+  codigoNr: string;
+  nomeTreinamento: string;
+  conteudoProgramatico: string;
+  dataInicio: string;
+  dataConclusao: string;
+  cargaHorariaMinutos: number;
+  localRealizacao: string;
+  tipoTreinamento: TipoTreinamentoNr;
+  modalidade: string;
+  instrutores: InstrutorTreinamentoNr[];
+  responsavelTecnicoNome: string;
+  responsavelTecnicoQualificacao: string;
+  organizacaoMinistrante: string;
+  colaboradorNome: string;
+  colaboradorCpf: string;
+  empresaNome: string;
+  empresaDocumento: string;
+  numeroCertificado: string;
+  emitidoEm: string;
+  aviso:
+    | "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades."
+    | "Documento emitido para registro da capacitação. Não constitui autorização automática para executar atividades.";
+};
+
+export function parseInstrutoresNr(valor: unknown): InstrutorTreinamentoNr[] {
+  if (!Array.isArray(valor)) return [];
+  return valor
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      const nome = String(row.nome ?? "").trim();
+      const qualificacao = String(row.qualificacao ?? "").trim();
+      if (!nome) return null;
+      return { nome, qualificacao };
+    })
+    .filter((item): item is InstrutorTreinamentoNr => Boolean(item));
+}
+
+export function rotuloCargaHorariaMinutos(minutos: number | null | undefined): string {
+  if (!minutos || minutos <= 0) return "Não informada";
+  const horas = Math.floor(minutos / 60);
+  const resto = minutos % 60;
+  if (horas === 0) return `${resto} min`;
+  if (resto === 0) return `${horas} h`;
+  return `${horas} h ${resto} min`;
+}
+
+export function calcularProximoTreinamento(
+  dataConclusao: string | null | undefined,
+  periodicidadeMeses: number | null | undefined
+): string | null {
+  if (!dataConclusao || !periodicidadeMeses || periodicidadeMeses <= 0) return null;
+  const base = new Date(`${dataConclusao}T12:00:00`);
+  if (Number.isNaN(base.getTime())) return null;
+  base.setMonth(base.getMonth() + periodicidadeMeses);
+  const y = base.getFullYear();
+  const m = String(base.getMonth() + 1).padStart(2, "0");
+  const d = String(base.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function pendenciasEmissaoCertificado(input: {
+  situacao: SituacaoTreinamentoNr;
+  nomeTreinamento: string;
+  codigoNr: string | null;
+  conteudoProgramatico: string | null;
+  dataInicio: string | null;
+  dataConclusao: string | null;
+  cargaHorariaMinutos: number | null;
+  localRealizacao: string | null;
+  tipoTreinamento: TipoTreinamentoNr | null;
+  modalidade: string | null;
+  instrutores: InstrutorTreinamentoNr[];
+  responsavelTecnicoNome: string | null;
+  responsavelTecnicoQualificacao: string | null;
+  organizacaoMinistrante: string | null;
+}): string[] {
+  const faltas: string[] = [];
+  if (input.situacao === "rascunho") {
+    faltas.push("Confirme a conclusão do treinamento antes de emitir o certificado.");
+  }
+  if (!input.nomeTreinamento.trim()) faltas.push("Nome do treinamento");
+  if (!input.codigoNr?.trim()) faltas.push("Código da NR");
+  if (!input.conteudoProgramatico?.trim()) faltas.push("Conteúdo programático");
+  if (!input.dataInicio) faltas.push("Data de início");
+  if (!input.dataConclusao) faltas.push("Data de conclusão");
+  if (!input.cargaHorariaMinutos || input.cargaHorariaMinutos <= 0) {
+    faltas.push("Carga horária");
+  }
+  if (!input.localRealizacao?.trim()) faltas.push("Local de realização");
+  if (!input.tipoTreinamento) faltas.push("Tipo do treinamento");
+  if (!input.modalidade?.trim()) faltas.push("Modalidade");
+  if (input.instrutores.length === 0) faltas.push("Instrutor(es)");
+  if (input.instrutores.some((item) => !item.qualificacao.trim())) {
+    faltas.push("Qualificação do(s) instrutor(es)");
+  }
+  if (!input.responsavelTecnicoNome?.trim()) faltas.push("Responsável técnico");
+  if (!input.responsavelTecnicoQualificacao?.trim()) {
+    faltas.push("Qualificação do responsável técnico");
+  }
+  if (!input.organizacaoMinistrante?.trim()) {
+    faltas.push("Organização que ministrou o treinamento");
+  }
+  if (
+    input.dataInicio &&
+    input.dataConclusao &&
+    input.dataConclusao < input.dataInicio
+  ) {
+    faltas.push("Data de conclusão anterior ao início");
+  }
+  return faltas;
+}
+
+export function aptoParaEmitirCertificado(
+  input: Parameters<typeof pendenciasEmissaoCertificado>[0]
+): boolean {
+  return (
+    (input.situacao === "concluido" ||
+      input.situacao === "aguardando_assinaturas" ||
+      input.situacao === "assinado") &&
+    pendenciasEmissaoCertificado(input).length === 0
+  );
+}
+
+export function pendenciasRascunhoTreinamento(input: {
+  cursoId: string | null;
+  nomeTreinamento: string;
+  dataInicio: string | null;
+}): string[] {
+  const faltas: string[] = [];
+  if (!input.cursoId && !input.nomeTreinamento.trim()) {
+    faltas.push("Selecione a NR/treinamento do catálogo ou informe o nome.");
+  }
+  if (!input.dataInicio) faltas.push("Data de início");
+  return faltas;
+}
+
+export function rotuloCatalogoNr(curso: {
+  codigo?: string | null;
+  tituloTreinamento?: string | null;
+  nome: string;
+}): string {
+  const codigo = curso.codigo?.trim();
+  const titulo = curso.tituloTreinamento?.trim();
+  if (codigo && titulo) return `${codigo} — ${titulo}`;
+  if (codigo) return `${codigo} — ${curso.nome}`;
+  return curso.nome;
+}
+
+function textoLinha(valor: unknown): string {
+  return String(valor ?? "").trim();
+}
+
+function dataLinha(valor: unknown): string | null {
+  const bruto = textoLinha(valor);
+  return /^\d{4}-\d{2}-\d{2}$/.test(bruto) ? bruto : null;
+}
+
+function tipoLinha(valor: unknown): TipoTreinamentoNr | null {
+  const bruto = textoLinha(valor);
+  return bruto === "inicial" || bruto === "periodico" || bruto === "eventual" ? bruto : null;
+}
+
+function situacaoLinha(valor: unknown): SituacaoTreinamentoNr {
+  const bruto = textoLinha(valor);
+  if (
+    bruto === "rascunho" ||
+    bruto === "concluido" ||
+    bruto === "aguardando_assinaturas" ||
+    bruto === "assinado" ||
+    bruto === "anexo_externo"
+  ) {
+    return bruto;
+  }
+  return "rascunho";
+}
+
+export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNrRegistro {
+  return {
+    id: String(row.id),
+    colaboradorId: textoLinha(row.colaborador_id),
+    cursoId: row.curso_id ? String(row.curso_id) : null,
+    situacao: situacaoLinha(row.situacao),
+    codigoNr: row.codigo_nr ? textoLinha(row.codigo_nr) : null,
+    nomeTreinamento: textoLinha(row.nome_treinamento) || "Treinamento",
+    conteudoProgramatico: row.conteudo_programatico ? textoLinha(row.conteudo_programatico) : null,
+    dataInicio: dataLinha(row.data_inicio),
+    dataConclusao: dataLinha(row.data_conclusao),
+    cargaHorariaMinutos:
+      row.carga_horaria_minutos == null ? null : Number(row.carga_horaria_minutos) || null,
+    localRealizacao: row.local_realizacao ? textoLinha(row.local_realizacao) : null,
+    tipoTreinamento: tipoLinha(row.tipo_treinamento),
+    modalidade: row.modalidade ? textoLinha(row.modalidade) : null,
+    instrutores: parseInstrutoresNr(row.instrutores),
+    responsavelTecnicoNome: row.responsavel_tecnico_nome
+      ? textoLinha(row.responsavel_tecnico_nome)
+      : null,
+    responsavelTecnicoQualificacao: row.responsavel_tecnico_qualificacao
+      ? textoLinha(row.responsavel_tecnico_qualificacao)
+      : null,
+    organizacaoMinistrante: row.organizacao_ministrante
+      ? textoLinha(row.organizacao_ministrante)
+      : null,
+    proximoTreinamentoEm: dataLinha(row.proximo_treinamento_em),
+    numeroCertificado: row.numero_certificado ? textoLinha(row.numero_certificado) : null,
+    emitidoEm: row.emitido_em ? String(row.emitido_em) : null,
+    versao: Number(row.versao) || 1,
+    vigente: row.vigente !== false,
+    arquivoGeradoPath: row.arquivo_gerado_path ? textoLinha(row.arquivo_gerado_path) : null,
+    arquivoGeradoNome: row.arquivo_gerado_nome ? textoLinha(row.arquivo_gerado_nome) : null,
+    arquivoAssinadoPath: row.arquivo_assinado_path ? textoLinha(row.arquivo_assinado_path) : null,
+    arquivoAssinadoNome: row.arquivo_assinado_nome ? textoLinha(row.arquivo_assinado_nome) : null,
+    arquivoExternoPath: row.arquivo_externo_path ? textoLinha(row.arquivo_externo_path) : null,
+    arquivoExternoNome: row.arquivo_externo_nome ? textoLinha(row.arquivo_externo_nome) : null,
+  };
+}

@@ -101,6 +101,7 @@ type Painel = {
   colaboradores: ClienteColaboradorLinha[];
   cursos: CursoCatalogo[];
   certificados: CertificadoRegistro[];
+  treinamentos?: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos: DocumentoRhEvento[];
   acessosExternos: AcessoExternoRegistro[];
@@ -988,6 +989,7 @@ export function GestaoPlataformasPage() {
           }))}
           cursos={painel.cursos}
           certificados={painel.certificados}
+          treinamentos={painel.treinamentos ?? []}
           documentosRh={painel.documentosRh}
           documentosRhEventos={painel.documentosRhEventos}
           eventos={eventos}

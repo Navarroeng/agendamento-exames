@@ -133,7 +133,16 @@ type Ficha = {
   asosAssinados?: LinhaAsoAssinadoFicha[];
   agendamentosAso?: { id: string; tipoExame: string; dataIso: string | null; situacao: string }[];
   esocial?: EsocialFicha[];
-  cursos?: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
+  cursos?: {
+    id: string;
+    nome: string;
+    realizadoEm: string;
+    validade: string | null;
+    origem?: "legado" | "treinamento";
+    situacaoLabel?: string;
+    cargaHorariaLabel?: string;
+    temArquivo?: boolean;
+  }[];
   documentos?: Documento[];
 };
 
@@ -1128,7 +1137,11 @@ function FichaPortalColaborador({
             ) : null}
             {!carregandoAba && !erroAba && aba === "cursos" ? (
               <div role="tabpanel" id="portal-ficha-painel-cursos" aria-labelledby="portal-ficha-aba-cursos">
-                {abaPronta ? <PainelCursos ficha={ficha} /> : <SkeletonPainel />}
+                {abaPronta ? (
+                  <PainelCursos ficha={ficha} onAbrirArquivo={onAbrirArquivo} />
+                ) : (
+                  <SkeletonPainel />
+                )}
               </div>
             ) : null}
             {!carregandoAba && !erroAba && aba === "rh" ? (
@@ -1222,18 +1235,60 @@ function PainelObras({ ficha }: { ficha: Ficha }) {
   );
 }
 
-function PainelCursos({ ficha }: { ficha: Ficha }) {
+function PainelCursos({
+  ficha,
+  onAbrirArquivo,
+}: {
+  ficha: Ficha;
+  onAbrirArquivo?: (id: string, baixar: boolean) => Promise<unknown>;
+}) {
   const cursos = ficha.cursos ?? [];
   return (
     <section className="rounded-2xl border border-[#E6EAF2] bg-white p-4">
-      <ul className="space-y-2">
+      <ul className="space-y-3">
         {cursos.map((curso) => (
           <li key={curso.id} className="text-sm">
             <p className="font-semibold text-[#101D4A]">{curso.nome}</p>
             <p className="text-xs text-slate-500">
               {formatDateIsoToBR(curso.realizadoEm)}
-              {curso.validade ? ` · validade ${formatDateIsoToBR(curso.validade)}` : " · validade não informada"}
+              {curso.validade ? ` · próximo ${formatDateIsoToBR(curso.validade)}` : ""}
+              {curso.situacaoLabel ? ` · ${curso.situacaoLabel}` : ""}
+              {curso.cargaHorariaLabel ? ` · ${curso.cargaHorariaLabel}` : ""}
             </p>
+            {curso.origem === "treinamento" && curso.temArquivo && onAbrirArquivo ? (
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="rounded-xl border border-[#DCE5F4] bg-white px-3 py-1.5 text-xs font-medium text-[#101D4A]"
+                  onClick={() => {
+                    void onAbrirArquivo(`treinamento:${curso.id}`, false).then((resultado) => {
+                      const url =
+                        resultado && typeof resultado === "object" && "url" in resultado
+                          ? String((resultado as { url?: string | null }).url ?? "")
+                          : "";
+                      if (url) window.open(url, "_blank", "noopener,noreferrer");
+                    });
+                  }}
+                >
+                  Visualizar
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl border border-[#DCE5F4] bg-white px-3 py-1.5 text-xs font-medium text-[#101D4A]"
+                  onClick={() => {
+                    void onAbrirArquivo(`treinamento:${curso.id}`, true).then((resultado) => {
+                      const url =
+                        resultado && typeof resultado === "object" && "url" in resultado
+                          ? String((resultado as { url?: string | null }).url ?? "")
+                          : "";
+                      if (url) window.open(url, "_blank", "noopener,noreferrer");
+                    });
+                  }}
+                >
+                  Baixar
+                </button>
+              </div>
+            ) : null}
           </li>
         ))}
         {cursos.length === 0 ? <li className="text-sm text-slate-500">Nenhuma NR registrada.</li> : null}

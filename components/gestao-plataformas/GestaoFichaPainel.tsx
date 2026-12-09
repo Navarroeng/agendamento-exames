@@ -72,6 +72,7 @@ function PainelObra({
   liberacoesAbertas,
   cursos,
   certificados,
+  treinamentos = [],
   documentosRh,
   eventos,
   colaboradores,
@@ -99,6 +100,7 @@ function PainelObra({
   liberacoesAbertas: { obraId: string; colaboradorId: string }[];
   cursos: CursoCatalogo[];
   certificados: CertificadoRegistro[];
+  treinamentos?: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos?: DocumentoRhEvento[];
   eventos: Evento[];
@@ -666,6 +668,7 @@ export function GestaoFichaPainel(
           liberacoesAbertas={props.liberacoesAbertas}
           cursos={props.cursos}
           certificados={props.certificados}
+          treinamentos={props.treinamentos}
           documentosRh={props.documentosRh}
           documentosRhEventos={props.documentosRhEventos}
           salvando={props.salvando}

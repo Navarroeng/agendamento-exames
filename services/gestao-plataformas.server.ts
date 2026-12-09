@@ -43,6 +43,10 @@ import {
 } from "@/lib/gestao-plataformas";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  mapTreinamentoNrRow,
+  parseInstrutoresNr,
+} from "@/lib/gestao-plataforma-treinamentos";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { listarPublicacoesInternas } from "@/services/portal-agrovias-publicacoes.server";
 
@@ -87,6 +91,7 @@ export type PainelGestaoPlataformas = {
   colaboradores: ClienteColaboradorLinha[];
   cursos: CursoCatalogo[];
   certificados: CertificadoRegistro[];
+  treinamentos: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos: DocumentoRhEvento[];
   acessosExternos: AcessoExternoRegistro[];
@@ -333,6 +338,7 @@ export async function carregarGestaoPlataformas(params: {
     liberacoesRes,
     cursosRes,
     certificadosRes,
+    treinamentosRes,
     documentosRes,
     documentosEventosRes,
     acessosRes,
@@ -379,7 +385,9 @@ export async function carregarGestaoPlataformas(params: {
       .order("liberado_em", { ascending: false }),
     admin
       .from("gestao_plataforma_cursos")
-      .select("id, nome, valor_centavos, inativado_em")
+      .select(
+        "id, nome, valor_centavos, inativado_em, codigo, titulo_treinamento, conteudo_programatico, carga_horaria_minutos, carga_horaria_teoria_minutos, carga_horaria_pratica_minutos, tipo_treinamento, modalidade, periodicidade_meses, instrutores, responsavel_tecnico_nome, responsavel_tecnico_qualificacao, organizacao_ministrante"
+      )
       .eq("cliente_id", clienteId)
       .order("nome"),
     admin
@@ -389,6 +397,12 @@ export async function carregarGestaoPlataformas(params: {
       )
       .eq("cliente_id", clienteId)
       .order("realizado_em", { ascending: false }),
+    admin
+      .from("gestao_plataforma_treinamentos")
+      .select("*")
+      .eq("cliente_id", clienteId)
+      .eq("vigente", true)
+      .order("criado_em", { ascending: false }),
     consultarDocumentosRhGestao(admin, clienteId),
     admin
       .from("gestao_plataforma_documento_rh_eventos")
@@ -437,6 +451,23 @@ export async function carregarGestaoPlataformas(params: {
       : null
     : ((acessosRes.data ?? []) as Record<string, unknown>[]);
 
+  let cursosData = (cursosRes.data ?? null) as Record<string, unknown>[] | null;
+  let cursosErro = cursosRes.error;
+  if (cursosErro && /codigo|titulo_treinamento|conteudo_programatico|schema cache|column/i.test(cursosErro.message ?? "")) {
+    const legadoCursos = await admin
+      .from("gestao_plataforma_cursos")
+      .select("id, nome, valor_centavos, inativado_em")
+      .eq("cliente_id", clienteId)
+      .order("nome");
+    cursosData = (legadoCursos.data ?? null) as Record<string, unknown>[] | null;
+    cursosErro = legadoCursos.error;
+  }
+  const treinamentosData = treinamentosRes.error
+    ? tabelaAusente(treinamentosRes.error)
+      ? []
+      : null
+    : ((treinamentosRes.data ?? []) as Record<string, unknown>[]);
+
   const consulta = [
     plataformasRes.error,
     obrasRes.error,
@@ -444,8 +475,9 @@ export async function carregarGestaoPlataformas(params: {
     requisitosRes.error,
     eventosRes.error,
     liberacoesRes.error,
-    cursosRes.error,
+    cursosErro,
     certificadosRes.error,
+    treinamentosData === null ? treinamentosRes.error : null,
     documentosErro,
     eventosDocumento === null ? documentosEventosRes.error : null,
     acessos === null ? acessosRes.error : null,
@@ -489,11 +521,45 @@ export async function carregarGestaoPlataformas(params: {
         mapLiberacao
       ),
       colaboradores: colaboradoresRes.colaboradores,
-      cursos: ((cursosRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
+      cursos: ((cursosData ?? []) as Record<string, unknown>[]).map((row) => ({
         id: String(row.id),
         nome: texto(row.nome),
         valorCentavos: Number(row.valor_centavos) || 0,
         inativadoEm: row.inativado_em ? String(row.inativado_em) : null,
+        codigo: row.codigo ? texto(row.codigo) : null,
+        tituloTreinamento: row.titulo_treinamento ? texto(row.titulo_treinamento) : null,
+        conteudoProgramatico: row.conteudo_programatico
+          ? texto(row.conteudo_programatico)
+          : null,
+        cargaHorariaMinutos:
+          row.carga_horaria_minutos == null ? null : Number(row.carga_horaria_minutos) || null,
+        cargaHorariaTeoriaMinutos:
+          row.carga_horaria_teoria_minutos == null
+            ? null
+            : Number(row.carga_horaria_teoria_minutos) || null,
+        cargaHorariaPraticaMinutos:
+          row.carga_horaria_pratica_minutos == null
+            ? null
+            : Number(row.carga_horaria_pratica_minutos) || null,
+        tipoTreinamento:
+          row.tipo_treinamento === "inicial" ||
+          row.tipo_treinamento === "periodico" ||
+          row.tipo_treinamento === "eventual"
+            ? row.tipo_treinamento
+            : null,
+        modalidade: row.modalidade ? texto(row.modalidade) : null,
+        periodicidadeMeses:
+          row.periodicidade_meses == null ? null : Number(row.periodicidade_meses) || null,
+        instrutores: parseInstrutoresNr(row.instrutores),
+        responsavelTecnicoNome: row.responsavel_tecnico_nome
+          ? texto(row.responsavel_tecnico_nome)
+          : null,
+        responsavelTecnicoQualificacao: row.responsavel_tecnico_qualificacao
+          ? texto(row.responsavel_tecnico_qualificacao)
+          : null,
+        organizacaoMinistrante: row.organizacao_ministrante
+          ? texto(row.organizacao_ministrante)
+          : null,
       })),
       certificados: ((certificadosRes.data ?? []) as Record<string, unknown>[]).map(
         (row) => ({
@@ -506,6 +572,7 @@ export async function carregarGestaoPlataformas(params: {
           arquivoPath: row.arquivo_path ? texto(row.arquivo_path) : null,
         })
       ),
+      treinamentos: (treinamentosData ?? []).map(mapTreinamentoNrRow),
       documentosRh: ((documentosData ?? []) as Record<string, unknown>[]).map(
         (row) => ({
           id: String(row.id),
@@ -959,6 +1026,20 @@ export async function executarGestaoPlataformas(params: {
     const payload = {
       nome: acao.nome.trim(),
       valor_centavos: acao.valorCentavos,
+      codigo: acao.codigo?.trim() || null,
+      titulo_treinamento: acao.tituloTreinamento?.trim() || null,
+      conteudo_programatico: acao.conteudoProgramatico?.trim() || null,
+      carga_horaria_minutos: acao.cargaHorariaMinutos ?? null,
+      carga_horaria_teoria_minutos: acao.cargaHorariaTeoriaMinutos ?? null,
+      carga_horaria_pratica_minutos: acao.cargaHorariaPraticaMinutos ?? null,
+      tipo_treinamento: acao.tipoTreinamento ?? null,
+      modalidade: acao.modalidade?.trim() || null,
+      periodicidade_meses: acao.periodicidadeMeses ?? null,
+      instrutores: acao.instrutores ?? [],
+      responsavel_tecnico_nome: acao.responsavelTecnicoNome?.trim() || null,
+      responsavel_tecnico_qualificacao:
+        acao.responsavelTecnicoQualificacao?.trim() || null,
+      organizacao_ministrante: acao.organizacaoMinistrante?.trim() || null,
       atualizado_em: agora,
     };
     const { error } = acao.id
@@ -972,6 +1053,14 @@ export async function executarGestaoPlataformas(params: {
           cliente_id: escopo.clienteId,
         });
     if (error) {
+      if (/codigo|titulo_treinamento|schema cache|column/i.test(error.message ?? "")) {
+        return {
+          ok: false,
+          status: 503,
+          error:
+            "Aplique a migration 177 antes de cadastrar os campos enriquecidos das NRs.",
+        };
+      }
       return {
         ok: false,
         status: 409,
