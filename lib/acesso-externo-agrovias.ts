@@ -21,10 +21,20 @@ export type AgendamentoExterno = {
 };
 
 export type CursoExterno = {
+  // id do certificado legado ou do treinamento publicado
+  origem?: "legado" | "treinamento";
+  situacaoLabel?: string;
+  cargaHorariaLabel?: string;
+  periodoLabel?: string;
+  temArquivo?: boolean;
   id: string;
   nome: string;
   realizadoEm: string;
+  /** Vencimento do certificado (ou validade do anexo legado). */
   validade: string | null;
+  emitidoEm?: string | null;
+  /** Periodicidade operacional; distinto do vencimento do certificado. */
+  proximoTreinamentoEm?: string | null;
 };
 
 const SITUACAO_EXAME: Record<string, string> = {
@@ -164,13 +174,41 @@ export function cursosVisiveisExternos(params: {
     realizadoEm: string;
     validade: string | null;
   }[];
+  treinamentos?: readonly {
+    id: string;
+    nome: string;
+    realizadoEm: string;
+    /** Vencimento do certificado (12 meses após emissão). */
+    validade: string | null;
+    emitidoEm?: string | null;
+    proximoTreinamentoEm?: string | null;
+    situacaoLabel: string;
+    cargaHorariaLabel?: string;
+    temArquivo: boolean;
+  }[];
 }): CursoExterno[] {
-  return params.certificados.map((certificado) => ({
+  const legados = params.certificados.map((certificado) => ({
     id: certificado.id,
+    origem: "legado" as const,
     nome:
       params.cursos.find((curso) => curso.id === certificado.cursoId)?.nome ??
       "Curso",
     realizadoEm: certificado.realizadoEm,
     validade: certificado.validade,
+    situacaoLabel: "Certificado anexado",
+    temArquivo: false,
   }));
+  const publicados = (params.treinamentos ?? []).map((item) => ({
+    id: item.id,
+    origem: "treinamento" as const,
+    nome: item.nome,
+    realizadoEm: item.realizadoEm,
+    validade: item.validade,
+    emitidoEm: item.emitidoEm ?? null,
+    proximoTreinamentoEm: item.proximoTreinamentoEm ?? null,
+    situacaoLabel: item.situacaoLabel,
+    cargaHorariaLabel: item.cargaHorariaLabel,
+    temArquivo: item.temArquivo,
+  }));
+  return [...publicados, ...legados];
 }

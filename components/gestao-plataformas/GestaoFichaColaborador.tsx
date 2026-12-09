@@ -12,13 +12,13 @@ import {
   FichaSecaoObrasVinculadas,
   type PeriodoFichaVisao,
 } from "@/components/ficha-colaborador/FichaObrasPeriodos";
+import { GestaoFichaTreinamentos } from "@/components/gestao-plataformas/GestaoFichaTreinamentos";
 import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
-import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
+import type { TreinamentoNrRegistro } from "@/lib/gestao-plataforma-treinamentos";
 import {
   alocacaoEmAndamento,
-  cursoAtivo,
   obrasDisponiveisParaColaborador,
   plataformaDaObra,
   rotuloSituacaoPeriodo,
@@ -115,6 +115,7 @@ export function GestaoFichaColaborador({
   liberacoesAbertas,
   cursos,
   certificados,
+  treinamentos = [],
   documentosRh,
   salvando,
   escBloqueado = false,
@@ -134,6 +135,7 @@ export function GestaoFichaColaborador({
   liberacoesAbertas: { obraId: string; colaboradorId: string }[];
   cursos: CursoCatalogo[];
   certificados: CertificadoRegistro[];
+  treinamentos?: TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos?: DocumentoRhEvento[];
   salvando: boolean;
@@ -157,9 +159,6 @@ export function GestaoFichaColaborador({
   const [obrasEscolhidas, setObrasEscolhidas] = useState<string[]>([]);
   const [inicioVinculo, setInicioVinculo] = useState("");
   const [fimVinculo, setFimVinculo] = useState("");
-  const [cursoId, setCursoId] = useState("");
-  const [realizadoEm, setRealizadoEm] = useState("");
-  const [validade, setValidade] = useState("");
   const [proximos, setProximos] = useState<ExameLinha[]>(examesIniciais?.proximos ?? []);
   const [realizados, setRealizados] = useState<ExameLinha[]>(examesIniciais?.realizados ?? []);
   const [atendimentos, setAtendimentos] = useState<{
@@ -188,9 +187,6 @@ export function GestaoFichaColaborador({
     setObrasEscolhidas([]);
     setInicioVinculo("");
     setFimVinculo("");
-    setCursoId("");
-    setRealizadoEm("");
-    setValidade("");
     setAtendimentos(null);
     setEsocial([]);
     setExamesPedido(0);
@@ -321,9 +317,6 @@ export function GestaoFichaColaborador({
     liberacoesAbertas,
     colaboradorId: colaborador.id,
   });
-  const certificadosPessoa = certificados.filter(
-    (item) => item.colaboradorId === colaborador.id
-  );
   const documentosPessoa = documentosRh.filter(
     (item) => item.colaboradorId === colaborador.id
   );
@@ -353,38 +346,6 @@ export function GestaoFichaColaborador({
     agendamentos: agendamentosAso,
     documentos: documentosAsoFonte,
   });
-
-  async function enviarArquivo(tipo: "certificado" | "rh", arquivo: File) {
-    const dados = new FormData();
-    dados.set("tipo", tipo);
-    dados.set("colaboradorId", colaborador.id);
-    dados.set("arquivo", arquivo);
-    dados.set("cursoId", cursoId);
-    dados.set("realizadoEm", realizadoEm);
-    dados.set("validade", validade);
-    const resposta = await fetch("/api/gestao-plataformas/anexos", {
-      method: "POST",
-      body: dados,
-    });
-    const json = (await resposta.json()) as { error?: string; escopo?: { clienteId: string } };
-    if (!resposta.ok) {
-      window.alert(json.error || "Não foi possível guardar o arquivo.");
-      return;
-    }
-    onRecarregar(json);
-  }
-
-  async function abrirArquivo(tipo: "certificado" | "rh", id: string) {
-    const resposta = await fetch(
-      `/api/gestao-plataformas/anexos?tipo=${tipo}&id=${encodeURIComponent(id)}`
-    );
-    const json = (await resposta.json()) as { url?: string; error?: string };
-    if (!resposta.ok || !json.url) {
-      window.alert(json.error || "Não foi possível abrir o arquivo.");
-      return;
-    }
-    window.open(json.url, "_blank", "noopener,noreferrer");
-  }
 
   if (!caixa) return null;
 
@@ -664,65 +625,16 @@ export function GestaoFichaColaborador({
           ) : null}
 
           {aba === "cursos" ? (
-            <section
-              role="tabpanel"
-              id="ficha-painel-cursos"
-              aria-labelledby="ficha-aba-cursos"
-              className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm"
-            >
-              <h3 className="font-semibold text-[#101D4A]">{"NR's - Certificados"}</h3>
-              <form
-                className="grid gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const arquivo = (event.currentTarget.elements.namedItem("certificado") as HTMLInputElement)
-                    .files?.[0];
-                  if (!arquivo) return;
-                  void enviarArquivo("certificado", arquivo);
-                  event.currentTarget.reset();
-                  setCursoId("");
-                  setRealizadoEm("");
-                  setValidade("");
-                }}
-              >
-                <select className={INPUT} value={cursoId} onChange={(event) => setCursoId(event.target.value)} required>
-                  <option value="">Curso do catálogo</option>
-                  {cursos.filter(cursoAtivo).map((curso) => (
-                    <option key={curso.id} value={curso.id}>
-                      {curso.nome}
-                    </option>
-                  ))}
-                </select>
-                <input className={INPUT} type="date" value={realizadoEm} onChange={(event) => setRealizadoEm(event.target.value)} required aria-label="Data de realização" />
-                <input className={INPUT} type="date" value={validade} onChange={(event) => setValidade(event.target.value)} aria-label="Validade" />
-                <input className={INPUT} name="certificado" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required aria-label="Certificado" />
-                <button type="submit" className="rounded-xl bg-[#4945FF] px-4 py-2 text-sm font-semibold text-white shadow-md disabled:opacity-60" disabled={salvando}>
-                  Registrar treinamento
-                </button>
-              </form>
-              <ul className="space-y-2">
-                {certificadosPessoa.map((item) => {
-                  const curso = cursos.find((cursoItem) => cursoItem.id === item.cursoId);
-                  return (
-                    <li key={item.id} className="rounded-xl border border-[#DCE5F4] px-3 py-2 text-sm">
-                      <p className="font-semibold text-[#101D4A]">{curso?.nome ?? "Curso"}</p>
-                      <p className="text-xs text-slate-500">
-                        {formatDateIsoToBR(item.realizadoEm)}
-                        {item.validade ? ` · validade ${formatDateIsoToBR(item.validade)}` : " · validade não informada"}
-                      </p>
-                      {item.arquivoPath ? (
-                        <button type="button" className="btn mt-2" onClick={() => void abrirArquivo("certificado", item.id)}>
-                          Abrir certificado
-                        </button>
-                      ) : null}
-                    </li>
-                  );
-                })}
-                {certificadosPessoa.length === 0 ? (
-                  <li className="text-sm text-slate-500">Nenhuma NR registrada nesta ficha.</li>
-                ) : null}
-              </ul>
-            </section>
+            <div role="tabpanel" id="ficha-painel-cursos" aria-labelledby="ficha-aba-cursos">
+              <GestaoFichaTreinamentos
+                colaborador={colaborador}
+                cursos={cursos}
+                certificados={certificados}
+                treinamentos={treinamentos}
+                salvando={salvando}
+                onRecarregar={onRecarregar}
+              />
+            </div>
           ) : null}
 
           {aba === "asos" ? (
