@@ -85,14 +85,13 @@ async function main() {
   };
   assert.equal(aptoParaEmitirCertificado(completo), true);
 
-  const pdf = await gerarPdfCertificadoNr({
+  const baseSnapshot = {
     ...completo,
     dataRealizacao: "2026-03-09",
     horarioInicio: "08:00",
     horarioFim: "12:00",
     organizacaoCnpj: "45.206.250/0001-10",
     organizacaoEndereco: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
-    colaboradorNome: "Colaborador Fictício da Conferência com Nome Extenso",
     colaboradorCpf: "123.456.789-09",
     colaboradorCargo: "Operador de Máquinas Agrícolas",
     empresaNome: "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA",
@@ -101,20 +100,47 @@ async function main() {
     emitidoEm: "2026-03-09T15:00:00.000Z",
     vencimentoEm: "2027-03-09",
     aviso:
-      "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
+      "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades." as const,
+  };
+
+  const pdf = await gerarPdfCertificadoNr({
+    ...baseSnapshot,
+    colaboradorNome: "Colaborador Fictício da Conferência com Nome Extenso",
   });
   assert.ok(pdf.byteLength > 1000);
+
+  const pdfCurto = await gerarPdfCertificadoNr({
+    ...baseSnapshot,
+    colaboradorNome: "Ana Souza",
+    colaboradorCargo: "Ajudante",
+    empresaNome: "AgroVias",
+    numeroCertificado: "NR06-CONF-CURTO-DEMO",
+  });
+  assert.ok(pdfCurto.byteLength > 1000);
 
   const saida = join(process.cwd(), "tmp");
   mkdirSync(saida, { recursive: true });
   const caminho = join(saida, "certificado-nr06-conferencia.pdf");
   writeFileSync(caminho, pdf);
+  writeFileSync(join(saida, "certificado-nr06-conferencia-curto.pdf"), pdfCurto);
   assert.ok(readFileSync(caminho).byteLength > 1000);
 
   const docs = join(process.cwd(), "docs", "agrovias");
   mkdirSync(docs, { recursive: true });
   const caminhoDocs = join(docs, "certificado-nr06-conferencia.pdf");
   copyFileSync(caminho, caminhoDocs);
+  copyFileSync(
+    join(saida, "certificado-nr06-conferencia-curto.pdf"),
+    join(docs, "certificado-nr06-conferencia-curto.pdf")
+  );
+
+  const pdfFonte = readFileSync(
+    join(process.cwd(), "lib/certificado-nr-pdf.ts"),
+    "utf8"
+  );
+  assert.match(pdfFonte, /desenharAcabamento/);
+  assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
+  assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
