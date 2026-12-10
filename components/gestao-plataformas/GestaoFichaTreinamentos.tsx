@@ -1,7 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { formatDateIsoToBR, todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import {
+  CERTIFICADO_NR_ORG_NAVARRO,
+  ehCodigoNr06,
+  NR06_CARGA_HORARIA_MINUTOS,
+  NR06_HORARIO_FIM_SUGERIDO,
+  NR06_HORARIO_INICIO_SUGERIDO,
+  qualificacaoResponsavelNavarro,
+} from "@/lib/certificado-nr-modelo-navarro";
 import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
@@ -53,35 +61,40 @@ export function GestaoFichaTreinamentos({
   onRecarregar: (painel: PainelParcial) => void;
 }) {
   const ativos = useMemo(() => cursos.filter(cursoAtivo), [cursos]);
-  const [busca, setBusca] = useState("");
   const [cursoId, setCursoId] = useState("");
   const [detalhesAbertos, setDetalhesAbertos] = useState(false);
   const [codigoNr, setCodigoNr] = useState("");
   const [nomeTreinamento, setNomeTreinamento] = useState("");
-  const [dataInicio, setDataInicio] = useState("");
-  const [dataConclusao, setDataConclusao] = useState("");
+  const [dataRealizacao, setDataRealizacao] = useState(todayIsoSaoPaulo());
   const [cargaHorariaMinutos, setCargaHorariaMinutos] = useState("");
-  const [localRealizacao, setLocalRealizacao] = useState("");
-  const [tipoTreinamento, setTipoTreinamento] = useState<"" | "inicial" | "periodico" | "eventual">("");
-  const [modalidade, setModalidade] = useState("");
+  const [horarioInicio, setHorarioInicio] = useState<string>(NR06_HORARIO_INICIO_SUGERIDO);
+  const [horarioFim, setHorarioFim] = useState<string>(NR06_HORARIO_FIM_SUGERIDO);
+  const [localRealizacao, setLocalRealizacao] = useState<string>(CERTIFICADO_NR_ORG_NAVARRO.endereco);
+  const [tipoTreinamento, setTipoTreinamento] = useState<"" | "inicial" | "periodico" | "eventual">(
+    "inicial"
+  );
+  const [modalidade, setModalidade] = useState("Presencial");
   const [conteudoProgramatico, setConteudoProgramatico] = useState("");
   const [instrutores, setInstrutores] = useState<InstrutorTreinamentoNr[]>([
-    { nome: "", qualificacao: "" },
+    {
+      nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+      qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
+    },
   ]);
-  const [responsavelTecnicoNome, setResponsavelTecnicoNome] = useState("");
-  const [responsavelTecnicoQualificacao, setResponsavelTecnicoQualificacao] = useState("");
-  const [organizacaoMinistrante, setOrganizacaoMinistrante] = useState("NAVARRO ENGENHARIA");
+  const [responsavelTecnicoNome, setResponsavelTecnicoNome] = useState<string>(
+    CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
+  );
+  const [responsavelTecnicoQualificacao, setResponsavelTecnicoQualificacao] = useState<string>(
+    `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`
+  );
+  const [organizacaoMinistrante, setOrganizacaoMinistrante] = useState<string>(
+    CERTIFICADO_NR_ORG_NAVARRO.nome
+  );
   const [proximoTreinamentoEm, setProximoTreinamentoEm] = useState("");
   const [mensagem, setMensagem] = useState("");
   const [pendencias, setPendencias] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [previa, setPrevia] = useState<{ id: string; url: string; titulo: string } | null>(null);
-
-  const filtrados = ativos.filter((curso) => {
-    const q = busca.trim().toLowerCase();
-    if (!q) return true;
-    return rotuloCatalogoNr(curso).toLowerCase().includes(q);
-  });
 
   const daPessoa = treinamentos.filter((item) => item.colaboradorId === colaborador.id);
   const certificadosLegado = certificados.filter((item) => item.colaboradorId === colaborador.id);
@@ -90,28 +103,56 @@ export function GestaoFichaTreinamentos({
     setCursoId(id);
     const curso = ativos.find((item) => item.id === id);
     if (!curso) return;
-    setCodigoNr(curso.codigo ?? "");
+    const codigo = curso.codigo ?? "";
+    setCodigoNr(codigo);
     setNomeTreinamento(curso.tituloTreinamento || curso.nome);
     setConteudoProgramatico(curso.conteudoProgramatico ?? "");
-    setCargaHorariaMinutos(curso.cargaHorariaMinutos ? String(curso.cargaHorariaMinutos) : "");
-    setTipoTreinamento(curso.tipoTreinamento ?? "");
-    setModalidade(curso.modalidade ?? "");
+    setCargaHorariaMinutos(
+      String(
+        curso.cargaHorariaMinutos ||
+          (ehCodigoNr06(codigo) ? NR06_CARGA_HORARIA_MINUTOS : "") ||
+          ""
+      )
+    );
+    setTipoTreinamento(curso.tipoTreinamento ?? "inicial");
+    setModalidade(curso.modalidade || "Presencial");
     setInstrutores(
       curso.instrutores && curso.instrutores.length > 0
         ? curso.instrutores
-        : [{ nome: "", qualificacao: "" }]
+        : [
+            {
+              nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+              qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
+            },
+          ]
     );
-    setResponsavelTecnicoNome(curso.responsavelTecnicoNome ?? "");
-    setResponsavelTecnicoQualificacao(curso.responsavelTecnicoQualificacao ?? "");
-    setOrganizacaoMinistrante(curso.organizacaoMinistrante || "NAVARRO ENGENHARIA");
-    if (dataConclusao || dataInicio) {
-      setProximoTreinamentoEm(
-        calcularProximoTreinamento(dataConclusao || dataInicio, curso.periodicidadeMeses) ?? ""
-      );
+    setResponsavelTecnicoNome(
+      curso.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
+    );
+    setResponsavelTecnicoQualificacao(
+      qualificacaoResponsavelNavarro(curso.responsavelTecnicoQualificacao)
+    );
+    setOrganizacaoMinistrante(curso.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome);
+    setLocalRealizacao(CERTIFICADO_NR_ORG_NAVARRO.endereco);
+    if (ehCodigoNr06(codigo)) {
+      setHorarioInicio(NR06_HORARIO_INICIO_SUGERIDO);
+      setHorarioFim(NR06_HORARIO_FIM_SUGERIDO);
+      if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos(String(NR06_CARGA_HORARIA_MINUTOS));
     }
+    setProximoTreinamentoEm(
+      calcularProximoTreinamento(dataRealizacao, curso.periodicidadeMeses) ?? ""
+    );
   }
 
-  async function salvar(confirmarConclusao: boolean) {
+  async function registrar() {
+    if (!cursoId) {
+      setMensagem("Selecione a NR.");
+      return;
+    }
+    if (!dataRealizacao) {
+      setMensagem("Informe a data de realização.");
+      return;
+    }
     setEnviando(true);
     setMensagem("");
     try {
@@ -120,17 +161,19 @@ export function GestaoFichaTreinamentos({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           colaboradorId: colaborador.id,
-          cursoId: cursoId || null,
-          situacao: confirmarConclusao ? "concluido" : "rascunho",
-          confirmarConclusao,
+          cursoId,
+          situacao: "concluido",
+          confirmarConclusao: true,
           codigoNr,
           nomeTreinamento,
           conteudoProgramatico,
-          dataInicio: dataInicio || null,
-          dataConclusao: dataConclusao || dataInicio || null,
+          dataInicio: dataRealizacao,
+          dataConclusao: dataRealizacao,
           cargaHorariaMinutos: cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null,
+          horarioInicio,
+          horarioFim,
           localRealizacao,
-          tipoTreinamento: tipoTreinamento || null,
+          tipoTreinamento: tipoTreinamento || "inicial",
           modalidade,
           instrutores: instrutores.filter((item) => item.nome.trim()),
           responsavelTecnicoNome,
@@ -144,61 +187,11 @@ export function GestaoFichaTreinamentos({
         pendencias?: string[];
       };
       if (!resposta.ok) {
-        setMensagem(json.error || "Não foi possível salvar o treinamento.");
+        setMensagem(json.error || "Não foi possível registrar o treinamento.");
         return;
       }
       setPendencias(json.pendencias ?? []);
-      setMensagem(
-        confirmarConclusao
-          ? "Treinamento concluído. Revise os dados antes de gerar o certificado."
-          : "Rascunho salvo."
-      );
-      onRecarregar(json);
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  async function anexarExterno(arquivo: File) {
-    setEnviando(true);
-    setMensagem("");
-    try {
-      const criar = await fetch("/api/gestao-plataformas/treinamentos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          colaboradorId: colaborador.id,
-          cursoId: cursoId || null,
-          situacao: "anexo_externo",
-          codigoNr,
-          nomeTreinamento: nomeTreinamento || arquivo.name,
-          dataInicio: dataInicio || new Date().toISOString().slice(0, 10),
-          dataConclusao: dataConclusao || dataInicio || new Date().toISOString().slice(0, 10),
-          organizacaoMinistrante,
-        }),
-      });
-      const criado = (await criar.json()) as PainelParcial & {
-        error?: string;
-        treinamento?: TreinamentoNrRegistro;
-      };
-      if (!criar.ok || !criado.treinamento) {
-        setMensagem(criado.error || "Não foi possível registrar o anexo.");
-        return;
-      }
-      const form = new FormData();
-      form.set("id", criado.treinamento.id);
-      form.set("tipo", "externo");
-      form.set("arquivo", arquivo);
-      const anexo = await fetch("/api/gestao-plataformas/treinamentos", {
-        method: "POST",
-        body: form,
-      });
-      const json = (await anexo.json()) as PainelParcial & { error?: string };
-      if (!anexo.ok) {
-        setMensagem(json.error || "Não foi possível anexar o certificado.");
-        return;
-      }
-      setMensagem("Certificado existente anexado.");
+      setMensagem("Treinamento registrado. Gere o certificado quando os dados estiverem completos.");
       onRecarregar(json);
     } finally {
       setEnviando(false);
@@ -277,29 +270,20 @@ export function GestaoFichaTreinamentos({
       <section className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
         <h3 className="font-semibold text-[#101D4A]">{"NR's - Certificados"}</h3>
         <p className="text-xs text-slate-500">
-          Selecione a NR/treinamento do catálogo, registre a capacitação e só então gere o certificado.
-          O PDF gerado aguarda assinaturas e não autoriza, por si só, a execução de atividades.
+          Selecione a NR, confirme a data de realização e registre o treinamento. O certificado é
+          gerado depois, com os dados do modelo Navarro e do cadastro do colaborador.
         </p>
 
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <label className={`${LABEL} md:col-span-2 xl:col-span-3`}>
-            Buscar NR/treinamento
-            <input
-              className={`${INPUT} mt-1`}
-              value={busca}
-              onChange={(event) => setBusca(event.target.value)}
-              placeholder="Código ou nome do treinamento"
-            />
-          </label>
-          <label className={`${LABEL} md:col-span-2 xl:col-span-3`}>
-            Selecionar NR/treinamento
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_auto] md:items-end">
+          <label className={LABEL}>
+            Selecionar NR
             <select
               className={`${INPUT} mt-1`}
               value={cursoId}
               onChange={(event) => aplicarCatalogo(event.target.value)}
             >
               <option value="">Selecione no catálogo</option>
-              {filtrados.map((curso) => (
+              {ativos.map((curso) => (
                 <option key={curso.id} value={curso.id}>
                   {rotuloCatalogoNr(curso)}
                 </option>
@@ -307,72 +291,28 @@ export function GestaoFichaTreinamentos({
             </select>
           </label>
           <label className={LABEL}>
-            Data de início
+            Data de realização
             <input
               className={`${INPUT} mt-1`}
               type="date"
-              value={dataInicio}
+              value={dataRealizacao}
               onChange={(event) => {
-                setDataInicio(event.target.value);
-                if (!dataConclusao) setDataConclusao(event.target.value);
+                setDataRealizacao(event.target.value);
+                const curso = ativos.find((item) => item.id === cursoId);
+                setProximoTreinamentoEm(
+                  calcularProximoTreinamento(event.target.value, curso?.periodicidadeMeses) ?? ""
+                );
               }}
             />
           </label>
-          <label className={LABEL}>
-            Data de conclusão
-            <input
-              className={`${INPUT} mt-1`}
-              type="date"
-              value={dataConclusao}
-              onChange={(event) => setDataConclusao(event.target.value)}
-            />
-          </label>
-          <label className={LABEL}>
-            Carga horária (minutos)
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={cargaHorariaMinutos}
-              onChange={(event) => setCargaHorariaMinutos(event.target.value.replace(/\D/g, ""))}
-            />
-            <span className="mt-1 block text-[11px] text-slate-500">
-              {rotuloCargaHorariaMinutos(cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null)}
-            </span>
-          </label>
-          <label className={LABEL}>
-            Local de realização
-            <input
-              className={`${INPUT} mt-1`}
-              value={localRealizacao}
-              onChange={(event) => setLocalRealizacao(event.target.value)}
-            />
-          </label>
-          <label className={LABEL}>
-            Tipo
-            <select
-              className={`${INPUT} mt-1`}
-              value={tipoTreinamento}
-              onChange={(event) =>
-                setTipoTreinamento(event.target.value as typeof tipoTreinamento)
-              }
-            >
-              <option value="">Selecione</option>
-              {TIPOS_TREINAMENTO_NR.map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {TIPO_TREINAMENTO_NR_LABEL[tipo]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={LABEL}>
-            Modalidade
-            <input
-              className={`${INPUT} mt-1`}
-              value={modalidade}
-              onChange={(event) => setModalidade(event.target.value)}
-              placeholder="Presencial, EAD…"
-            />
-          </label>
+          <button
+            type="button"
+            className={`${BTN} h-10`}
+            disabled={enviando || salvando || !cursoId || !dataRealizacao}
+            onClick={() => void registrar()}
+          >
+            Registrar treinamento
+          </button>
         </div>
 
         <button
@@ -403,6 +343,70 @@ export function GestaoFichaTreinamentos({
                 className={`${INPUT} mt-1`}
                 value={nomeTreinamento}
                 onChange={(e) => setNomeTreinamento(e.target.value)}
+              />
+            </label>
+            <label className={LABEL}>
+              Carga horária (minutos)
+              <input
+                className={`${INPUT} mt-1`}
+                inputMode="numeric"
+                value={cargaHorariaMinutos}
+                onChange={(event) => setCargaHorariaMinutos(event.target.value.replace(/\D/g, ""))}
+              />
+              <span className="mt-1 block text-[11px] text-slate-500">
+                {rotuloCargaHorariaMinutos(cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null)}
+              </span>
+            </label>
+            <label className={LABEL}>
+              Local de realização
+              <input
+                className={`${INPUT} mt-1`}
+                value={localRealizacao}
+                onChange={(event) => setLocalRealizacao(event.target.value)}
+              />
+            </label>
+            <label className={LABEL}>
+              Horário de início
+              <input
+                className={`${INPUT} mt-1`}
+                type="time"
+                value={horarioInicio}
+                onChange={(event) => setHorarioInicio(event.target.value)}
+              />
+            </label>
+            <label className={LABEL}>
+              Horário de término
+              <input
+                className={`${INPUT} mt-1`}
+                type="time"
+                value={horarioFim}
+                onChange={(event) => setHorarioFim(event.target.value)}
+              />
+            </label>
+            <label className={LABEL}>
+              Tipo
+              <select
+                className={`${INPUT} mt-1`}
+                value={tipoTreinamento}
+                onChange={(event) =>
+                  setTipoTreinamento(event.target.value as typeof tipoTreinamento)
+                }
+              >
+                <option value="">Selecione</option>
+                {TIPOS_TREINAMENTO_NR.map((tipo) => (
+                  <option key={tipo} value={tipo}>
+                    {TIPO_TREINAMENTO_NR_LABEL[tipo]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={LABEL}>
+              Modalidade
+              <input
+                className={`${INPUT} mt-1`}
+                value={modalidade}
+                onChange={(event) => setModalidade(event.target.value)}
+                placeholder="Presencial, EAD…"
               />
             </label>
             <div className="space-y-2 md:col-span-2">
@@ -487,40 +491,14 @@ export function GestaoFichaTreinamentos({
                 onChange={(e) => setProximoTreinamentoEm(e.target.value)}
               />
             </label>
+            <p className="md:col-span-2 text-[11px] text-slate-500">
+              Dados fixos do modelo: {CERTIFICADO_NR_ORG_NAVARRO.nome} · CNPJ{" "}
+              {CERTIFICADO_NR_ORG_NAVARRO.cnpj} · {CERTIFICADO_NR_ORG_NAVARRO.endereco}. Nome, CPF,
+              cargo e empresa vêm do cadastro do colaborador/cliente.
+            </p>
           </div>
         ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={BTN}
-            disabled={enviando || salvando}
-            onClick={() => void salvar(false)}
-          >
-            Salvar rascunho
-          </button>
-          <button
-            type="button"
-            className={BTN}
-            disabled={enviando || salvando}
-            onClick={() => void salvar(true)}
-          >
-            Confirmar conclusão
-          </button>
-          <label className={`${BTN_SEC} cursor-pointer`}>
-            Anexar certificado existente
-            <input
-              type="file"
-              className="hidden"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              onChange={(event) => {
-                const arquivo = event.target.files?.[0];
-                if (arquivo) void anexarExterno(arquivo);
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
-        </div>
         {mensagem ? <p className="text-sm text-[#101D4A]">{mensagem}</p> : null}
         {pendencias.length > 0 ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -573,9 +551,9 @@ export function GestaoFichaTreinamentos({
                   Próximo treinamento previsto: {formatDateIsoToBR(item.proximoTreinamentoEm)}
                 </p>
               ) : null}
-              {item.situacao === "rascunho" && faltas.length > 0 ? (
+              {!podeEmitir && faltas.length > 0 ? (
                 <p className="mt-1 text-xs text-amber-700">
-                  Rascunho incompleto: {faltas.slice(0, 3).join("; ")}
+                  Pendências: {faltas.slice(0, 3).join("; ")}
                   {faltas.length > 3 ? "…" : ""}
                 </p>
               ) : null}

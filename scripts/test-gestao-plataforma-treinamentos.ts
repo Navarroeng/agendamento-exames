@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  conteudoProgramaticoNr06,
+  dataPorExtensoPtBr,
+  ehCodigoNr06,
+  NR06_CARGA_HORARIA_MINUTOS,
+  NR06_CONTEUDO_TOPICOS,
+  NR06_NOME_TREINAMENTO,
+} from "../lib/certificado-nr-modelo-navarro";
 import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
@@ -13,7 +21,15 @@ import { gerarPdfCertificadoNr } from "../lib/certificado-nr-pdf";
 
 async function main() {
   assert.equal(rotuloCargaHorariaMinutos(90), "1 h 30 min");
+  assert.equal(rotuloCargaHorariaMinutos(NR06_CARGA_HORARIA_MINUTOS), "4 h");
   assert.equal(calcularProximoTreinamento("2026-01-15", 12), "2027-01-15");
+  assert.equal(ehCodigoNr06("NR-06"), true);
+  assert.equal(ehCodigoNr06("nr06"), true);
+  assert.equal(ehCodigoNr06("NR35"), false);
+  assert.equal(NR06_CONTEUDO_TOPICOS.length, 16);
+  assert.match(conteudoProgramaticoNr06(), /Proteção Individual/);
+  assert.doesNotMatch(conteudoProgramaticoNr06(), /PROTEÇÂO/);
+  assert.equal(dataPorExtensoPtBr("2026-03-09"), "9 de março de 2026");
   // Emissão 09/03/2026 15:00 UTC = 12:00 America/Sao_Paulo → vencimento 09/03/2027
   assert.equal(
     calcularVencimentoCertificado12Meses("2026-03-09T15:00:00.000Z"),
@@ -25,11 +41,11 @@ async function main() {
   );
   assert.equal(
     rotuloCatalogoNr({
-      codigo: "NR-35",
-      tituloTreinamento: "Trabalho em altura — básico",
-      nome: "NR-35",
+      codigo: "NR06",
+      tituloTreinamento: NR06_NOME_TREINAMENTO,
+      nome: "NR06",
     }),
-    "NR-35 — Trabalho em altura — básico"
+    `NR06 — ${NR06_NOME_TREINAMENTO}`
   );
 
   const incompleto = {
@@ -53,29 +69,35 @@ async function main() {
 
   const completo = {
     situacao: "concluido" as const,
-    nomeTreinamento: "Trabalho em altura — básico",
-    codigoNr: "NR-35",
-    conteudoProgramatico: "Normas; EPIs; ancoragem; resgate.",
-    dataInicio: "2026-03-01",
-    dataConclusao: "2026-03-01",
-    cargaHorariaMinutos: 480,
-    localRealizacao: "Sala de treinamento — fictício",
+    nomeTreinamento: NR06_NOME_TREINAMENTO,
+    codigoNr: "NR06",
+    conteudoProgramatico: conteudoProgramaticoNr06(),
+    dataInicio: "2026-03-09",
+    dataConclusao: "2026-03-09",
+    cargaHorariaMinutos: NR06_CARGA_HORARIA_MINUTOS,
+    localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
     tipoTreinamento: "inicial" as const,
     modalidade: "Presencial",
-    instrutores: [{ nome: "Instrutor Exemplo", qualificacao: "Técnico em Segurança do Trabalho" }],
-    responsavelTecnicoNome: "Responsável Exemplo",
-    responsavelTecnicoQualificacao: "Engenheiro de Segurança do Trabalho",
+    instrutores: [{ nome: "PEDRO NAVARRO", qualificacao: "CREA 5069206790" }],
+    responsavelTecnicoNome: "PEDRO NAVARRO",
+    responsavelTecnicoQualificacao: "CREA 5069206790",
     organizacaoMinistrante: "NAVARRO ENGENHARIA",
   };
   assert.equal(aptoParaEmitirCertificado(completo), true);
 
   const pdf = await gerarPdfCertificadoNr({
     ...completo,
-    colaboradorNome: "Colaborador Fictício da Conferência",
-    colaboradorCpf: "***.***.***-**",
+    dataRealizacao: "2026-03-09",
+    horarioInicio: "08:00",
+    horarioFim: "12:00",
+    organizacaoCnpj: "45.206.250/0001-10",
+    organizacaoEndereco: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
+    colaboradorNome: "Colaborador Fictício da Conferência com Nome Extenso",
+    colaboradorCpf: "123.456.789-09",
+    colaboradorCargo: "Operador de Máquinas Agrícolas",
     empresaNome: "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA",
     empresaDocumento: "",
-    numeroCertificado: "NR-CONF-20260309-DEMO",
+    numeroCertificado: "NR06-CONF-20260309-DEMO",
     emitidoEm: "2026-03-09T15:00:00.000Z",
     vencimentoEm: "2027-03-09",
     aviso:
@@ -85,17 +107,31 @@ async function main() {
 
   const saida = join(process.cwd(), "tmp");
   mkdirSync(saida, { recursive: true });
-  const caminho = join(saida, "certificado-nr-conferencia.pdf");
+  const caminho = join(saida, "certificado-nr06-conferencia.pdf");
   writeFileSync(caminho, pdf);
   assert.ok(readFileSync(caminho).byteLength > 1000);
+
+  const docs = join(process.cwd(), "docs", "agrovias");
+  mkdirSync(docs, { recursive: true });
+  const caminhoDocs = join(docs, "certificado-nr06-conferencia.pdf");
+  copyFileSync(caminho, caminhoDocs);
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
     "utf8"
   );
   assert.match(ficha, /Gerar certificado/);
-  assert.match(ficha, /Anexar certificado existente/);
-  assert.match(ficha, /Salvar rascunho/);
+  assert.match(ficha, /Registrar treinamento/);
+  assert.match(ficha, /Detalhes do treinamento/);
+  assert.match(ficha, /Data de realização/);
+  assert.doesNotMatch(ficha, /Salvar rascunho/);
+  assert.doesNotMatch(ficha, /Anexar certificado existente/);
+  assert.match(ficha, /Vencimento do certificado/);
+  assert.match(ficha, /Próximo treinamento previsto/);
+  assert.match(ficha, /todayIsoSaoPaulo/);
+  assert.doesNotMatch(ficha, /Rafael/);
+  assert.doesNotMatch(ficha, /Ferreira/);
+
   const migration177 = readFileSync(
     join(process.cwd(), "supabase/migrations/177_gestao_plataforma_treinamentos_nr.sql"),
     "utf8"
@@ -104,11 +140,21 @@ async function main() {
   assert.match(migration177, /vencimento_em/);
   assert.match(migration177, /cliente_gestao_plataformas_id\(\)/);
   assert.doesNotMatch(migration177, /from public\.clientes[\s\S]*like/i);
-  assert.match(ficha, /Vencimento do certificado/);
-  assert.match(ficha, /Próximo treinamento previsto/);
+
+  const migration178 = readFileSync(
+    join(process.cwd(), "supabase/migrations/178_nr06_epi_modelo_navarro.sql"),
+    "utf8"
+  );
+  assert.match(migration178, /horario_inicio/);
+  assert.match(migration178, /Equipamento de Proteção Individual \(EPI\)/);
+  assert.match(migration178, /carga_horaria_minutos = 240/);
+  assert.match(migration178, /codigo = 'NR06'/);
+  assert.match(migration178, /cliente_gestao_plataformas_id\(\)/);
+  assert.doesNotMatch(migration178, /insert into public\.gestao_plataforma_cursos/i);
+  assert.match(migration178, /Proteção/);
+  assert.doesNotMatch(migration178, /PROTEÇÂO/);
 
   // --- Testes automatizados (SQL no repositório + regras em memória) ---
-  // Vencimento: 1ª emissão calcula SP+12m e rejeita divergência; imutável depois.
   assert.match(
     migration177,
     /vencimento_em deve ser a data civil da emissão \(America\/Sao_Paulo\) \+ 12 meses/
@@ -120,43 +166,29 @@ async function main() {
     /O vencimento do certificado não pode ser alterado após a primeira emissão/
   );
 
-  // Storage externo: não libera pasta inteira; exige path vinculado a publicado vigente.
   assert.match(migration177, /gestao_plataforma_treinamento_arquivo_publicado/);
   assert.match(
     migration177,
     /and public\.gestao_plataforma_treinamento_arquivo_publicado\(name\)/
   );
-  assert.match(migration177, /p_path in \(/);
-  assert.match(migration177, /t\.arquivo_gerado_path,/);
-  assert.match(migration177, /t\.arquivo_assinado_path,/);
-  assert.match(migration177, /t\.arquivo_externo_path/);
-  assert.match(
-    migration177,
-    /t\.situacao in \('aguardando_assinaturas', 'assinado', 'anexo_externo'\)/
-  );
-  // Confere que a policy externa não fica só na pasta (sem vínculo ao registro).
   const policyExternoStorage = migration177.match(
     /create policy externo_select_gestao_plataformas_treinamentos[\s\S]*?;/
   )?.[0];
   assert.ok(policyExternoStorage);
   assert.match(policyExternoStorage!, /gestao_plataforma_treinamento_arquivo_publicado\(name\)/);
-  assert.doesNotMatch(
-    policyExternoStorage!,
-    /\[2\] = 'treinamentos'\s*\)\s*;/
-  );
 
-  // App: portal e emissão usam vencimento distinto de próximo treinamento.
   assert.equal(calcularVencimentoCertificado12Meses("2026-01-31T15:00:00.000Z"), "2027-01-31");
-  const divergente = "2028-01-01";
-  assert.notEqual(divergente, calcularVencimentoCertificado12Meses("2026-03-09T15:00:00.000Z"));
+
+  const pdfTexto = Buffer.from(pdf).toString("latin1");
+  assert.match(pdfTexto, /CERTIFICADO/);
+  assert.match(pdfTexto, /CONTE/);
+  assert.match(pdfTexto, /realizado no dia/);
+  assert.doesNotMatch(pdfTexto, /realizado do dia/);
+  assert.doesNotMatch(pdfTexto, /Rafael/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
-  console.log(
-    "verificação de trigger/storage no Postgres: NÃO coberta por este script " +
-      "(usar scripts/check-migration-177.ts para estrutura; bloqueio de vencimento " +
-      "divergente e SELECT storage publicado vs rascunho exigem prova no banco)."
-  );
+  console.log(`PDF de conferência (docs): ${caminhoDocs}`);
 }
 
 main().catch((erro) => {

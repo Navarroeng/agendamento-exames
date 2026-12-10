@@ -111,6 +111,8 @@ export async function POST(request: Request) {
       cargaHorariaMinutos:
         body.cargaHorariaMinutos == null ? null : Number(body.cargaHorariaMinutos),
       localRealizacao: body.localRealizacao ? String(body.localRealizacao) : null,
+      horarioInicio: body.horarioInicio ? String(body.horarioInicio) : null,
+      horarioFim: body.horarioFim ? String(body.horarioFim) : null,
       tipoTreinamento:
         body.tipoTreinamento === "inicial" ||
         body.tipoTreinamento === "periodico" ||
