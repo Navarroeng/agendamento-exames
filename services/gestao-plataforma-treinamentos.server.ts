@@ -15,6 +15,14 @@ import {
   type TreinamentoNrRegistro,
 } from "@/lib/gestao-plataforma-treinamentos";
 import { gerarPdfCertificadoNr } from "@/lib/certificado-nr-pdf";
+import {
+  CERTIFICADO_NR_ORG_NAVARRO,
+  ehCodigoNr06,
+  NR06_CARGA_HORARIA_MINUTOS,
+  NR06_HORARIO_FIM_SUGERIDO,
+  NR06_HORARIO_INICIO_SUGERIDO,
+  qualificacaoResponsavelNavarro,
+} from "@/lib/certificado-nr-modelo-navarro";
 import { resolverEscopoGestaoPlataformas } from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 
@@ -77,6 +85,8 @@ type EntradaTreinamento = {
   dataConclusao?: string | null;
   cargaHorariaMinutos?: number | null;
   localRealizacao?: string | null;
+  horarioInicio?: string | null;
+  horarioFim?: string | null;
   tipoTreinamento?: TipoTreinamentoNr | null;
   modalidade?: string | null;
   instrutores?: { nome: string; qualificacao: string }[];
@@ -87,6 +97,11 @@ type EntradaTreinamento = {
   confirmarConclusao?: boolean;
 };
 
+function horarioOuNull(valor: unknown): string | null {
+  const bruto = texto(valor);
+  return /^\d{2}:\d{2}$/.test(bruto) ? bruto : null;
+}
+
 export async function salvarTreinamentoGestao(
   entrada: EntradaTreinamento
 ): Promise<
@@ -95,12 +110,13 @@ export async function salvarTreinamentoGestao(
 > {
   const escopo = await resolverEscopoGestaoPlataformas();
   if (!escopo.ok) return escopo;
+  const clienteId = escopo.escopo.clienteId;
   const colaboradorId = entrada.colaboradorId.trim();
   if (!colaboradorId) {
     return { ok: false, status: 400, error: "Informe o colaborador." };
   }
 
-  const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
+  const { colaboradores } = await listarColaboradoresPortal(clienteId);
   if (!colaboradores.some((linha) => linha.id === colaboradorId)) {
     return {
       ok: false,
@@ -116,7 +132,7 @@ export async function salvarTreinamentoGestao(
       .from("gestao_plataforma_cursos")
       .select("*")
       .eq("id", entrada.cursoId)
-      .eq("cliente_id", escopo.escopo.clienteId)
+      .eq("cliente_id", clienteId)
       .maybeSingle();
     curso = (data as Record<string, unknown> | null) ?? null;
     if (!curso) {
@@ -124,6 +140,7 @@ export async function salvarTreinamentoGestao(
     }
   }
 
+  const codigoNr = texto(entrada.codigoNr) || texto(curso?.codigo) || null;
   const nomeTreinamento =
     texto(entrada.nomeTreinamento) ||
     texto(curso?.titulo_treinamento) ||
@@ -138,42 +155,66 @@ export async function salvarTreinamentoGestao(
 
   const periodicidade =
     curso?.periodicidade_meses == null ? null : Number(curso.periodicidade_meses) || null;
-  const dataConclusao = dataOuNull(entrada.dataConclusao) ?? dataOuNull(entrada.dataInicio);
+  const dataRealizacao = dataOuNull(entrada.dataInicio) ?? dataOuNull(entrada.dataConclusao);
+  const dataConclusao = dataOuNull(entrada.dataConclusao) ?? dataRealizacao;
   const proximo =
     dataOuNull(entrada.proximoTreinamentoEm) ??
     calcularProximoTreinamento(dataConclusao, periodicidade);
 
+  const cargaPadrao =
+    entrada.cargaHorariaMinutos ??
+    (curso?.carga_horaria_minutos == null ? null : Number(curso.carga_horaria_minutos));
+  const horarioInicioPadrao =
+    horarioOuNull(entrada.horarioInicio) ||
+    (ehCodigoNr06(codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : null);
+  const horarioFimPadrao =
+    horarioOuNull(entrada.horarioFim) ||
+    (ehCodigoNr06(codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : null);
+
   const payload = {
-    cliente_id: escopo.escopo.clienteId,
+    cliente_id: clienteId,
     colaborador_id: colaboradorId,
     curso_id: entrada.cursoId || curso?.id || null,
     situacao,
-    codigo_nr: texto(entrada.codigoNr) || texto(curso?.codigo) || null,
+    codigo_nr: codigoNr,
     nome_treinamento: nomeTreinamento,
     conteudo_programatico:
       texto(entrada.conteudoProgramatico) || texto(curso?.conteudo_programatico) || null,
-    data_inicio: dataOuNull(entrada.dataInicio),
+    data_inicio: dataRealizacao,
     data_conclusao: dataConclusao,
     carga_horaria_minutos:
-      entrada.cargaHorariaMinutos ??
-      (curso?.carga_horaria_minutos == null ? null : Number(curso.carga_horaria_minutos)),
-    local_realizacao: texto(entrada.localRealizacao) || null,
-    tipo_treinamento: entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento),
-    modalidade: texto(entrada.modalidade) || texto(curso?.modalidade) || null,
+      cargaPadrao ?? (ehCodigoNr06(codigoNr) ? NR06_CARGA_HORARIA_MINUTOS : null),
+    local_realizacao:
+      texto(entrada.localRealizacao) || CERTIFICADO_NR_ORG_NAVARRO.endereco,
+    horario_inicio: horarioInicioPadrao,
+    horario_fim: horarioFimPadrao,
+    tipo_treinamento:
+      entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento) || "inicial",
+    modalidade: texto(entrada.modalidade) || texto(curso?.modalidade) || "Presencial",
     instrutores:
       entrada.instrutores && entrada.instrutores.length > 0
         ? entrada.instrutores
-        : parseInstrutoresNr(curso?.instrutores),
+        : parseInstrutoresNr(curso?.instrutores).length > 0
+          ? parseInstrutoresNr(curso?.instrutores)
+          : [
+              {
+                nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+                qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
+              },
+            ],
     responsavel_tecnico_nome:
-      texto(entrada.responsavelTecnicoNome) || texto(curso?.responsavel_tecnico_nome) || null,
-    responsavel_tecnico_qualificacao:
+      texto(entrada.responsavelTecnicoNome) ||
+      texto(curso?.responsavel_tecnico_nome) ||
+      CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+    responsavel_tecnico_qualificacao: qualificacaoResponsavelNavarro(
       texto(entrada.responsavelTecnicoQualificacao) ||
-      texto(curso?.responsavel_tecnico_qualificacao) ||
-      null,
+        texto(curso?.responsavel_tecnico_qualificacao) ||
+        null
+    ),
     organizacao_ministrante:
       texto(entrada.organizacaoMinistrante) ||
       texto(curso?.organizacao_ministrante) ||
-      "NAVARRO ENGENHARIA",
+      CERTIFICADO_NR_ORG_NAVARRO.nome,
     proximo_treinamento_em: proximo,
     atualizado_em: new Date().toISOString(),
     vigente: true,
@@ -193,19 +234,30 @@ export async function salvarTreinamentoGestao(
     }
   }
 
-  const { data, error } = entrada.id
-    ? await admin
-        .from("gestao_plataforma_treinamentos")
-        .update(payload)
-        .eq("id", entrada.id)
-        .eq("cliente_id", escopo.escopo.clienteId)
-        .select("*")
-        .maybeSingle()
-    : await admin
-        .from("gestao_plataforma_treinamentos")
-        .insert(payload)
-        .select("*")
-        .maybeSingle();
+  async function gravar(dados: Record<string, unknown>) {
+    return entrada.id
+      ? await admin
+          .from("gestao_plataforma_treinamentos")
+          .update(dados)
+          .eq("id", entrada.id)
+          .eq("cliente_id", clienteId)
+          .select("*")
+          .maybeSingle()
+      : await admin
+          .from("gestao_plataforma_treinamentos")
+          .insert(dados)
+          .select("*")
+          .maybeSingle();
+  }
+
+  let { data, error } = await gravar(payload);
+  if (
+    error &&
+    /horario_inicio|horario_fim|schema cache|column/i.test(error.message ?? "")
+  ) {
+    const { horario_inicio: _hi, horario_fim: _hf, ...semHorario } = payload;
+    ({ data, error } = await gravar(semHorario));
+  }
 
   if (error || !data) {
     if (/gestao_plataforma_treinamentos|does not exist|schema cache/i.test(error?.message ?? "")) {
@@ -317,22 +369,37 @@ export async function emitirCertificadoTreinamento(params: {
     };
   }
   const numero = registro.numeroCertificado || numeroCertificado(escopo.escopo.clienteId);
+  const dataRealizacao = registro.dataInicio || registro.dataConclusao || "";
   const snapshot: SnapshotCertificadoNr = {
     codigoNr: registro.codigoNr || "NR",
     nomeTreinamento: registro.nomeTreinamento,
     conteudoProgramatico: registro.conteudoProgramatico || "",
-    dataInicio: registro.dataInicio || "",
-    dataConclusao: registro.dataConclusao || registro.dataInicio || "",
+    dataInicio: dataRealizacao,
+    dataConclusao: registro.dataConclusao || dataRealizacao,
+    dataRealizacao,
     cargaHorariaMinutos: registro.cargaHorariaMinutos || 0,
-    localRealizacao: registro.localRealizacao || "",
+    localRealizacao: registro.localRealizacao || CERTIFICADO_NR_ORG_NAVARRO.endereco,
+    horarioInicio:
+      registro.horarioInicio ||
+      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : ""),
+    horarioFim:
+      registro.horarioFim ||
+      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : ""),
     tipoTreinamento: registro.tipoTreinamento || "inicial",
-    modalidade: registro.modalidade || "",
+    modalidade: registro.modalidade || "Presencial",
     instrutores: registro.instrutores,
-    responsavelTecnicoNome: registro.responsavelTecnicoNome || "",
-    responsavelTecnicoQualificacao: registro.responsavelTecnicoQualificacao || "",
-    organizacaoMinistrante: registro.organizacaoMinistrante || "",
+    responsavelTecnicoNome:
+      registro.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+    responsavelTecnicoQualificacao: qualificacaoResponsavelNavarro(
+      registro.responsavelTecnicoQualificacao
+    ),
+    organizacaoMinistrante:
+      registro.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome,
+    organizacaoCnpj: CERTIFICADO_NR_ORG_NAVARRO.cnpj,
+    organizacaoEndereco: CERTIFICADO_NR_ORG_NAVARRO.endereco,
     colaboradorNome: pessoa.nome,
     colaboradorCpf: pessoa.cpfMascarado || pessoa.cpfDigits || "",
+    colaboradorCargo: pessoa.cargo || "",
     empresaNome: escopo.escopo.clienteNome,
     empresaDocumento: "",
     numeroCertificado: numero,

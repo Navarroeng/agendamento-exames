@@ -66,6 +66,8 @@ export type TreinamentoNrRegistro = {
   dataConclusao: string | null;
   cargaHorariaMinutos: number | null;
   localRealizacao: string | null;
+  horarioInicio: string | null;
+  horarioFim: string | null;
   tipoTreinamento: TipoTreinamentoNr | null;
   modalidade: string | null;
   instrutores: InstrutorTreinamentoNr[];
@@ -93,16 +95,23 @@ export type SnapshotCertificadoNr = {
   conteudoProgramatico: string;
   dataInicio: string;
   dataConclusao: string;
+  /** Data civil da realização do treinamento (YYYY-MM-DD). */
+  dataRealizacao: string;
   cargaHorariaMinutos: number;
   localRealizacao: string;
+  horarioInicio: string;
+  horarioFim: string;
   tipoTreinamento: TipoTreinamentoNr;
   modalidade: string;
   instrutores: InstrutorTreinamentoNr[];
   responsavelTecnicoNome: string;
   responsavelTecnicoQualificacao: string;
   organizacaoMinistrante: string;
+  organizacaoCnpj: string;
+  organizacaoEndereco: string;
   colaboradorNome: string;
   colaboradorCpf: string;
+  colaboradorCargo: string;
   empresaNome: string;
   empresaDocumento: string;
   numeroCertificado: string;
@@ -294,6 +303,8 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     cargaHorariaMinutos:
       row.carga_horaria_minutos == null ? null : Number(row.carga_horaria_minutos) || null,
     localRealizacao: row.local_realizacao ? textoLinha(row.local_realizacao) : null,
+    horarioInicio: row.horario_inicio ? textoLinha(row.horario_inicio) : null,
+    horarioFim: row.horario_fim ? textoLinha(row.horario_fim) : null,
     tipoTreinamento: tipoLinha(row.tipo_treinamento),
     modalidade: row.modalidade ? textoLinha(row.modalidade) : null,
     instrutores: parseInstrutoresNr(row.instrutores),
