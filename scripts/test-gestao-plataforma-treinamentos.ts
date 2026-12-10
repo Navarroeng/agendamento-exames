@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   conteudoProgramaticoNr06,
@@ -151,6 +151,8 @@ async function main() {
   assert.match(pdfFonte, /FAIXA_W/);
   assert.match(pdfFonte, /logo-navarro-relatorio-riscos\.png/);
   assert.match(pdfFonte, /caminhosDouradosFaixa/);
+  assert.match(pdfFonte, /Montserrat/);
+  assert.match(pdfFonte, /toLocaleUpperCase/);
   assert.match(pdfFonte, /Certificamos que o Sr\./);
   assert.match(pdfFonte, /CONTEÚDO PROGRAMÁTICO/);
   assert.match(pdfFonte, /MODELO ILUSTRATIVO/);
@@ -169,6 +171,12 @@ async function main() {
     "utf8"
   );
   assert.match(sidebar, /logo-navarro-relatorio-riscos\.png/);
+  assert.ok(
+    existsSync(join(process.cwd(), "public", "fonts", "Montserrat-Regular.ttf"))
+  );
+  assert.ok(
+    existsSync(join(process.cwd(), "public", "fonts", "Montserrat-SemiBold.ttf"))
+  );
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
@@ -236,8 +244,8 @@ async function main() {
   const pdfTexto = Buffer.from(pdf).toString("latin1");
   assert.match(pdfTexto, /CERTIFICADO/);
   assert.match(pdfTexto, /CONTE/);
-  assert.match(pdfTexto, /MODELO ILUSTRATIVO/);
-  assert.match(pdfTexto, /TREINAMENTO EM/);
+  assert.match(pdfFonte, /MODELO ILUSTRATIVO/);
+  assert.match(pdfFonte, /TREINAMENTO EM/);
   assert.match(pdfFonte, /realizado no dia/);
   assert.doesNotMatch(pdfFonte, /realizado do dia/);
   assert.doesNotMatch(pdfTexto, /Rafael/);
