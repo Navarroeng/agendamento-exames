@@ -149,6 +149,8 @@ async function main() {
   assert.match(pdfFonte, /desenharAcabamento/);
   assert.match(pdfFonte, /desenharLogoOficial/);
   assert.match(pdfFonte, /FAIXA_W/);
+  assert.match(pdfFonte, /logo-navarro-relatorio-riscos\.png/);
+  assert.match(pdfFonte, /caminhosDouradosFaixa/);
   assert.match(pdfFonte, /Certificamos que o Sr\./);
   assert.match(pdfFonte, /CONTEÚDO PROGRAMÁTICO/);
   assert.match(pdfFonte, /MODELO ILUSTRATIVO/);
@@ -159,7 +161,14 @@ async function main() {
   assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
   assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
   assert.doesNotMatch(pdfFonte, /doc\.text\("NAVARRO"/);
+  assert.doesNotMatch(pdfFonte, /fetch\("\/logo-navarro\.png"\)/);
   assert.doesNotMatch(pdfFonte, /curveTo/);
+
+  const sidebar = readFileSync(
+    join(process.cwd(), "components/layout/Sidebar.tsx"),
+    "utf8"
+  );
+  assert.match(sidebar, /logo-navarro-relatorio-riscos\.png/);
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),

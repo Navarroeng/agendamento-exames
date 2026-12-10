@@ -22,10 +22,13 @@ export type OpcoesPdfCertificadoNr = {
   modeloIlustrativo?: boolean;
 };
 
+/** Mesmo asset horizontal do menu lateral (`components/layout/Sidebar.tsx`). */
+const LOGO_HORIZONTAL = "logo-navarro-relatorio-riscos.png";
+
 async function carregarLogo(): Promise<string | null> {
   try {
     if (typeof window !== "undefined") {
-      const resposta = await fetch("/logo-navarro.png");
+      const resposta = await fetch(`/${LOGO_HORIZONTAL}`);
       if (!resposta.ok) return null;
       const blob = await resposta.blob();
       return await new Promise((resolve) => {
@@ -37,7 +40,7 @@ async function carregarLogo(): Promise<string | null> {
     }
     const { readFile } = await import("node:fs/promises");
     const { join } = await import("node:path");
-    const buffer = await readFile(join(process.cwd(), "public", "logo-navarro.png"));
+    const buffer = await readFile(join(process.cwd(), "public", LOGO_HORIZONTAL));
     return `data:image/png;base64,${buffer.toString("base64")}`;
   } catch {
     return null;
@@ -72,6 +75,48 @@ function horaExibicao(valor: string): string {
   return t.replace(/^0(\d:)/, "$1");
 }
 
+const TAN_30 = Math.tan((30 * Math.PI) / 180);
+const TRACO_OURO = 0.35;
+
+type Ponto = { x: number; y: number };
+
+/**
+ * Dois caminhos contínuos (paralelos) na faixa: horizontal → diagonal 30° →
+ * vertical → diagonal 30°, nos ~30% inferiores. Coordenadas em mm da página.
+ */
+function caminhosDouradosFaixa(): [Ponto[], Ponto[]] {
+  const xAposHoriz = FAIXA_W * 0.1;
+  const xVert = FAIXA_W * 0.4;
+  const sobeVertical = 18;
+  const espacamento = 5;
+
+  const montar = (yEntrada: number): Ponto[] => {
+    const yAposDiag1 = yEntrada - (xVert - xAposHoriz) * TAN_30;
+    const yAposVert = yAposDiag1 - sobeVertical;
+    const ySaida = yAposVert - (FAIXA_W - xVert) * TAN_30;
+    return [
+      { x: 0, y: yEntrada },
+      { x: xAposHoriz, y: yEntrada },
+      { x: xVert, y: yAposDiag1 },
+      { x: xVert, y: yAposVert },
+      { x: FAIXA_W, y: ySaida },
+    ];
+  };
+
+  const yInferior = PAGE_H - 10;
+  const ySuperior = yInferior - espacamento;
+  return [montar(yInferior), montar(ySuperior)];
+}
+
+function desenharPolilinha(doc: JsPDF, pontos: Ponto[]) {
+  if (pontos.length < 2) return;
+  doc.moveTo(pontos[0].x, pontos[0].y);
+  for (let i = 1; i < pontos.length; i += 1) {
+    doc.lineTo(pontos[i].x, pontos[i].y);
+  }
+  doc.stroke();
+}
+
 /** Acabamento vetorial azul-marinho + dourado (sem imagem de fundo). */
 function desenharAcabamento(doc: JsPDF) {
   doc.setFillColor(255, 255, 255);
@@ -80,22 +125,30 @@ function desenharAcabamento(doc: JsPDF) {
   doc.setFillColor(...NAVY);
   doc.rect(0, 0, FAIXA_W, PAGE_H, "F");
 
-  // Linhas geométricas douradas na base da faixa.
+  // Recorte: os caminhos não invadem a área branca.
+  doc.saveGraphicsState();
+  doc.rect(0, 0, FAIXA_W, PAGE_H);
+  doc.clip();
+  doc.discardPath();
+
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.45);
-  const baseY = PAGE_H - 8;
-  doc.line(6, baseY, FAIXA_W - 4, baseY - 22);
-  doc.line(4, baseY - 4, FAIXA_W - 2, baseY - 28);
-  doc.line(8, baseY + 2, FAIXA_W - 6, baseY - 16);
-  doc.line(10, PAGE_H - 2, FAIXA_W - 3, PAGE_H - 18);
+  doc.setLineWidth(TRACO_OURO);
+  doc.setLineCap(0);
+  doc.setLineJoin(0);
+  for (const caminho of caminhosDouradosFaixa()) {
+    desenharPolilinha(doc, caminho);
+  }
+
+  doc.restoreGraphicsState();
 }
 
 function desenharLogoOficial(doc: JsPDF, logo: string | null) {
   if (!logo) return;
   try {
-    const w = 34;
-    const h = 26;
-    doc.addImage(logo, "PNG", CONTENT_RIGHT - w, 8, w, h);
+    // Asset horizontal 373×110 — proporção ~3,39:1, sem moldura do menu.
+    const w = 52;
+    const h = w * (110 / 373);
+    doc.addImage(logo, "PNG", CONTENT_RIGHT - w, 7, w, h);
   } catch {
     /* sem logo */
   }
@@ -103,13 +156,13 @@ function desenharLogoOficial(doc: JsPDF, logo: string | null) {
 
 function linhaDourada(doc: JsPDF, x1: number, x2: number, y: number) {
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.35);
+  doc.setLineWidth(TRACO_OURO);
   doc.line(x1, y, x2, y);
 }
 
 function tracoVerticalOuro(doc: JsPDF, x: number, y1: number, y2: number) {
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.45);
+  doc.setLineWidth(TRACO_OURO);
   doc.line(x, y1, x, y2);
 }
 
@@ -155,6 +208,23 @@ function desenharParagrafoMisto(
   return y + entrelinha;
 }
 
+function textoCentralizado(
+  doc: JsPDF,
+  texto: string,
+  centroX: number,
+  y: number,
+  largura: number,
+  passo: number
+): number {
+  const linhas = quebrar(doc, texto, largura);
+  let cursor = y;
+  for (const linha of linhas) {
+    doc.text(linha, centroX, cursor, { align: "center" });
+    cursor += passo;
+  }
+  return cursor;
+}
+
 function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: number) {
   const responsavel =
     snapshot.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome;
@@ -167,9 +237,11 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   const colW = (CONTENT_W - 18) / 2;
   const xEsq = CONTENT_LEFT;
   const xDir = CONTENT_LEFT + colW + 18;
+  const cEsq = xEsq + colW / 2;
+  const cDir = xDir + colW / 2;
 
   doc.setDrawColor(...NAVY);
-  doc.setLineWidth(0.35);
+  doc.setLineWidth(TRACO_OURO);
   doc.line(xEsq, yLinha, xEsq + colW, yLinha);
   doc.line(xDir, yLinha, xDir + colW, yLinha);
 
@@ -177,35 +249,29 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
-  const nomeResp = quebrar(doc, responsavel, colW);
-  for (const linha of nomeResp) {
-    doc.text(linha, xEsq, yE);
-    yE += 4.4;
-  }
+  yE = textoCentralizado(doc, responsavel, cEsq, yE, colW - 2, 4.4);
+
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...NAVY_SOFT);
-  const linhaResp = quebrar(doc, `Responsável técnico · ${crea}`, colW);
-  for (const linha of linhaResp) {
-    doc.text(linha, xEsq, yE);
-    yE += 3.8;
-  }
+  yE = textoCentralizado(doc, `Responsável técnico · ${crea}`, cEsq, yE, colW - 2, 3.8);
 
   const instrutores = (snapshot.instrutores || []).filter(
-    (i) => i.nome && i.nome.trim().toLocaleUpperCase("pt-BR") !== responsavel.toLocaleUpperCase("pt-BR")
+    (i) =>
+      i.nome &&
+      i.nome.trim().toLocaleUpperCase("pt-BR") !== responsavel.toLocaleUpperCase("pt-BR")
   );
   if (instrutores.length > 0) {
     doc.setFontSize(8.5);
     for (const inst of instrutores.slice(0, 2)) {
-      const rotulo = quebrar(
+      yE = textoCentralizado(
         doc,
         `Instrutor: ${inst.nome}${inst.qualificacao ? ` · ${inst.qualificacao}` : ""}`,
-        colW
+        cEsq,
+        yE,
+        colW - 2,
+        3.5
       );
-      for (const linha of rotulo) {
-        doc.text(linha, xEsq, yE);
-        yE += 3.5;
-      }
     }
   }
 
@@ -213,16 +279,12 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
-  const nomeColab = quebrar(doc, snapshot.colaboradorNome, colW);
-  for (const linha of nomeColab) {
-    doc.text(linha, xDir, yD);
-    yD += 4.4;
-  }
+  yD = textoCentralizado(doc, snapshot.colaboradorNome, cDir, yD, colW - 2, 4.4);
+
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...NAVY_SOFT);
-  doc.text("Participante", xDir, yD);
-  yD += 4.2;
+  yD = textoCentralizado(doc, "Participante", cDir, yD, colW - 2, 4);
 
   const secundarios = [
     snapshot.empresaNome ? `Empresa: ${snapshot.empresaNome}` : "",
@@ -231,11 +293,7 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   ].filter(Boolean);
   doc.setFontSize(8.5);
   for (const item of secundarios) {
-    const linhas = quebrar(doc, item, colW);
-    for (const linha of linhas) {
-      doc.text(linha, xDir, yD);
-      yD += 3.5;
-    }
+    yD = textoCentralizado(doc, item, cDir, yD, colW - 2, 3.5);
   }
 }
 
@@ -295,7 +353,7 @@ function paginaCertificado(
   doc.setFontSize(30);
   doc.setTextColor(...NAVY);
   doc.text("CERTIFICADO", PAGE_W / 2 + FAIXA_W / 4, 48, { align: "center" });
-  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT - 40, 54);
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, 54);
 
   const dataRef = snapshot.dataRealizacao || snapshot.dataInicio;
   const dataBr = formatDateIsoToBR(dataRef);
