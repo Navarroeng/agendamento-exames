@@ -117,40 +117,37 @@ function horaExibicao(valor: string): string {
 
 type Ponto = { x: number; y: number };
 
+const TAN_30 = Math.tan((30 * Math.PI) / 180);
+
 /**
- * Geometria da referência (amostrada da imagem aprovada):
- * - dois verticais longos partindo da borda inferior;
- * - nas ~80% da altura dobram em diagonal até a borda direita da faixa;
- * - outro par entra pela borda esquerda em diagonal até a borda direita;
- * - ocupa ≈ 33% inferiores; sem degrau horizontal na base.
+ * Dois caminhos contínuos, paralelos, sem cruzamentos (jsPDF: y cresce para baixo).
+ * 1) parte da borda inferior: vertical → diagonal 30°.
+ * 2) entra pela borda esquerda: vertical → diagonal 30° (mesmo inclin.).
+ * Ocupam os ~33% inferiores; recorte na faixa evita invadir o miolo.
  */
 function caminhosDouradosFaixa(): Ponto[][] {
-  const v1x = FAIXA_W * 0.08;
-  const v2x = FAIXA_W * 0.44;
-  const yBase = PAGE_H;
-  const yCurva = PAGE_H * 0.8;
-  const yCurva2 = PAGE_H * 0.805;
+  const xVert = FAIXA_W * 0.34;
+  const gap = 5.8;
+  const yBend1 = PAGE_H * 0.785;
+  const yEnd1 = yBend1 - (FAIXA_W - xVert) * TAN_30;
+
+  // Offset paralelo: sobe o segundo caminho sem cruzar o vertical do primeiro.
+  const yBend2 = yBend1 - gap / Math.cos((30 * Math.PI) / 180);
+  const yStart2 = PAGE_H * 0.93;
+  const yEnd2 = yBend2 - FAIXA_W * TAN_30;
 
   return [
-    // Verticais da base → diagonal à direita (par paralelo).
+    // Caminho 1 — borda inferior.
     [
-      { x: v1x, y: yBase },
-      { x: v1x, y: yCurva },
-      { x: FAIXA_W, y: PAGE_H * 0.68 },
+      { x: xVert, y: PAGE_H },
+      { x: xVert, y: yBend1 },
+      { x: FAIXA_W, y: yEnd1 },
     ],
+    // Caminho 2 — borda esquerda, paralelo e acima do primeiro.
     [
-      { x: v2x, y: yBase },
-      { x: v2x, y: yCurva2 },
-      { x: FAIXA_W, y: PAGE_H * 0.72 },
-    ],
-    // Entrada pela borda esquerda → diagonal até a borda direita.
-    [
-      { x: 0, y: PAGE_H * 0.89 },
-      { x: FAIXA_W, y: PAGE_H * 0.67 },
-    ],
-    [
-      { x: 0, y: PAGE_H * 0.865 },
-      { x: FAIXA_W, y: PAGE_H * 0.705 },
+      { x: 0, y: yStart2 },
+      { x: 0, y: yBend2 },
+      { x: FAIXA_W, y: yEnd2 },
     ],
   ];
 }
@@ -266,7 +263,12 @@ function textoCentralizado(
   return cursor;
 }
 
-function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: number) {
+/** Retorna a Y final do bloco mais baixo (para respeitar distância do rodapé). */
+function blocosAssinatura(
+  doc: JsPDF,
+  snapshot: SnapshotCertificadoNr,
+  yLinha: number
+): number {
   const responsavel = (
     snapshot.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
   ).toLocaleUpperCase("pt-BR");
@@ -295,9 +297,9 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   yE = textoCentralizado(doc, responsavel, cEsq, yE, colW - 2, 4.8);
 
   fonteSans(doc, false);
-  doc.setFontSize(9.5);
+  doc.setFontSize(9.8);
   doc.setTextColor(...NAVY_SOFT);
-  yE = textoCentralizado(doc, `Responsável técnico · ${crea}`, cEsq, yE, colW - 2, 4);
+  yE = textoCentralizado(doc, `Responsável técnico · ${crea}`, cEsq, yE, colW - 2, 4.1);
 
   const instrutores = (snapshot.instrutores || []).filter(
     (i) =>
@@ -305,7 +307,7 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
       i.nome.trim().toLocaleUpperCase("pt-BR") !== responsavel
   );
   if (instrutores.length > 0) {
-    doc.setFontSize(9);
+    doc.setFontSize(9.5);
     for (const inst of instrutores.slice(0, 2)) {
       yE = textoCentralizado(
         doc,
@@ -313,7 +315,7 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
         cEsq,
         yE,
         colW - 2,
-        3.6
+        3.7
       );
     }
   }
@@ -325,7 +327,7 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
   yD = textoCentralizado(doc, nomeColab, cDir, yD, colW - 2, 4.8);
 
   fonteSans(doc, false);
-  doc.setFontSize(9.5);
+  doc.setFontSize(9.8);
   doc.setTextColor(...NAVY_SOFT);
   yD = textoCentralizado(doc, "Participante", cDir, yD, colW - 2, 4.2);
 
@@ -334,11 +336,15 @@ function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: n
     snapshot.colaboradorCargo ? `Cargo: ${snapshot.colaboradorCargo}` : "",
     snapshot.colaboradorCpf ? `CPF: ${snapshot.colaboradorCpf}` : "",
   ].filter(Boolean);
-  doc.setFontSize(9.2);
+  doc.setFontSize(9.6);
   for (const item of secundarios) {
-    yD = textoCentralizado(doc, item, cDir, yD, colW - 2, 3.7);
+    yD = textoCentralizado(doc, item, cDir, yD, colW - 2, 3.8);
   }
+
+  return Math.max(yE, yD);
 }
+
+const Y_RODAPE = PAGE_H * 0.89;
 
 function rodape(
   doc: JsPDF,
@@ -346,7 +352,7 @@ function rodape(
   pagina: 1 | 2,
   modeloIlustrativo: boolean
 ) {
-  const yLinha = PAGE_H * 0.89;
+  const yLinha = Y_RODAPE;
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yLinha);
 
   const emissao = formatDateIsoToBR(snapshot.emitidoEm.slice(0, 10));
@@ -358,16 +364,16 @@ function rodape(
     .replace(/,\s*/g, " · ");
 
   tracoVerticalOuro(doc, CONTENT_LEFT, yLinha + 2, yLinha + 12);
-  doc.setTextColor(...NAVY_SOFT);
+  doc.setTextColor(...NAVY);
   fonteSans(doc, false);
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.text(`${org} · CNPJ ${cnpj}`, CONTENT_LEFT + 3.5, yLinha + 6);
-  doc.text(endereco, CONTENT_LEFT + 3.5, yLinha + 10.5);
+  doc.text(endereco, CONTENT_LEFT + 3.5, yLinha + 10.2);
 
   const blocoDirX = CONTENT_LEFT + CONTENT_W * 0.56;
   tracoVerticalOuro(doc, blocoDirX, yLinha + 2, yLinha + 12);
   doc.text(`Emissão: ${emissao} · Vencimento: ${vencimento}`, blocoDirX + 3.5, yLinha + 6);
-  doc.text(`n° ${snapshot.numeroCertificado} · Página ${pagina} de 2`, blocoDirX + 3.5, yLinha + 10.5);
+  doc.text(`n° ${snapshot.numeroCertificado} · Página ${pagina} de 2`, blocoDirX + 3.5, yLinha + 10.2);
 
   if (modeloIlustrativo) {
     doc.setTextColor(...MUTED);
@@ -394,13 +400,13 @@ function paginaCertificado(
   doc.text("TREINAMENTO EM", CONTENT_LEFT + 3.5, PAGE_H * 0.072);
   doc.text("SEGURANÇA DO TRABALHO", CONTENT_LEFT + 3.5, PAGE_H * 0.098);
 
-  // Título ≈ 16–21% da altura, 32–34 pt serifada, entre duas divisórias.
-  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, PAGE_H * 0.145);
+  // Título desce ~5 mm em relação à versão anterior (mais respiro no cabeçalho).
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, PAGE_H * 0.145 + 5);
   doc.setFont(FONT_SERIF, "normal");
   doc.setFontSize(33);
   doc.setTextColor(...NAVY);
-  doc.text("CERTIFICADO", centroBranco, PAGE_H * 0.185, { align: "center" });
-  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, PAGE_H * 0.21);
+  doc.text("CERTIFICADO", centroBranco, PAGE_H * 0.185 + 5, { align: "center" });
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, PAGE_H * 0.21 + 5);
 
   const dataRef = snapshot.dataRealizacao || snapshot.dataInicio;
   const dataBr = formatDateIsoToBR(dataRef);
@@ -417,7 +423,7 @@ function paginaCertificado(
   ).replace(/\s*-\s*/g, " – ");
   const carga = cargaQuatroDigitos(snapshot.cargaHorariaMinutos);
 
-  // Corpo 13.5 pt, entrelinha ≈ 22 pt (7.8 mm).
+  // Corpo aprovado: 13.5 pt, entrelinha ≈ 22 pt (7.8 mm) — não alterar.
   const yFim = desenharParagrafoMisto(
     doc,
     [
@@ -438,10 +444,13 @@ function paginaCertificado(
     7.8
   );
 
-  const yDiv = Math.max(yFim + 6, PAGE_H * 0.59);
-  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, Math.min(yDiv, PAGE_H * 0.62));
+  const yDiv = Math.max(yFim + 6, PAGE_H * 0.56);
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, Math.min(yDiv, PAGE_H * 0.6));
 
-  const yAssinatura = PAGE_H * 0.74;
+  // Assinaturas ~6 mm mais altas; ≥ 6 mm até a divisória do rodapé.
+  let yAssinatura = PAGE_H * 0.74 - 6;
+  const yMaxAssinatura = Y_RODAPE - 6 - 28;
+  if (yAssinatura > yMaxAssinatura) yAssinatura = yMaxAssinatura;
   blocosAssinatura(doc, snapshot, yAssinatura);
   rodape(doc, snapshot, 1, modeloIlustrativo);
 }
@@ -525,7 +534,10 @@ function paginaConteudo(
   desenharColuna(direita, xDir, 8);
 
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, PAGE_H * 0.68);
-  blocosAssinatura(doc, snapshot, PAGE_H * 0.74);
+  let yAssinatura = PAGE_H * 0.74 - 6;
+  const yMaxAssinatura = Y_RODAPE - 6 - 28;
+  if (yAssinatura > yMaxAssinatura) yAssinatura = yMaxAssinatura;
+  blocosAssinatura(doc, snapshot, yAssinatura);
   rodape(doc, snapshot, 2, modeloIlustrativo);
 }
 
