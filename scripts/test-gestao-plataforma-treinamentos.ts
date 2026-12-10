@@ -139,8 +139,14 @@ async function main() {
     "utf8"
   );
   assert.match(pdfFonte, /desenharAcabamento/);
+  assert.match(pdfFonte, /desenharLogoOficial/);
+  assert.match(pdfFonte, /Certificamos que/);
+  assert.match(pdfFonte, /Emissão/);
+  assert.match(pdfFonte, /Vencimento/);
+  assert.doesNotMatch(pdfFonte, /Certificado Válido por 1 ano/);
   assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
   assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
+  assert.doesNotMatch(pdfFonte, /doc\.text\("NAVARRO"/);
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
