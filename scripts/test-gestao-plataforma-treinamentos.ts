@@ -103,19 +103,27 @@ async function main() {
       "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades." as const,
   };
 
-  const pdf = await gerarPdfCertificadoNr({
-    ...baseSnapshot,
-    colaboradorNome: "Colaborador Fictício da Conferência com Nome Extenso",
-  });
+  const pdf = await gerarPdfCertificadoNr(
+    {
+      ...baseSnapshot,
+      colaboradorNome: "Colaborador Fictício da Conferência com Nome Extenso",
+      colaboradorCargo: "Operador de Máquinas Agrícolas Pesadas e Implementos",
+      empresaNome: "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA",
+    },
+    { modeloIlustrativo: true }
+  );
   assert.ok(pdf.byteLength > 1000);
 
-  const pdfCurto = await gerarPdfCertificadoNr({
-    ...baseSnapshot,
-    colaboradorNome: "Ana Souza",
-    colaboradorCargo: "Ajudante",
-    empresaNome: "AgroVias",
-    numeroCertificado: "NR06-CONF-CURTO-DEMO",
-  });
+  const pdfCurto = await gerarPdfCertificadoNr(
+    {
+      ...baseSnapshot,
+      colaboradorNome: "Ana Souza",
+      colaboradorCargo: "Ajudante",
+      empresaNome: "AgroVias",
+      numeroCertificado: "NR06-CONF-CURTO-DEMO",
+    },
+    { modeloIlustrativo: true }
+  );
   assert.ok(pdfCurto.byteLength > 1000);
 
   const saida = join(process.cwd(), "tmp");
@@ -140,13 +148,18 @@ async function main() {
   );
   assert.match(pdfFonte, /desenharAcabamento/);
   assert.match(pdfFonte, /desenharLogoOficial/);
-  assert.match(pdfFonte, /Certificamos que/);
+  assert.match(pdfFonte, /FAIXA_W/);
+  assert.match(pdfFonte, /Certificamos que o Sr\./);
+  assert.match(pdfFonte, /CONTEÚDO PROGRAMÁTICO/);
+  assert.match(pdfFonte, /MODELO ILUSTRATIVO/);
+  assert.match(pdfFonte, /modeloIlustrativo/);
   assert.match(pdfFonte, /Emissão/);
   assert.match(pdfFonte, /Vencimento/);
   assert.doesNotMatch(pdfFonte, /Certificado Válido por 1 ano/);
   assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
   assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
   assert.doesNotMatch(pdfFonte, /doc\.text\("NAVARRO"/);
+  assert.doesNotMatch(pdfFonte, /curveTo/);
 
   const ficha = readFileSync(
     join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
@@ -214,8 +227,10 @@ async function main() {
   const pdfTexto = Buffer.from(pdf).toString("latin1");
   assert.match(pdfTexto, /CERTIFICADO/);
   assert.match(pdfTexto, /CONTE/);
-  assert.match(pdfTexto, /realizado no dia/);
-  assert.doesNotMatch(pdfTexto, /realizado do dia/);
+  assert.match(pdfTexto, /MODELO ILUSTRATIVO/);
+  assert.match(pdfTexto, /TREINAMENTO EM/);
+  assert.match(pdfFonte, /realizado no dia/);
+  assert.doesNotMatch(pdfFonte, /realizado do dia/);
   assert.doesNotMatch(pdfTexto, /Rafael/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");

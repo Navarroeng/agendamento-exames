@@ -4,19 +4,23 @@ import { type SnapshotCertificadoNr } from "@/lib/gestao-plataforma-treinamentos
 
 type JsPDF = import("jspdf").jsPDF;
 
-const INK: [number, number, number] = [28, 28, 28];
+const NAVY: [number, number, number] = [16, 29, 74];
+const NAVY_SOFT: [number, number, number] = [55, 68, 110];
 const GOLD: [number, number, number] = [196, 161, 90];
-const GOLD_DARK: [number, number, number] = [158, 122, 52];
-const DARK: [number, number, number] = [42, 42, 42];
-const DARKER: [number, number, number] = [28, 28, 28];
-const MUTED: [number, number, number] = [70, 70, 70];
+const MUTED: [number, number, number] = [120, 126, 140];
 
 const PAGE_W = 297;
 const PAGE_H = 210;
-/** Margem útil do miolo (curvas discretas nas laterais). */
-const CONTENT_LEFT = 48;
-const CONTENT_RIGHT = 249;
+/** Faixa lateral ≈ 12% da largura. */
+const FAIXA_W = 36;
+const CONTENT_LEFT = FAIXA_W + 14;
+const CONTENT_RIGHT = PAGE_W - 16;
 const CONTENT_W = CONTENT_RIGHT - CONTENT_LEFT;
+
+export type OpcoesPdfCertificadoNr = {
+  /** Só para PDFs de conferência; nunca em certificados reais. */
+  modeloIlustrativo?: boolean;
+};
 
 async function carregarLogo(): Promise<string | null> {
   try {
@@ -44,32 +48,6 @@ function quebrar(doc: JsPDF, texto: string, largura: number): string[] {
   return doc.splitTextToSize(texto || "", largura) as string[];
 }
 
-function mesMaiusculo(isoDate: string): { dia: string; mes: string; ano: string } {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-    return { dia: "—", mes: "—", ano: "—" };
-  }
-  const [ano, mes, dia] = isoDate.split("-");
-  const nomes = [
-    "JANEIRO",
-    "FEVEREIRO",
-    "MARÇO",
-    "ABRIL",
-    "MAIO",
-    "JUNHO",
-    "JULHO",
-    "AGOSTO",
-    "SETEMBRO",
-    "OUTUBRO",
-    "NOVEMBRO",
-    "DEZEMBRO",
-  ];
-  return {
-    dia: String(Number(dia)).padStart(2, "0"),
-    mes: nomes[Number(mes) - 1] ?? mes,
-    ano,
-  };
-}
-
 function cargaQuatroDigitos(minutos: number): string {
   const horas = Math.max(1, Math.round((minutos || 240) / 60));
   return String(horas).padStart(2, "0");
@@ -88,352 +66,377 @@ function topicos(conteudo: string): string[] {
     .filter(Boolean);
 }
 
-/** Curvas discretas — só acabamento vetorial, sem página original. */
+function horaExibicao(valor: string): string {
+  const t = String(valor || "").trim();
+  if (!t) return "—";
+  return t.replace(/^0(\d:)/, "$1");
+}
+
+/** Acabamento vetorial azul-marinho + dourado (sem imagem de fundo). */
 function desenharAcabamento(doc: JsPDF) {
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, PAGE_W, PAGE_H, "F");
 
-  // Faixa esquerda estreita
-  doc.setFillColor(...DARKER);
-  doc.moveTo(0, 0);
-  doc.lineTo(22, 0);
-  doc.curveTo(32, 28, 28, 70, 20, 105);
-  doc.curveTo(12, 140, 16, 168, 28, 190);
-  doc.curveTo(34, 200, 42, PAGE_H, 48, PAGE_H);
-  doc.lineTo(0, PAGE_H);
-  doc.close();
-  doc.fill();
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, FAIXA_W, PAGE_H, "F");
 
-  doc.setFillColor(...DARK);
-  doc.moveTo(0, 0);
-  doc.lineTo(14, 0);
-  doc.curveTo(22, 30, 20, 72, 13, 108);
-  doc.curveTo(6, 142, 10, 170, 20, 192);
-  doc.curveTo(26, 200, 34, PAGE_H, 38, PAGE_H);
-  doc.lineTo(0, PAGE_H);
-  doc.close();
-  doc.fill();
-
+  // Linhas geométricas douradas na base da faixa.
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(1.4);
-  doc.moveTo(20, 0);
-  doc.curveTo(30, 28, 26, 70, 18, 105);
-  doc.curveTo(10, 140, 14, 168, 26, 190);
-  doc.curveTo(32, 200, 40, PAGE_H, 46, PAGE_H);
-  doc.stroke();
-  doc.setDrawColor(...GOLD_DARK);
-  doc.setLineWidth(0.55);
-  doc.moveTo(18, 0);
-  doc.curveTo(28, 28, 24, 70, 16, 105);
-  doc.curveTo(8, 140, 12, 168, 24, 190);
-  doc.curveTo(30, 200, 38, PAGE_H, 44, PAGE_H);
-  doc.stroke();
-
-  // Canto superior direito (menor)
-  doc.setFillColor(...DARKER);
-  doc.moveTo(PAGE_W, 0);
-  doc.lineTo(PAGE_W - 42, 0);
-  doc.curveTo(PAGE_W - 28, 8, PAGE_W - 18, 22, PAGE_W - 12, 38);
-  doc.curveTo(PAGE_W - 5, 52, PAGE_W, 58, PAGE_W, 58);
-  doc.close();
-  doc.fill();
-  doc.setDrawColor(...GOLD);
-  doc.setLineWidth(1.3);
-  doc.moveTo(PAGE_W - 40, 0);
-  doc.curveTo(PAGE_W - 26, 10, PAGE_W - 16, 24, PAGE_W - 10, 40);
-  doc.curveTo(PAGE_W - 4, 52, PAGE_W, 56, PAGE_W, 56);
-  doc.stroke();
-
-  // Canto inferior direito (menor)
-  doc.setFillColor(...DARKER);
-  doc.moveTo(PAGE_W, PAGE_H);
-  doc.lineTo(PAGE_W, PAGE_H - 48);
-  doc.curveTo(PAGE_W - 6, PAGE_H - 36, PAGE_W - 18, PAGE_H - 24, PAGE_W - 36, PAGE_H - 12);
-  doc.curveTo(PAGE_W - 50, PAGE_H - 5, PAGE_W - 64, PAGE_H, PAGE_W - 64, PAGE_H);
-  doc.close();
-  doc.fill();
-  doc.setDrawColor(...GOLD);
-  doc.setLineWidth(1.3);
-  doc.moveTo(PAGE_W, PAGE_H - 46);
-  doc.curveTo(PAGE_W - 8, PAGE_H - 34, PAGE_W - 20, PAGE_H - 22, PAGE_W - 38, PAGE_H - 11);
-  doc.curveTo(PAGE_W - 52, PAGE_H - 5, PAGE_W - 66, PAGE_H, PAGE_W - 66, PAGE_H);
-  doc.stroke();
+  doc.setLineWidth(0.45);
+  const baseY = PAGE_H - 8;
+  doc.line(6, baseY, FAIXA_W - 4, baseY - 22);
+  doc.line(4, baseY - 4, FAIXA_W - 2, baseY - 28);
+  doc.line(8, baseY + 2, FAIXA_W - 6, baseY - 16);
+  doc.line(10, PAGE_H - 2, FAIXA_W - 3, PAGE_H - 18);
 }
 
-/** Uma única aplicação do logo oficial, sobre o fundo branco do miolo. */
 function desenharLogoOficial(doc: JsPDF, logo: string | null) {
   if (!logo) return;
   try {
-    // PNG vertical (ícone + nome + slogan) — sem texto dourado extra.
-    const w = 24;
-    const h = 19;
-    doc.addImage(logo, "PNG", CONTENT_LEFT, 6, w, h);
+    const w = 34;
+    const h = 26;
+    doc.addImage(logo, "PNG", CONTENT_RIGHT - w, 8, w, h);
   } catch {
     /* sem logo */
   }
 }
 
-function tituloComTraco(doc: JsPDF, titulo: string, y: number, tamanho = 34) {
-  doc.setTextColor(...INK);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(tamanho);
-  doc.text(titulo, PAGE_W / 2, y, { align: "center" });
-  const tw = doc.getTextWidth(titulo);
+function linhaDourada(doc: JsPDF, x1: number, x2: number, y: number) {
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(1.6);
-  doc.line(PAGE_W / 2 - tw / 2 - 4, y + 4.2, PAGE_W / 2 + tw / 2 + 4, y + 4.2);
+  doc.setLineWidth(0.35);
+  doc.line(x1, y, x2, y);
 }
 
-function dataLocalizacao(doc: JsPDF, snapshot: SnapshotCertificadoNr, x: number, y: number) {
-  const dataRef = snapshot.dataRealizacao || snapshot.dataInicio;
-  const { dia, mes, ano } = mesMaiusculo(dataRef);
-  doc.setTextColor(...INK);
-  doc.setFontSize(11);
-  doc.setFont("helvetica", "normal");
-  doc.text("São Paulo ", x, y);
-  let cursor = x + doc.getTextWidth("São Paulo ");
-  doc.setFont("helvetica", "bold");
-  doc.text(dia, cursor, y);
-  doc.setLineWidth(0.4);
-  doc.setDrawColor(...INK);
-  doc.line(cursor, y + 1.3, cursor + doc.getTextWidth(dia), y + 1.3);
-  cursor += doc.getTextWidth(dia);
-  doc.setFont("helvetica", "normal");
-  doc.text(" de ", cursor, y);
-  cursor += doc.getTextWidth(" de ");
-  doc.setFont("helvetica", "bold");
-  doc.text(mes, cursor, y);
-  doc.line(cursor, y + 1.3, cursor + doc.getTextWidth(mes), y + 1.3);
-  cursor += doc.getTextWidth(mes);
-  doc.setFont("helvetica", "normal");
-  doc.text(` de ${ano}.`, cursor, y);
-}
-
-function emissaoEVencimento(doc: JsPDF, snapshot: SnapshotCertificadoNr, x: number, y: number) {
-  doc.setTextColor(...INK);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
-  const emissao = formatDateIsoToBR(snapshot.emitidoEm.slice(0, 10));
-  const vencimento = formatDateIsoToBR(snapshot.vencimentoEm);
-  doc.text(`Emissão ${emissao}  ·  Vencimento ${vencimento}`, x, y);
-}
-
-function linhasAssinatura(
-  doc: JsPDF,
-  x: number,
-  yLinha: number,
-  largura: number,
-  linhas: string[]
-): number {
-  doc.setDrawColor(...INK);
+function tracoVerticalOuro(doc: JsPDF, x: number, y1: number, y2: number) {
+  doc.setDrawColor(...GOLD);
   doc.setLineWidth(0.45);
-  doc.line(x, yLinha, x + largura, yLinha);
-  let y = yLinha + 6;
-  for (let i = 0; i < linhas.length; i += 1) {
-    const texto = linhas[i];
-    const negrito = i === 0 || i === 2;
-    doc.setFont("helvetica", negrito ? "bold" : "normal");
-    doc.setFontSize(i <= 1 ? 10.5 : 10);
-    doc.setTextColor(...INK);
-    const quebradas = quebrar(doc, texto, largura - 2);
-    for (let j = 0; j < quebradas.length; j += 1) {
-      doc.text(quebradas[j], x + largura / 2, y, { align: "center" });
-      y += 4.6;
+  doc.line(x, y1, x, y2);
+}
+
+type Trecho = { texto: string; negrito?: boolean };
+
+/**
+ * Parágrafo justificado à esquerda com trechos em negrito, com quebra natural.
+ */
+function desenharParagrafoMisto(
+  doc: JsPDF,
+  trechos: Trecho[],
+  x: number,
+  yInicial: number,
+  largura: number,
+  tamanho: number,
+  entrelinha: number
+): number {
+  const palavras: Array<{ palavra: string; negrito: boolean }> = [];
+  for (const trecho of trechos) {
+    const partes = trecho.texto.split(/(\s+)/);
+    for (const parte of partes) {
+      if (!parte) continue;
+      palavras.push({ palavra: parte, negrito: Boolean(trecho.negrito) });
     }
-    // Respiro entre empresa/nome e entre nome/cargo.
-    if (i === 0 || i === 1) y += 1.4;
   }
-  return y;
+
+  let y = yInicial;
+  let xCursor = x;
+  doc.setFontSize(tamanho);
+  doc.setTextColor(...NAVY);
+
+  for (const item of palavras) {
+    doc.setFont("helvetica", item.negrito ? "bold" : "normal");
+    const w = doc.getTextWidth(item.palavra);
+    if (xCursor > x && xCursor + w > x + largura && !/^\s+$/.test(item.palavra)) {
+      y += entrelinha;
+      xCursor = x;
+    }
+    if (/^\s+$/.test(item.palavra) && xCursor === x) continue;
+    doc.text(item.palavra, xCursor, y);
+    xCursor += w;
+  }
+  return y + entrelinha;
 }
 
 function blocosAssinatura(doc: JsPDF, snapshot: SnapshotCertificadoNr, yLinha: number) {
-  const org = snapshot.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome;
-  const cnpj = snapshot.organizacaoCnpj || CERTIFICADO_NR_ORG_NAVARRO.cnpj;
   const responsavel =
     snapshot.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome;
   const creaBruto =
     snapshot.responsavelTecnicoQualificacao || `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`;
   const crea = /CREA/i.test(creaBruto)
-    ? creaBruto.replace(/^CREA\s*:?\s*/i, "CREA: ")
-    : `CREA: ${creaBruto}`;
+    ? creaBruto.replace(/^CREA\s*:?\s*/i, "CREA ")
+    : `CREA ${creaBruto}`;
 
-  const esquerdo = [org, `CNPJ: ${cnpj}`, responsavel, crea];
-  const direito = [
-    snapshot.empresaNome || "Empresa empregadora",
-    snapshot.colaboradorNome,
-    snapshot.colaboradorCargo
-      ? `“${snapshot.colaboradorCargo.toLocaleUpperCase("pt-BR")}”`
-      : "",
-    `CPF: ${snapshot.colaboradorCpf || "não informado"}`,
-  ].filter(Boolean);
+  const colW = (CONTENT_W - 18) / 2;
+  const xEsq = CONTENT_LEFT;
+  const xDir = CONTENT_LEFT + colW + 18;
 
-  const largura = 86;
-  linhasAssinatura(doc, 68, yLinha, largura, esquerdo);
-  linhasAssinatura(doc, 172, yLinha, largura, direito);
-}
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(0.35);
+  doc.line(xEsq, yLinha, xEsq + colW, yLinha);
+  doc.line(xDir, yLinha, xDir + colW, yLinha);
 
-function rodapeNumero(doc: JsPDF, snapshot: SnapshotCertificadoNr) {
+  let yE = yLinha + 6;
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  const nomeResp = quebrar(doc, responsavel, colW);
+  for (const linha of nomeResp) {
+    doc.text(linha, xEsq, yE);
+    yE += 4.4;
+  }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.setTextColor(...MUTED);
-  doc.text(`n° ${snapshot.numeroCertificado}`, PAGE_W / 2, PAGE_H - 5, {
-    align: "center",
-  });
+  doc.setTextColor(...NAVY_SOFT);
+  const linhaResp = quebrar(doc, `Responsável técnico · ${crea}`, colW);
+  for (const linha of linhaResp) {
+    doc.text(linha, xEsq, yE);
+    yE += 3.8;
+  }
+
+  const instrutores = (snapshot.instrutores || []).filter(
+    (i) => i.nome && i.nome.trim().toLocaleUpperCase("pt-BR") !== responsavel.toLocaleUpperCase("pt-BR")
+  );
+  if (instrutores.length > 0) {
+    doc.setFontSize(8.5);
+    for (const inst of instrutores.slice(0, 2)) {
+      const rotulo = quebrar(
+        doc,
+        `Instrutor: ${inst.nome}${inst.qualificacao ? ` · ${inst.qualificacao}` : ""}`,
+        colW
+      );
+      for (const linha of rotulo) {
+        doc.text(linha, xEsq, yE);
+        yE += 3.5;
+      }
+    }
+  }
+
+  let yD = yLinha + 6;
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  const nomeColab = quebrar(doc, snapshot.colaboradorNome, colW);
+  for (const linha of nomeColab) {
+    doc.text(linha, xDir, yD);
+    yD += 4.4;
+  }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...NAVY_SOFT);
+  doc.text("Participante", xDir, yD);
+  yD += 4.2;
+
+  const secundarios = [
+    snapshot.empresaNome ? `Empresa: ${snapshot.empresaNome}` : "",
+    snapshot.colaboradorCargo ? `Cargo: ${snapshot.colaboradorCargo}` : "",
+    snapshot.colaboradorCpf ? `CPF: ${snapshot.colaboradorCpf}` : "",
+  ].filter(Boolean);
+  doc.setFontSize(8.5);
+  for (const item of secundarios) {
+    const linhas = quebrar(doc, item, colW);
+    for (const linha of linhas) {
+      doc.text(linha, xDir, yD);
+      yD += 3.5;
+    }
+  }
 }
 
-function paginaCertificado(doc: JsPDF, snapshot: SnapshotCertificadoNr, logo: string | null) {
+function rodape(
+  doc: JsPDF,
+  snapshot: SnapshotCertificadoNr,
+  pagina: 1 | 2,
+  modeloIlustrativo: boolean
+) {
+  const y = PAGE_H - 16;
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, y - 4);
+
+  const emissao = formatDateIsoToBR(snapshot.emitidoEm.slice(0, 10));
+  const vencimento = formatDateIsoToBR(snapshot.vencimentoEm);
+  const org = snapshot.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome;
+  const cnpj = snapshot.organizacaoCnpj || CERTIFICADO_NR_ORG_NAVARRO.cnpj;
+  const endereco = (snapshot.organizacaoEndereco || CERTIFICADO_NR_ORG_NAVARRO.endereco)
+    .replace(/\s*-\s*/g, " · ")
+    .replace(/,\s*/g, " · ");
+
+  tracoVerticalOuro(doc, CONTENT_LEFT, y - 1, y + 8);
+  doc.setTextColor(...NAVY_SOFT);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text(`${org} · CNPJ ${cnpj}`, CONTENT_LEFT + 3, y + 2.5);
+  doc.text(endereco, CONTENT_LEFT + 3, y + 6.8);
+
+  const blocoDirX = CONTENT_LEFT + CONTENT_W * 0.58;
+  tracoVerticalOuro(doc, blocoDirX, y - 1, y + 8);
+  doc.text(`Emissão: ${emissao} · Vencimento: ${vencimento}`, blocoDirX + 3, y + 2.5);
+  doc.text(`n° ${snapshot.numeroCertificado} · Página ${pagina} de 2`, blocoDirX + 3, y + 6.8);
+
+  if (modeloIlustrativo) {
+    doc.setTextColor(...MUTED);
+    doc.setFontSize(8);
+    doc.text("MODELO ILUSTRATIVO", PAGE_W / 2, PAGE_H - 4.5, { align: "center" });
+  }
+}
+
+function paginaCertificado(
+  doc: JsPDF,
+  snapshot: SnapshotCertificadoNr,
+  logo: string | null,
+  modeloIlustrativo: boolean
+) {
   desenharAcabamento(doc);
   desenharLogoOficial(doc, logo);
-  tituloComTraco(doc, "CERTIFICADO", 36, 34);
+
+  tracoVerticalOuro(doc, CONTENT_LEFT, 12, 24);
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.text("TREINAMENTO EM", CONTENT_LEFT + 3.5, 16);
+  doc.text("SEGURANÇA DO TRABALHO", CONTENT_LEFT + 3.5, 21);
+
+  doc.setFont("times", "normal");
+  doc.setFontSize(30);
+  doc.setTextColor(...NAVY);
+  doc.text("CERTIFICADO", PAGE_W / 2 + FAIXA_W / 4, 48, { align: "center" });
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT - 40, 54);
 
   const dataRef = snapshot.dataRealizacao || snapshot.dataInicio;
   const dataBr = formatDateIsoToBR(dataRef);
-  const horario =
-    snapshot.horarioInicio && snapshot.horarioFim
-      ? ` das ${snapshot.horarioInicio.replace(/^0/, "")} às ${snapshot.horarioFim}`
-      : "";
-  const tituloNr = `${snapshot.codigoNr} — ${snapshot.nomeTreinamento}`.toLocaleUpperCase(
+  const horarioIni = horaExibicao(snapshot.horarioInicio);
+  const horarioFim = horaExibicao(snapshot.horarioFim);
+  const tituloNr = `${snapshot.codigoNr} – ${snapshot.nomeTreinamento}`.toLocaleUpperCase(
     "pt-BR"
   );
   const org = snapshot.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome;
   const cnpj = snapshot.organizacaoCnpj || CERTIFICADO_NR_ORG_NAVARRO.cnpj;
-  const endereco = snapshot.organizacaoEndereco || CERTIFICADO_NR_ORG_NAVARRO.endereco;
+  const endereco = (
+    snapshot.organizacaoEndereco || CERTIFICADO_NR_ORG_NAVARRO.endereco
+  ).replace(/\s*-\s*/g, " – ");
   const carga = cargaQuatroDigitos(snapshot.cargaHorariaMinutos);
-  const centro = PAGE_W / 2;
-  const larguraTexto = CONTENT_W - 4;
 
-  const yAssinatura = 160;
-  const yMetaAlvo = yAssinatura - 24;
-
-  // Mede o miolo para distribuir o espaço vertical sem amontoar no topo.
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(24);
-  const nomeLinhas = quebrar(doc, snapshot.colaboradorNome, larguraTexto);
-  doc.setFontSize(18.5);
-  const treinoLinhas = quebrar(doc, tituloNr, larguraTexto);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(14);
-  const infoOrg = quebrar(
+  const yFim = desenharParagrafoMisto(
     doc,
-    `ministrado pela empresa ${org} (CNPJ: ${cnpj}), cujo endereço é ${endereco}.`,
-    larguraTexto
-  );
-  const infoCarga = quebrar(
-    doc,
-    `Com carga horária de ${carga} horas, realizado no dia ${dataBr}${horario}.`,
-    larguraTexto
+    [
+      { texto: "Certificamos que o Sr. " },
+      { texto: snapshot.colaboradorNome, negrito: true },
+      { texto: " participou do treinamento de “" },
+      { texto: tituloNr, negrito: true },
+      {
+        texto:
+          `”, ministrado pela empresa ${org} (CNPJ: ${cnpj}), situada na ${endereco}, ` +
+          `com carga horária de ${carga} horas, realizado no dia ${dataBr}, das ${horarioIni} às ${horarioFim}.`,
+      },
+    ],
+    CONTENT_LEFT,
+    72,
+    CONTENT_W - 8,
+    13,
+    7.2
   );
 
-  const alturaFixa =
-    14.5 +
-    nomeLinhas.length * 10.5 +
-    14.5 +
-    treinoLinhas.length * 8.5 +
-    infoOrg.length * 6.8 +
-    infoCarga.length * 6.8;
-  const yInicio = 50;
-  const folga = Math.max(0, yMetaAlvo - 12 - (yInicio + alturaFixa));
-  const gap = 5 + folga / 5;
+  const yDiv = Math.max(yFim + 10, 118);
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yDiv);
 
-  let y = yInicio;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(14.5);
-  doc.setTextColor(...INK);
-  doc.text("Certificamos que", centro, y, { align: "center" });
-
-  y += gap + 8;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(24);
-  for (const linha of nomeLinhas) {
-    doc.text(linha, centro, y, { align: "center" });
-    y += 10.5;
-  }
-
-  y += gap;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(14.5);
-  doc.text("participou do treinamento de", centro, y, { align: "center" });
-
-  y += gap + 6;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(18.5);
-  for (const linha of treinoLinhas) {
-    doc.text(linha, centro, y, { align: "center" });
-    y += 8.5;
-  }
-
-  y += gap;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(14);
-  for (const linha of infoOrg) {
-    doc.text(linha, centro, y, { align: "center" });
-    y += 6.8;
-  }
-
-  y += Math.max(3, gap * 0.6);
-  for (const linha of infoCarga) {
-    doc.text(linha, centro, y, { align: "center" });
-    y += 6.8;
-  }
-
-  const yMeta = Math.min(Math.max(y + 8, yMetaAlvo - 4), yAssinatura - 20);
-  emissaoEVencimento(doc, snapshot, 155, yMeta);
-  dataLocalizacao(doc, snapshot, 155, yMeta + 8);
+  // Espaço confortável para assinatura manuscrita.
+  const yAssinatura = Math.min(Math.max(yDiv + 28, 148), 158);
   blocosAssinatura(doc, snapshot, yAssinatura);
-  rodapeNumero(doc, snapshot);
+  rodape(doc, snapshot, 1, modeloIlustrativo);
 }
 
-function paginaConteudo(doc: JsPDF, snapshot: SnapshotCertificadoNr, logo: string | null) {
+function paginaConteudo(
+  doc: JsPDF,
+  snapshot: SnapshotCertificadoNr,
+  logo: string | null,
+  modeloIlustrativo: boolean
+) {
   doc.addPage();
   desenharAcabamento(doc);
   desenharLogoOficial(doc, logo);
-  tituloComTraco(doc, "CONTEÚDO PROGRAMÁTICO", 34, 28);
+
+  tracoVerticalOuro(doc, CONTENT_LEFT, 12, 22);
+  doc.setTextColor(...NAVY_SOFT);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  const cabecalhoNr = `${snapshot.codigoNr} · ${snapshot.nomeTreinamento}`.toLocaleUpperCase(
+    "pt-BR"
+  );
+  doc.text(cabecalhoNr, CONTENT_LEFT + 3.5, 18, { maxWidth: CONTENT_W - 50 });
+
+  doc.setFont("times", "normal");
+  doc.setFontSize(25);
+  doc.setTextColor(...NAVY);
+  doc.text("CONTEÚDO PROGRAMÁTICO", PAGE_W / 2 + FAIXA_W / 4, 42, { align: "center" });
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  const horas = Math.max(1, Math.round((snapshot.cargaHorariaMinutos || 240) / 60));
+  doc.text(
+    `${snapshot.colaboradorNome} · Carga horária: ${horas} horas`,
+    PAGE_W / 2 + FAIXA_W / 4,
+    50,
+    { align: "center", maxWidth: CONTENT_W - 20 }
+  );
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, 56);
 
   const lista = topicos(snapshot.conteudoProgramatico);
-  const listWidth = 196;
-  const listX = (PAGE_W - listWidth) / 2;
-  const inicioLista = 44;
-  const fimLista = 146;
-  const disponivel = fimLista - inicioLista;
-  const passo = lista.length > 0 ? disponivel / lista.length : 6.8;
+  const colGap = 10;
+  const colW = (CONTENT_W - colGap) / 2;
+  const xEsq = CONTENT_LEFT;
+  const xDir = CONTENT_LEFT + colW + colGap;
+  const meioX = CONTENT_LEFT + colW + colGap / 2;
 
-  let y = inicioLista;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(13);
-  doc.setTextColor(...INK);
-  for (const item of lista) {
-    const linhas = quebrar(doc, item, listWidth - 12);
-    doc.setFillColor(...INK);
-    doc.circle(listX + 2.4, y - 1.5, 1.1, "F");
-    let yLinha = y;
-    for (const linha of linhas) {
-      doc.text(linha, listX + 9, yLinha);
-      yLinha += 5.4;
+  tracoVerticalOuro(doc, meioX, 62, 138);
+
+  const esquerda = lista.slice(0, 8);
+  const direita = lista.slice(8, 16);
+  const inicioY = 66;
+  const passo = 8.6;
+
+  const desenharColuna = (itens: string[], x: number, offset: number) => {
+    let y = inicioY;
+    for (let i = 0; i < itens.length; i += 1) {
+      const n = String(offset + i + 1).padStart(2, "0");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11.5);
+      doc.setTextColor(...GOLD);
+      doc.text(n, x, y);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11.2);
+      doc.setTextColor(...NAVY);
+      const linhas = quebrar(doc, itens[i], colW - 12);
+      let yLinha = y;
+      for (const linha of linhas) {
+        doc.text(linha, x + 9, yLinha);
+        yLinha += 4.6;
+      }
+      y += Math.max(passo, yLinha - y + 2.2);
     }
-    y += Math.max(passo, yLinha - y + 1.4);
-  }
+  };
 
-  emissaoEVencimento(doc, snapshot, 155, 150);
-  dataLocalizacao(doc, snapshot, 155, 158);
-  blocosAssinatura(doc, snapshot, 168);
-  rodapeNumero(doc, snapshot);
+  desenharColuna(esquerda, xEsq, 0);
+  desenharColuna(direita, xDir, 8);
+
+  linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, 146);
+  blocosAssinatura(doc, snapshot, 156);
+  rodape(doc, snapshot, 2, modeloIlustrativo);
 }
 
 export async function gerarPdfCertificadoNr(
-  snapshot: SnapshotCertificadoNr
+  snapshot: SnapshotCertificadoNr,
+  opcoes: OpcoesPdfCertificadoNr = {}
 ): Promise<Uint8Array> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const logo = await carregarLogo();
-  paginaCertificado(doc, snapshot, logo);
-  paginaConteudo(doc, snapshot, logo);
+  const modeloIlustrativo = Boolean(opcoes.modeloIlustrativo);
+  paginaCertificado(doc, snapshot, logo, modeloIlustrativo);
+  paginaConteudo(doc, snapshot, logo, modeloIlustrativo);
   return new Uint8Array(doc.output("arraybuffer"));
 }
 
 export async function gerarPdfCertificadoNrBase64(
-  snapshot: SnapshotCertificadoNr
+  snapshot: SnapshotCertificadoNr,
+  opcoes: OpcoesPdfCertificadoNr = {}
 ): Promise<string> {
-  const bytes = await gerarPdfCertificadoNr(snapshot);
+  const bytes = await gerarPdfCertificadoNr(snapshot, opcoes);
   if (typeof Buffer !== "undefined") {
     return Buffer.from(bytes).toString("base64");
   }
