@@ -19,6 +19,7 @@ import {
   precoCatalogoDefinido,
   separarItensFatura,
   treinamentoElegivelParaFatura,
+  treinamentoVisivelNaListagem,
   reaisTextoParaCentavos,
   receitaTreinamentosCentavos,
   reservarTreinamentos,
@@ -476,6 +477,42 @@ run("elegibilidade da fatura é a mesma para mês, prévia e emissão", () => {
   assert.match(consulta, /treinamentoElegivelParaFatura/);
   assert.match(mes, /treinamentoElegivelParaFatura/);
   assert.match(mes, /treinamentoContaNoResumoDaFatura/);
+});
+
+run("NR06 removida some da listagem, da contagem e do total com Todas", () => {
+  const francisco = {
+    vigente: false,
+    situacao: "cancelado" as const,
+    valorCentavos: 20000,
+  };
+  const pendente = { vigente: true, situacao: "pendente" as const, valorCentavos: 20000 };
+  const registros = [
+    francisco,
+    pendente,
+    { vigente: true, situacao: "cancelado" as const, valorCentavos: 15000 },
+    { vigente: false, situacao: "a_revisar" as const, valorCentavos: 20000 },
+    { vigente: true, situacao: "sem_cobranca" as const, valorCentavos: null },
+  ];
+  const visiveis = registros.filter((item) => treinamentoVisivelNaListagem(item));
+  assert.equal(visiveis.length, 2);
+  assert.equal(visiveis.some((item) => item.situacao === "cancelado"), false);
+  assert.equal(resumirValoresListagem(visiveis).valorCentavos, 20000);
+  assert.equal(
+    treinamentoElegivelParaFatura(
+      {
+        situacao: "cancelado",
+        vigente: false,
+        faturaAtivaId: null,
+        valorCentavos: 20000,
+        dataRealizacao: "2026-12-11",
+      },
+      { inicio: "2026-12-01", fim: "2026-12-31" }
+    ),
+    false
+  );
+  const pagina = readFileSync("components/treinamentos/TreinamentosPage.tsx", "utf8");
+  assert.doesNotMatch(pagina, /id: "cancelado"/);
+  assert.match(readFileSync("services/treinamentos.server.ts", "utf8"), /treinamentoVisivelNaListagem/);
 });
 
 console.log("test-treinamento-financeiro: ok");

@@ -419,6 +419,19 @@ export function exibirSituacaoFinanceira(input: {
   return "pendente";
 }
 
+/**
+ * A aba Registros não mostra treinamento removido nem cancelado.
+ * O registro permanece no banco para o histórico e para a fatura já emitida.
+ * O filtro “Todas” também não os traz de volta.
+ */
+export function treinamentoVisivelNaListagem(input: {
+  vigente: boolean;
+  situacao: SituacaoFinanceiraExibicao | SituacaoFinanceiraTreinamento | null;
+}): boolean {
+  if (!input.vigente) return false;
+  return input.situacao !== "cancelado";
+}
+
 export function rotuloServicoTreinamento(input: {
   codigoNr?: string | null;
   nomeTreinamento: string;

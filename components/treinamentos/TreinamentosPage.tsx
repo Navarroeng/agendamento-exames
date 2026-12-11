@@ -35,7 +35,6 @@ const SITUACOES: { id: "" | SituacaoFinanceiraExibicao; label: string }[] = [
   { id: "faturado", label: ROTULO_SITUACAO_FINANCEIRA.faturado },
   { id: "pago", label: ROTULO_SITUACAO_FINANCEIRA.pago },
   { id: "sem_cobranca", label: ROTULO_SITUACAO_FINANCEIRA.sem_cobranca },
-  { id: "cancelado", label: ROTULO_SITUACAO_FINANCEIRA.cancelado },
   { id: "a_revisar", label: ROTULO_SITUACAO_FINANCEIRA.a_revisar },
   { id: "ja_cobrado", label: ROTULO_SITUACAO_FINANCEIRA.ja_cobrado },
 ];
