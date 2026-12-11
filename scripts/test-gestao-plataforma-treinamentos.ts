@@ -35,6 +35,11 @@ import {
   RECURSOS_PUBLICOS_CERTIFICADO_NR,
 } from "../lib/certificado-nr-pdf";
 import {
+  cpfCompletoParaCertificado,
+  cpfImpressoCompletoNoCertificado,
+  MENSAGEM_CPF_CERTIFICADO_INVALIDO,
+} from "../lib/cpf-certificado";
+import {
   MENSAGEM_ERRO_TREINAMENTO_NR,
   requestIdRegistroValido,
   situacaoAposEmissaoNr,
@@ -436,6 +441,56 @@ async function main() {
     process.chdir(cwdOriginal);
     rmSync(raizSemPublic, { recursive: true, force: true });
   }
+
+  // --- CPF completo no certificado (reemissão preserva histórico) ---
+  assert.equal(cpfCompletoParaCertificado("52998224725"), "529.982.247-25");
+  assert.equal(cpfCompletoParaCertificado("529.982.247-25"), "529.982.247-25");
+  assert.equal(cpfCompletoParaCertificado("12345678901"), null, "dígitos verificadores inválidos");
+  assert.equal(cpfCompletoParaCertificado("5299822472"), null, "CPF incompleto");
+  assert.equal(cpfCompletoParaCertificado("***.***.***-25"), null, "CPF mascarado não serve");
+  assert.equal(cpfCompletoParaCertificado(""), null, "CPF ausente");
+  assert.equal(cpfCompletoParaCertificado(null), null, "CPF nulo");
+  assert.match(MENSAGEM_CPF_CERTIFICADO_INVALIDO, /Corrija o cadastro antes de emitir/);
+  assert.equal(cpfImpressoCompletoNoCertificado("529.982.247-25"), true);
+  assert.equal(cpfImpressoCompletoNoCertificado("***.***.***-25"), false);
+
+  const linhaComSnapshot = (colaboradorCpf: string | null) =>
+    mapTreinamentoNrRow({
+      ...baseRow,
+      id: "cpf",
+      snapshot: colaboradorCpf === null ? null : { colaboradorCpf },
+    });
+  assert.equal(linhaComSnapshot("529.982.247-25").cpfImpressoCompleto, true);
+  assert.equal(linhaComSnapshot("***.***.***-25").cpfImpressoCompleto, false);
+  assert.equal(linhaComSnapshot(null).cpfImpressoCompleto, null);
+
+  await assert.rejects(
+    gerarPdfCertificadoNr({ ...baseSnapshot, colaboradorNome: "Teste", colaboradorCpf: "***.***.***-25" }),
+    (erro: unknown) => erro instanceof CertificadoPdfError && erro.etapa === "dados"
+  );
+
+  const servicoCpf = readFileSync(
+    join(process.cwd(), "services/gestao-plataforma-treinamentos.server.ts"),
+    "utf8"
+  );
+  assert.match(servicoCpf, /cpfCompletoParaCertificado\(pessoa\.cpfDigits\)/);
+  assert.match(servicoCpf, /MENSAGEM_CPF_CERTIFICADO_INVALIDO/);
+  assert.match(servicoCpf, /export async function emitirCertificadoTreinamento/);
+  assert.match(servicoCpf, /async function reemitirCertificado/);
+  assert.match(servicoCpf, /`\$\{numero\}-v\$\{versao\}\.pdf`/);
+  assert.match(servicoCpf, /emissoesAnteriores: \[\.\.\.historicoAnterior, entradaHistorico\]/);
+  assert.match(servicoCpf, /\.eq\("arquivo_gerado_path", registro\.arquivoGeradoPath as string\)/);
+  assert.match(servicoCpf, /const reemitir = Boolean\(/);
+  assert.doesNotMatch(servicoCpf, /colaboradorCpf: pessoa\.cpfMascarado/);
+
+  const fichaCpf = readFileSync(
+    join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
+    "utf8"
+  );
+  assert.match(fichaCpf, /Reemitir certificado/);
+  assert.match(fichaCpf, /forcarNovaVersao/);
+  assert.match(fichaCpf, /window\.confirm\(/);
+  assert.match(fichaCpf, /cpfImpressoCompleto === false/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);

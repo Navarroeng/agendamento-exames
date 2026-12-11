@@ -21,6 +21,10 @@ import {
 } from "@/lib/gestao-plataforma-treinamentos";
 import { gerarPdfCertificadoNr } from "@/lib/certificado-nr-pdf";
 import {
+  cpfCompletoParaCertificado,
+  MENSAGEM_CPF_CERTIFICADO_INVALIDO,
+} from "@/lib/cpf-certificado";
+import {
   CERTIFICADO_NR_ORG_NAVARRO,
   ehCodigoNr06,
   NR06_CARGA_HORARIA_MINUTOS,
@@ -474,6 +478,188 @@ async function reservarNumeroCertificado(
   };
 }
 
+/** Dados congelados no PDF. O CPF entra sempre completo (já validado pelo chamador). */
+function montarSnapshotEmissao(params: {
+  registro: TreinamentoNrRegistro;
+  colaboradorNome: string;
+  colaboradorCargo: string;
+  colaboradorCpf: string;
+  empresaNome: string;
+  numero: string;
+  emitidoEm: string;
+  vencimentoEm: string;
+}): SnapshotCertificadoNr {
+  const registro = params.registro;
+  const dataRealizacao = registro.dataInicio || registro.dataConclusao || "";
+  return {
+    codigoNr: registro.codigoNr || "NR",
+    nomeTreinamento: registro.nomeTreinamento,
+    conteudoProgramatico: registro.conteudoProgramatico || "",
+    dataInicio: dataRealizacao,
+    dataConclusao: registro.dataConclusao || dataRealizacao,
+    dataRealizacao,
+    cargaHorariaMinutos: registro.cargaHorariaMinutos || 0,
+    localRealizacao: registro.localRealizacao || CERTIFICADO_NR_ORG_NAVARRO.endereco,
+    horarioInicio:
+      registro.horarioInicio ||
+      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : ""),
+    horarioFim:
+      registro.horarioFim ||
+      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : ""),
+    tipoTreinamento: registro.tipoTreinamento || "inicial",
+    modalidade: registro.modalidade || "Presencial",
+    instrutores: registro.instrutores,
+    responsavelTecnicoNome:
+      registro.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+    responsavelTecnicoQualificacao: qualificacaoResponsavelNavarro(
+      registro.responsavelTecnicoQualificacao
+    ),
+    organizacaoMinistrante:
+      registro.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome,
+    organizacaoCnpj: CERTIFICADO_NR_ORG_NAVARRO.cnpj,
+    organizacaoEndereco: CERTIFICADO_NR_ORG_NAVARRO.endereco,
+    colaboradorNome: params.colaboradorNome,
+    colaboradorCpf: params.colaboradorCpf,
+    colaboradorCargo: params.colaboradorCargo,
+    empresaNome: params.empresaNome,
+    empresaDocumento: "",
+    numeroCertificado: params.numero,
+    emitidoEm: params.emitidoEm,
+    vencimentoEm: params.vencimentoEm,
+    aviso:
+      "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
+  };
+}
+
+function snapshotGuardado(raw: Record<string, unknown>): Record<string, unknown> | null {
+  const valor = raw.snapshot;
+  return valor && typeof valor === "object" && !Array.isArray(valor)
+    ? (valor as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Reemissão (correção de dados, como o CPF mascarado). Não toca o PDF anterior: gera uma nova
+ * versão em caminho próprio, mantém número e datas da emissão original e arquiva a versão
+ * substituída (inclusive assinatura e anexo) em `emissoesAnteriores`.
+ */
+async function reemitirCertificado(params: {
+  admin: AdminClienteGestao;
+  clienteId: string;
+  clienteNome: string;
+  registro: TreinamentoNrRegistro;
+  snapshotAtual: Record<string, unknown> | null;
+  colaboradorNome: string;
+  colaboradorCargo: string;
+  colaboradorCpf: string;
+}): Promise<
+  | { ok: true; treinamento: TreinamentoNrRegistro; pdfBase64: string; numeroCertificado: string }
+  | { ok: false; status: number; error: string; codigo: CodigoErroTreinamentoNr }
+> {
+  const { admin, clienteId, registro } = params;
+  const numero = registro.numeroCertificado as string;
+  const emitidoEm = registro.emitidoEm as string;
+  const vencimentoEm = registro.vencimentoEm as string;
+  const agora = new Date().toISOString();
+
+  const historicoAnterior = Array.isArray(params.snapshotAtual?.emissoesAnteriores)
+    ? (params.snapshotAtual?.emissoesAnteriores as Record<string, unknown>[])
+    : [];
+  const { emissoesAnteriores: _historico, ...snapshotSubstituido } = (params.snapshotAtual ??
+    {}) as Record<string, unknown>;
+  // A versão 1 é a emissão original; cada reemissão incrementa a versão.
+  const versao = historicoAnterior.length + 2;
+
+  const entradaHistorico = {
+    versao: versao - 1,
+    numeroCertificado: numero,
+    emitidoEm,
+    vencimentoEm,
+    arquivoGeradoPath: registro.arquivoGeradoPath,
+    arquivoGeradoNome: registro.arquivoGeradoNome,
+    arquivoAssinadoPath: registro.arquivoAssinadoPath,
+    arquivoAssinadoNome: registro.arquivoAssinadoNome,
+    arquivoExternoPath: registro.arquivoExternoPath,
+    arquivoExternoNome: registro.arquivoExternoNome,
+    situacao: registro.situacao,
+    snapshot: snapshotSubstituido,
+    substituidoEm: agora,
+  };
+
+  const snapshot = {
+    ...montarSnapshotEmissao({
+      registro,
+      colaboradorNome: params.colaboradorNome,
+      colaboradorCargo: params.colaboradorCargo,
+      colaboradorCpf: params.colaboradorCpf,
+      empresaNome: params.clienteNome,
+      numero,
+      emitidoEm,
+      vencimentoEm,
+    }),
+    emissoesAnteriores: [...historicoAnterior, entradaHistorico],
+  };
+
+  let pdf: Uint8Array;
+  try {
+    pdf = await gerarPdfCertificadoNr(snapshot);
+  } catch (erro) {
+    registrarFalhaTreinamento("reemitir.pdf", "PDF", { clienteId, treinamentoId: registro.id }, erro);
+    return falhaTreinamento(500, "PDF");
+  }
+
+  // Caminho próprio da versão: o PDF anterior nunca é sobrescrito.
+  const nomeArquivo = `${numero}-v${versao}.pdf`;
+  const path = `${clienteId}/treinamentos/${registro.id}/${nomeArquivo}`;
+  const upload = await admin.storage.from(BUCKET).upload(path, pdf, {
+    contentType: "application/pdf",
+    upsert: true,
+  });
+  if (upload.error) {
+    registrarFalhaTreinamento("reemitir.armazenar", "ARMAZENAMENTO", { clienteId, treinamentoId: registro.id }, upload.error);
+    return falhaTreinamento(500, "ARMAZENAMENTO");
+  }
+
+  // Confirmação condicionada à versão atual: duas reemissões simultâneas não se sobrepõem.
+  const { data: salvo, error: salvarErro } = await admin
+    .from("gestao_plataforma_treinamentos")
+    .update({
+      snapshot,
+      arquivo_gerado_path: path,
+      arquivo_gerado_nome: nomeArquivo,
+      arquivo_tipo: "application/pdf",
+      arquivo_tamanho: pdf.byteLength,
+      arquivo_assinado_path: null,
+      arquivo_assinado_nome: null,
+      arquivo_externo_path: null,
+      arquivo_externo_nome: null,
+      situacao: "aguardando_assinaturas",
+      atualizado_em: agora,
+    })
+    .eq("id", registro.id)
+    .eq("cliente_id", clienteId)
+    .eq("vigente", true)
+    .eq("arquivo_gerado_path", registro.arquivoGeradoPath as string)
+    .select("*")
+    .maybeSingle();
+  if (salvarErro || !salvo) {
+    registrarFalhaTreinamento(
+      "reemitir.finalizar",
+      "REGISTRO",
+      { clienteId, treinamentoId: registro.id },
+      salvarErro ?? new Error("versão atual alterada durante a reemissão")
+    );
+    return falhaTreinamento(500, "REGISTRO");
+  }
+
+  return {
+    ok: true,
+    treinamento: mapTreinamentoNrRow(salvo as Record<string, unknown>),
+    pdfBase64: Buffer.from(pdf).toString("base64"),
+    numeroCertificado: numero,
+  };
+}
+
 export async function emitirCertificadoTreinamento(params: {
   id: string;
   forcarNovaVersao?: boolean;
@@ -521,8 +707,16 @@ export async function emitirCertificadoTreinamento(params: {
     );
   }
 
-  // Já existe PDF guardado para este número: devolve o mesmo arquivo.
-  if (registro.arquivoGeradoPath && registro.numeroCertificado && !params.forcarNovaVersao) {
+  const reemitir = Boolean(
+    params.forcarNovaVersao &&
+      registro.arquivoGeradoPath &&
+      registro.numeroCertificado &&
+      registro.emitidoEm &&
+      registro.vencimentoEm
+  );
+
+  // PDF já emitido e não substituído: devolve o mesmo arquivo, sem alterá-lo.
+  if (!reemitir && registro.arquivoGeradoPath && registro.numeroCertificado) {
     const { data: arquivo, error: downloadErro } = await admin.storage
       .from(BUCKET)
       .download(registro.arquivoGeradoPath);
@@ -549,6 +743,24 @@ export async function emitirCertificadoTreinamento(params: {
   if (!pessoa) {
     return falhaTreinamento(404, "NAO_ENCONTRADO", "Colaborador não encontrado no cadastro da AGROVIAS.");
   }
+  // CPF completo e válido é obrigatório: sem ele não há certificado.
+  const cpfCertificado = cpfCompletoParaCertificado(pessoa.cpfDigits);
+  if (!cpfCertificado) {
+    return falhaTreinamento(400, "VALIDACAO", MENSAGEM_CPF_CERTIFICADO_INVALIDO);
+  }
+
+  if (reemitir) {
+    return reemitirCertificado({
+      admin,
+      clienteId,
+      clienteNome: escopo.escopo.clienteNome,
+      registro,
+      snapshotAtual: snapshotGuardado(atual as Record<string, unknown>),
+      colaboradorNome: pessoa.nome,
+      colaboradorCargo: pessoa.cargo || "",
+      colaboradorCpf: cpfCertificado,
+    });
+  }
 
   const reserva = await reservarNumeroCertificado(admin, clienteId, registro);
   if (!reserva.ok) {
@@ -557,45 +769,16 @@ export async function emitirCertificadoTreinamento(params: {
   }
   const { numero, emitidoEm, vencimentoEm } = reserva;
 
-  const dataRealizacao = registro.dataInicio || registro.dataConclusao || "";
-  const snapshot: SnapshotCertificadoNr = {
-    codigoNr: registro.codigoNr || "NR",
-    nomeTreinamento: registro.nomeTreinamento,
-    conteudoProgramatico: registro.conteudoProgramatico || "",
-    dataInicio: dataRealizacao,
-    dataConclusao: registro.dataConclusao || dataRealizacao,
-    dataRealizacao,
-    cargaHorariaMinutos: registro.cargaHorariaMinutos || 0,
-    localRealizacao: registro.localRealizacao || CERTIFICADO_NR_ORG_NAVARRO.endereco,
-    horarioInicio:
-      registro.horarioInicio ||
-      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : ""),
-    horarioFim:
-      registro.horarioFim ||
-      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : ""),
-    tipoTreinamento: registro.tipoTreinamento || "inicial",
-    modalidade: registro.modalidade || "Presencial",
-    instrutores: registro.instrutores,
-    responsavelTecnicoNome:
-      registro.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
-    responsavelTecnicoQualificacao: qualificacaoResponsavelNavarro(
-      registro.responsavelTecnicoQualificacao
-    ),
-    organizacaoMinistrante:
-      registro.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome,
-    organizacaoCnpj: CERTIFICADO_NR_ORG_NAVARRO.cnpj,
-    organizacaoEndereco: CERTIFICADO_NR_ORG_NAVARRO.endereco,
+  const snapshot = montarSnapshotEmissao({
+    registro,
     colaboradorNome: pessoa.nome,
-    colaboradorCpf: pessoa.cpfMascarado || pessoa.cpfDigits || "",
     colaboradorCargo: pessoa.cargo || "",
+    colaboradorCpf: cpfCertificado,
     empresaNome: escopo.escopo.clienteNome,
-    empresaDocumento: "",
-    numeroCertificado: numero,
+    numero,
     emitidoEm,
     vencimentoEm,
-    aviso:
-      "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
-  };
+  });
 
   // Sem logo ou fontes oficiais o gerador falha: nunca emite certificado sem a identidade aprovada.
   let pdf: Uint8Array;
