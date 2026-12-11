@@ -4,12 +4,14 @@ import { requireClientesStaffActor } from "@/services/colaborador-movimentacoes.
 import { carregarGestaoPlataformas } from "@/services/gestao-plataformas.server";
 import {
   anexarArquivoTreinamento,
+  baixarArquivoTreinamento,
   emitirCertificadoTreinamento,
   listarTreinamentosGestao,
   removerTreinamentoGestao,
   salvarTreinamentoGestao,
   urlArquivoTreinamento,
 } from "@/services/gestao-plataforma-treinamentos.server";
+import { contentDispositionCertificado } from "@/lib/certificado-nome-arquivo";
 import {
   MENSAGEM_ERRO_TREINAMENTO_NR,
   type CodigoErroTreinamentoNr,
@@ -40,15 +42,48 @@ export async function GET(request: Request) {
     const id = url.searchParams.get("id") ?? "";
     const kind = url.searchParams.get("kind");
     if (id && (kind === "gerado" || kind === "assinado" || kind === "externo")) {
+      const versaoParam = url.searchParams.get("versao");
+      const versao = versaoParam ? Number(versaoParam) : null;
+      const baixar = url.searchParams.get("baixar") === "1";
+      const stream = url.searchParams.get("stream") === "1";
+
+      if (stream) {
+        const arquivo = await baixarArquivoTreinamento({
+          id,
+          kind,
+          versao: Number.isInteger(versao) && (versao as number) >= 1 ? versao : null,
+        });
+        if (!arquivo.ok) {
+          return NextResponse.json({ error: arquivo.error }, { status: arquivo.status });
+        }
+        return new NextResponse(Buffer.from(arquivo.bytes), {
+          status: 200,
+          headers: {
+            "Content-Type": arquivo.contentType || "application/pdf",
+            "Content-Disposition": contentDispositionCertificado(
+              arquivo.nomeArquivo,
+              baixar ? "attachment" : "inline"
+            ),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+
       const resultado = await urlArquivoTreinamento({
         id,
         kind,
-        baixar: url.searchParams.get("baixar") === "1",
+        baixar,
+        versao: Number.isInteger(versao) && (versao as number) >= 1 ? versao : null,
       });
       if (!resultado.ok) {
         return NextResponse.json({ error: resultado.error }, { status: resultado.status });
       }
-      return NextResponse.json({ ok: true, url: resultado.url });
+      return NextResponse.json({
+        ok: true,
+        url: resultado.url,
+        nomeArquivo: resultado.nomeArquivo,
+      });
     }
     const lista = await listarTreinamentosGestao(url.searchParams.get("colaboradorId") ?? undefined);
     if (!lista.ok) {
@@ -107,6 +142,7 @@ export async function POST(request: Request) {
         treinamento: resultado.treinamento,
         pdfBase64: resultado.pdfBase64,
         numeroCertificado: resultado.numeroCertificado,
+        nomeArquivo: resultado.nomeArquivo,
       });
     }
 

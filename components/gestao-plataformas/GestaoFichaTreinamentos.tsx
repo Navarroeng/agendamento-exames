@@ -106,7 +106,14 @@ export function GestaoFichaTreinamentos({
   const [mensagem, setMensagem] = useState("");
   const [pendencias, setPendencias] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
-  const [previa, setPrevia] = useState<{ id: string; url: string; titulo: string } | null>(null);
+  const [previa, setPrevia] = useState<{
+    id: string;
+    url: string;
+    downloadUrl: string;
+    nomeArquivo: string;
+    titulo: string;
+    revogarAoFechar: boolean;
+  } | null>(null);
   const [confirmacaoRemocao, setConfirmacaoRemocao] = useState<TreinamentoNrRegistro | null>(null);
   // Mantido entre tentativas que falharam: repetir o envio não cria outro treinamento.
   const requestIdRegistroRef = useRef<string | null>(null);
@@ -241,6 +248,7 @@ export function GestaoFichaTreinamentos({
         error?: string;
         pdfBase64?: string;
         numeroCertificado?: string;
+        nomeArquivo?: string;
       };
       if (!resposta.ok || !json.pdfBase64) {
         setMensagem(json.error || MENSAGEM_ERRO_TREINAMENTO_NR.PDF);
@@ -248,10 +256,14 @@ export function GestaoFichaTreinamentos({
       }
       const bytes = Uint8Array.from(atob(json.pdfBase64), (c) => c.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const nomeArquivo = json.nomeArquivo || "Certificado.pdf";
       setPrevia({
         id,
         url,
+        downloadUrl: url,
+        nomeArquivo,
         titulo: `Certificado ${json.numeroCertificado ?? ""}`.trim(),
+        revogarAoFechar: true,
       });
       onRecarregar(json);
     } catch {
@@ -262,21 +274,24 @@ export function GestaoFichaTreinamentos({
   }
 
   async function abrirArquivo(id: string, kind: "gerado" | "assinado" | "externo", baixar = false) {
-    const resposta = await fetch(
-      `/api/gestao-plataformas/treinamentos?id=${encodeURIComponent(id)}&kind=${kind}${
-        baixar ? "&baixar=1" : ""
-      }`
-    );
-    const json = (await resposta.json()) as { url?: string; error?: string };
-    if (!resposta.ok || !json.url) {
-      setMensagem(json.error || "Não foi possível abrir o arquivo.");
-      return;
-    }
+    const baseStream = `/api/gestao-plataformas/treinamentos?id=${encodeURIComponent(id)}&kind=${kind}&stream=1`;
     if (baixar) {
-      window.open(json.url, "_blank", "noopener,noreferrer");
+      const link = document.createElement("a");
+      link.href = `${baseStream}&baixar=1`;
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       return;
     }
-    setPrevia({ id, url: json.url, titulo: "Certificado" });
+    setPrevia({
+      id,
+      url: baseStream,
+      downloadUrl: `${baseStream}&baixar=1`,
+      nomeArquivo: "",
+      titulo: kind === "assinado" ? "Certificado assinado" : "Certificado",
+      revogarAoFechar: false,
+    });
   }
 
   async function anexarAssinado(id: string, arquivo: File) {
@@ -740,14 +755,20 @@ export function GestaoFichaTreinamentos({
             <header className="flex items-center justify-between gap-3 border-b border-[#DCE5F4] px-4 py-3">
               <h3 className="font-semibold text-[#101D4A]">{previa.titulo || "Prévia do certificado"}</h3>
               <div className="flex gap-2">
-                <a className={BTN_SEC} href={previa.url} download>
+                <a
+                  className={BTN_SEC}
+                  href={previa.downloadUrl}
+                  download={previa.nomeArquivo || true}
+                >
                   Baixar PDF
                 </a>
                 <button
                   type="button"
                   className={BTN}
                   onClick={() => {
-                    URL.revokeObjectURL(previa.url);
+                    if (previa.revogarAoFechar) {
+                      URL.revokeObjectURL(previa.url);
+                    }
                     setPrevia(null);
                   }}
                 >

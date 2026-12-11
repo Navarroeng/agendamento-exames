@@ -38,6 +38,11 @@ import {
   textoValidadeCertificado,
 } from "../lib/certificado-nr-pdf";
 import {
+  contentDispositionCertificado,
+  formatarDataArquivoCertificado,
+  nomeArquivoCertificadoNr,
+} from "../lib/certificado-nome-arquivo";
+import {
   formatarCodigoValidacao,
   mascararCpfPublico,
   montarConferenciaCertificado,
@@ -611,6 +616,69 @@ async function main() {
     textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2027-06-11"),
     "Certificado: Válido por 6 meses."
   );
+
+  // --- Padronização de nome de arquivo ao baixar ---
+  assert.equal(
+    nomeArquivoCertificadoNr({
+      codigoNr: "NR-06",
+      colaboradorNome: "Francisco Oliveira",
+      dataTreinamento: "2026-12-11",
+    }),
+    "Certificado_NR06_Francisco_Oliveira_11-12-2026.pdf"
+  );
+  assert.equal(
+    nomeArquivoCertificadoNr({
+      codigoNr: "nr 06",
+      colaboradorNome: "João da Conceição / Ávila*",
+      dataTreinamento: "2026-01-01",
+    }),
+    "Certificado_NR06_Joao_da_Conceicao_Avila_01-01-2026.pdf"
+  );
+  assert.equal(
+    nomeArquivoCertificadoNr({
+      codigoNr: "NR06",
+      colaboradorNome: "Maria José Conceição",
+      dataTreinamento: "2026-12-11",
+      assinado: true,
+    }),
+    "Certificado_NR06_Maria_Jose_Conceicao_11-12-2026_Assinado.pdf"
+  );
+  assert.equal(
+    nomeArquivoCertificadoNr({
+      codigoNr: "NR06",
+      colaboradorNome: "Francisco Oliveira",
+      dataTreinamento: "2026-12-11",
+      versaoHistorica: 1,
+    }),
+    "Certificado_NR06_Francisco_Oliveira_11-12-2026_v1.pdf"
+  );
+  assert.equal(
+    nomeArquivoCertificadoNr({
+      codigoNr: "NR06",
+      colaboradorNome: "Francisco Oliveira",
+      dataTreinamento: "2026-12-11",
+      versaoHistorica: 1,
+      assinado: true,
+    }),
+    "Certificado_NR06_Francisco_Oliveira_11-12-2026_v1_Assinado.pdf"
+  );
+  assert.equal(formatarDataArquivoCertificado("2026-03-01"), "01-03-2026");
+  assert.equal(
+    contentDispositionCertificado("Certificado_NR06_Francisco_Oliveira_11-12-2026.pdf", "attachment"),
+    'attachment; filename="Certificado_NR06_Francisco_Oliveira_11-12-2026.pdf"'
+  );
+  assert.equal(
+    contentDispositionCertificado("Certificado_NR06_Francisco_Oliveira_11-12-2026.pdf", "inline"),
+    'inline; filename="Certificado_NR06_Francisco_Oliveira_11-12-2026.pdf"'
+  );
+
+  const rotaTreinamentos = readFileSync(
+    join(process.cwd(), "app/api/gestao-plataformas/treinamentos/route.ts"),
+    "utf8"
+  );
+  assert.match(rotaTreinamentos, /contentDispositionCertificado\(/);
+  assert.match(rotaTreinamentos, /"Content-Disposition":/);
+  assert.match(rotaTreinamentos, /baixarArquivoTreinamento\(/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
