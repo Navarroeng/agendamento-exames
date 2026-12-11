@@ -211,12 +211,48 @@ async function main() {
   const pdf = await gerarPdfCertificadoNr(snapshot, { modeloIlustrativo: true });
   const paginasTexto = await textoPaginas(pdf);
   assert.equal(paginasTexto.length, 2, "o certificado deve ter 2 páginas");
+  assert.ok(
+    paginasTexto[0].includes("São Paulo, 11 de dezembro de 2026."),
+    "Data de geração por extenso ausente na página 1"
+  );
+  assert.ok(
+    paginasTexto[0].includes("Certificado: Válido por 1 ano."),
+    "Linha de validade ausente na página 1"
+  );
+  assert.ok(
+    !paginasTexto[1].includes("São Paulo, 11 de dezembro de 2026."),
+    "Data por extenso deve aparecer apenas na página 1"
+  );
   paginasTexto.forEach((texto, idx) => {
     assert.ok(texto.includes(CPF_FICTICIO), `CPF completo ausente na página ${idx + 1}`);
     assert.ok(!texto.includes("***"), `CPF mascarado na página ${idx + 1}`);
     assert.ok(
       /Confira\s+a\s+autenticidade/i.test(texto),
       `Rótulo 'Confira a autenticidade' ausente na página ${idx + 1}`
+    );
+    assert.ok(
+      /Escaneie\s+o\s+QR\s+Code/i.test(texto),
+      `Rótulo 'Escaneie o QR Code' ausente na página ${idx + 1}`
+    );
+    assert.ok(
+      texto.includes("Código: NVR2-3456-ABCD-789E"),
+      `Código formatado completo ausente na página ${idx + 1}`
+    );
+    assert.ok(
+      texto.includes("Cargo: Operadora de Máquinas Agrícolas"),
+      `Cargo do colaborador ausente na página ${idx + 1}`
+    );
+    assert.ok(
+      texto.includes(`CPF: ${CPF_FICTICIO}`),
+      `Rótulo CPF completo ausente na página ${idx + 1}`
+    );
+    assert.ok(
+      !/\bParticipante\b/.test(texto),
+      `Palavra 'Participante' não deve aparecer na página ${idx + 1}`
+    );
+    assert.ok(
+      !/Empresa:\s*/.test(texto),
+      `Linha 'Empresa:' não deve aparecer na página ${idx + 1}`
     );
   });
 

@@ -31,8 +31,11 @@ import {
 } from "../lib/gestao-plataforma-treinamentos";
 import {
   CertificadoPdfError,
+  dataCivilEmissaoSaoPaulo,
   gerarPdfCertificadoNr,
   RECURSOS_PUBLICOS_CERTIFICADO_NR,
+  textoDataEmissaoExtensoCertificado,
+  textoValidadeCertificado,
 } from "../lib/certificado-nr-pdf";
 import {
   formatarCodigoValidacao,
@@ -588,6 +591,26 @@ async function main() {
 
   const middlewareFonte = readFileSync(join(process.cwd(), "middleware.ts"), "utf8");
   assert.match(middlewareFonte, /pathname === "\/validar" \|\| pathname\.startsWith\("\/validar\/"\)/);
+
+  // --- Data de geração por extenso (America/Sao_Paulo) e prazo de validade ---
+  // 2026-12-12T01:30:00Z corresponde a 11/12/2026 22:30 em America/Sao_Paulo.
+  assert.equal(dataCivilEmissaoSaoPaulo("2026-12-12T01:30:00.000Z"), "2026-12-11");
+  assert.equal(
+    textoDataEmissaoExtensoCertificado("2026-12-12T01:30:00.000Z"),
+    "São Paulo, 11 de dezembro de 2026."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-12T01:30:00.000Z", "2027-12-11"),
+    "Certificado: Válido por 1 ano."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2028-12-11"),
+    "Certificado: Válido por 2 anos."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2027-06-11"),
+    "Certificado: Válido por 6 meses."
+  );
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);

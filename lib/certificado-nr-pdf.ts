@@ -1,10 +1,12 @@
 import QRCode from "qrcode";
-import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { formatDateIsoSaoPaulo, formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { CERTIFICADO_NR_ORG_NAVARRO } from "@/lib/certificado-nr-modelo-navarro";
 import {
+  formatarCodigoValidacao,
   normalizarCodigoValidacao,
   urlValidacaoCertificado,
 } from "@/lib/certificado-validacao";
+import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
 import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
 import { type SnapshotCertificadoNr } from "@/lib/gestao-plataforma-treinamentos";
 
@@ -171,6 +173,68 @@ function horaExibicao(valor: string): string {
   return t.replace(/^0(\d:)/, "$1");
 }
 
+const MESES_EXTENSO_PT = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+] as const;
+
+/** Converte emitidoEm (ISO UTC ou YYYY-MM-DD) para a data civil em America/Sao_Paulo. */
+export function dataCivilEmissaoSaoPaulo(emitidoEm: string): string {
+  const limpo = String(emitidoEm || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(limpo)) return limpo;
+  const civil = formatDateIsoSaoPaulo(limpo);
+  return /^\d{4}-\d{2}-\d{2}$/.test(civil) ? civil : limpo.slice(0, 10);
+}
+
+/** Ex.: "São Paulo, 11 de dezembro de 2026." usando a data efetiva de emissão em America/Sao_Paulo. */
+export function textoDataEmissaoExtensoCertificado(emitidoEm: string): string {
+  const civil = dataCivilEmissaoSaoPaulo(emitidoEm);
+  const m = civil.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return `São Paulo, ${formatDateIsoToBR(civil)}.`;
+  const ano = m[1];
+  const mesIdx = Number(m[2]) - 1;
+  const dia = Number(m[3]);
+  const mes = MESES_EXTENSO_PT[mesIdx];
+  if (!mes || !Number.isFinite(dia) || dia < 1 || dia > 31) {
+    return `São Paulo, ${formatDateIsoToBR(civil)}.`;
+  }
+  return `São Paulo, ${dia} de ${mes} de ${ano}.`;
+}
+
+/**
+ * Monta a frase de validade coerente com o prazo efetivo entre emissão (America/Sao_Paulo) e vencimentoEm.
+ * Ex.: 12 meses → "Certificado: Válido por 1 ano.", 24 meses → "Certificado: Válido por 2 anos.",
+ * 6 meses → "Certificado: Válido por 6 meses.".
+ */
+export function textoValidadeCertificado(emitidoEm: string, vencimentoEm: string): string {
+  const emissaoCivil = dataCivilEmissaoSaoPaulo(emitidoEm);
+  const venc = String(vencimentoEm || "").trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(emissaoCivil) && /^\d{4}-\d{2}-\d{2}$/.test(venc)) {
+    const [a1, m1] = emissaoCivil.split("-").map(Number);
+    const [a2, m2] = venc.split("-").map(Number);
+    const diffMeses = (a2 - a1) * 12 + (m2 - m1);
+    if (diffMeses > 0 && addMonthsToIsoDate(emissaoCivil, diffMeses) === venc) {
+      if (diffMeses % 12 === 0) {
+        const anos = diffMeses / 12;
+        return `Certificado: Válido por ${anos} ${anos === 1 ? "ano" : "anos"}.`;
+      }
+      return `Certificado: Válido por ${diffMeses} ${diffMeses === 1 ? "mês" : "meses"}.`;
+    }
+    return `Certificado: Válido até ${formatDateIsoToBR(venc)}.`;
+  }
+  return "Certificado: Válido por 1 ano.";
+}
+
 type Ponto = { x: number; y: number };
 
 const TAN_30 = Math.tan((30 * Math.PI) / 180);
@@ -313,44 +377,85 @@ function textoCentralizado(
   return cursor;
 }
 
-type QrMatriz = { size: number; data: Uint8Array };
+type QrMatriz = { size: number; data: Uint8Array; codigoFormatado: string };
 
 function criarMatrizQrValidacao(codigoValidacao: string): QrMatriz {
   const url = urlValidacaoCertificado(codigoValidacao);
   const qr = QRCode.create(url, { errorCorrectionLevel: "M" });
-  return { size: qr.modules.size, data: qr.modules.data };
+  return {
+    size: qr.modules.size,
+    data: qr.modules.data,
+    codigoFormatado: formatarCodigoValidacao(codigoValidacao),
+  };
 }
 
 /**
- * Card branco pequeno com bordas arredondadas, QR à esquerda e "Confira a autenticidade" à direita,
- * posicionado abaixo da identificação do responsável da Navarro sem invadir o rodapé.
+ * Card branco com contorno cinza claro, cantos arredondados e sombra discreta:
+ * QR Code à esquerda e 3 linhas à direita ("Confira a autenticidade", "Escaneie o QR Code",
+ * "Código: XXXX-XXXX-XXXX-XXXX"), com largura ajustada ao código real, centralizado abaixo
+ * da identificação do responsável da Navarro sem invadir o rodapé.
  */
 function desenharCardQrValidacao(
   doc: JsPDF,
   qr: QrMatriz,
   centroX: number,
+  colW: number,
   yAposIdentificacao: number
 ): number {
-  const margemRodape = 1.8;
-  const folgaSuperior = 1.2;
+  const margemRodape = 2.0;
+  const folgaSuperior = 1.4;
   const espacoDisponivel = Y_RODAPE - margemRodape - (yAposIdentificacao + folgaSuperior);
-  const cardH = Math.max(12.2, Math.min(15.2, espacoDisponivel));
-  const cardW = 42;
+  const cardH = Math.max(13.0, Math.min(16.0, espacoDisponivel));
+
+  const linhaTitulo = "Confira a autenticidade";
+  const linhaSub = "Escaneie o QR Code";
+  const linhaCodigo = `Código: ${qr.codigoFormatado}`;
+
+  const tamTitulo = 8.2;
+  const tamSub = 7.4;
+  const tamCodigo = 6.8;
+
+  fonteSans(doc, true);
+  doc.setFontSize(tamTitulo);
+  const wTitulo = doc.getTextWidth(linhaTitulo);
+
+  fonteSans(doc, false);
+  doc.setFontSize(tamSub);
+  const wSub = doc.getTextWidth(linhaSub);
+
+  doc.setFontSize(tamCodigo);
+  const wCodigo = doc.getTextWidth(linhaCodigo);
+
+  const padVert = 1.9;
+  const padEsq = 2.6;
+  const gapQrTexto = 3.2;
+  const padDir = 3.4;
+  const qrSize = cardH - padVert * 2;
+  const maxTextoW = Math.max(wTitulo, wSub, wCodigo);
+  const cardW = Math.min(colW, Math.ceil((padEsq + qrSize + gapQrTexto + maxTextoW + padDir) * 10) / 10);
+
   const xCard = centroX - cardW / 2;
   const yCard = Math.min(
     yAposIdentificacao + folgaSuperior,
     Y_RODAPE - margemRodape - cardH
   );
+  const raio = 2.2;
 
+  // Sombra discreta (duas camadas suaves abaixo e à direita).
+  doc.setFillColor(238, 241, 246);
+  doc.roundedRect(xCard + 0.55, yCard + 0.75, cardW, cardH, raio, raio, "F");
+  doc.setFillColor(224, 229, 238);
+  doc.roundedRect(xCard + 0.3, yCard + 0.42, cardW, cardH, raio, raio, "F");
+
+  // Card branco com contorno cinza claro.
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(214, 220, 232);
+  doc.setDrawColor(212, 218, 228);
   doc.setLineWidth(0.28);
-  doc.roundedRect(xCard, yCard, cardW, cardH, 2.0, 2.0, "FD");
+  doc.roundedRect(xCard, yCard, cardW, cardH, raio, raio, "FD");
 
-  const pad = 1.6;
-  const qrSize = cardH - pad * 2;
-  const xQr = xCard + pad;
-  const yQr = yCard + pad;
+  // QR Code vetorial à esquerda com margem branca limpa.
+  const xQr = xCard + padEsq;
+  const yQr = yCard + padVert;
   const mod = qrSize / qr.size;
 
   doc.setFillColor(...NAVY);
@@ -363,13 +468,23 @@ function desenharCardQrValidacao(
     }
   }
 
-  const xTexto = xQr + qrSize + 2.8;
+  // Três linhas à direita, centralizadas verticalmente em relação ao QR.
+  const xTexto = xQr + qrSize + gapQrTexto;
   const yCentro = yCard + cardH / 2;
+
   fonteSans(doc, true);
-  doc.setFontSize(8.2);
+  doc.setFontSize(tamTitulo);
   doc.setTextColor(...NAVY);
-  doc.text("Confira a", xTexto, yCentro - 0.7);
-  doc.text("autenticidade", xTexto, yCentro + 2.9);
+  doc.text(linhaTitulo, xTexto, yCentro - 2.4);
+
+  fonteSans(doc, false);
+  doc.setFontSize(tamSub);
+  doc.setTextColor(...NAVY);
+  doc.text(linhaSub, xTexto, yCentro + 1.0);
+
+  doc.setFontSize(tamCodigo);
+  doc.setTextColor(...NAVY_SOFT);
+  doc.text(linhaCodigo, xTexto, yCentro + 4.3);
 
   return yCard + cardH;
 }
@@ -434,7 +549,7 @@ function blocosAssinatura(
   }
 
   if (qr) {
-    yE = desenharCardQrValidacao(doc, qr, cEsq, yE);
+    yE = desenharCardQrValidacao(doc, qr, cEsq, colW, yE);
   }
 
   let yD = yLinha + 5.8;
@@ -446,16 +561,12 @@ function blocosAssinatura(
   fonteSans(doc, false);
   doc.setFontSize(9);
   doc.setTextColor(...NAVY_SOFT);
-  yD = textoCentralizado(doc, "Participante", cDir, yD, colW - 2, 3.8);
-
   const secundarios = [
-    snapshot.empresaNome ? `Empresa: ${snapshot.empresaNome}` : "",
     snapshot.colaboradorCargo ? `Cargo: ${snapshot.colaboradorCargo}` : "",
     snapshot.colaboradorCpf ? `CPF: ${snapshot.colaboradorCpf}` : "",
   ].filter(Boolean);
-  doc.setFontSize(8.8);
   for (const item of secundarios) {
-    yD = textoCentralizado(doc, item, cDir, yD, colW - 2, 3.5);
+    yD = textoCentralizado(doc, item, cDir, yD, colW - 2, 3.8);
   }
 
   return Math.max(yE, yD);
@@ -470,7 +581,7 @@ function rodape(
   const yLinha = Y_RODAPE;
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yLinha);
 
-  const emissao = formatDateIsoToBR(snapshot.emitidoEm.slice(0, 10));
+  const emissao = formatDateIsoToBR(dataCivilEmissaoSaoPaulo(snapshot.emitidoEm));
   const vencimento = formatDateIsoToBR(snapshot.vencimentoEm);
   const org = snapshot.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome;
   const cnpj = snapshot.organizacaoCnpj || CERTIFICADO_NR_ORG_NAVARRO.cnpj;
@@ -579,10 +690,23 @@ function paginaCertificado(
     7.8
   );
 
-  const yDivConteudo = Math.min(
-    Math.max(yFim + 8, Y_ASSINATURA - ASSINATURA_LIVRE_MM - 4),
-    Y_ASSINATURA - ASSINATURA_LIVRE_MM
-  );
+  const yDivConteudo = Y_ASSINATURA - ASSINATURA_LIVRE_MM;
+
+  // Duas linhas centralizadas no espaço entre o texto principal e a divisória das assinaturas.
+  const textoLocalData = textoDataEmissaoExtensoCertificado(snapshot.emitidoEm);
+  const textoValidade = textoValidadeCertificado(snapshot.emitidoEm, snapshot.vencimentoEm);
+  const yMeioVao = Math.max(yFim + 7.5, Math.min((yFim + yDivConteudo) / 2, yDivConteudo - 9.5));
+
+  fonteSans(doc, false);
+  doc.setFontSize(11.5);
+  doc.setTextColor(...NAVY);
+  doc.text(textoLocalData, centroBranco, yMeioVao - 2.2, { align: "center" });
+
+  fonteSans(doc, true);
+  doc.setFontSize(10.5);
+  doc.setTextColor(...GOLD);
+  doc.text(textoValidade, centroBranco, yMeioVao + 4.4, { align: "center" });
+
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yDivConteudo);
 
   blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr);
