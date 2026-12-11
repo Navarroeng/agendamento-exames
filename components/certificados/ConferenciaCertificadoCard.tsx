@@ -1,31 +1,6 @@
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
-import type {
-  ConferenciaCertificado,
-  SituacaoAssinaturasCertificado,
-} from "@/lib/certificado-validacao";
+import type { ConferenciaCertificado } from "@/lib/certificado-validacao";
 import { rotuloCargaHorariaMinutos } from "@/lib/gestao-plataforma-treinamentos";
-
-function rotuloAssinaturas(situacao: SituacaoAssinaturasCertificado): {
-  titulo: string;
-  classe: string;
-} {
-  if (situacao === "versao_assinada_anexada") {
-    return {
-      titulo: "Versão assinada anexada",
-      classe: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    };
-  }
-  if (situacao === "anexo_externo") {
-    return {
-      titulo: "Certificado externo anexado",
-      classe: "border-sky-200 bg-sky-50 text-sky-800",
-    };
-  }
-  return {
-    titulo: "Aguardando assinaturas",
-    classe: "border-amber-200 bg-amber-50 text-amber-800",
-  };
-}
 
 function formatarDataOuTraco(iso: string): string {
   const limpo = String(iso || "").slice(0, 10);
@@ -38,7 +13,7 @@ export function ConferenciaCertificadoCard({
 }: {
   conferencia: ConferenciaCertificado;
 }) {
-  const { autenticidade, validade, assinaturas, dados, codigo } = conferencia;
+  const { autenticidade, validade, dados, codigo } = conferencia;
 
   const cabecalhoStatus =
     autenticidade === "autentico"
@@ -118,14 +93,6 @@ export function ConferenciaCertificadoCard({
                   : `Vencido em ${formatarDataOuTraco(validade.vencimentoEm)}`}
               </span>
             ) : null}
-
-            {assinaturas ? (
-              <span
-                className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${rotuloAssinaturas(assinaturas).classe}`}
-              >
-                {rotuloAssinaturas(assinaturas).titulo}
-              </span>
-            ) : null}
           </div>
 
           <h1 className="text-lg font-semibold text-[#0B1F4D]">
@@ -136,7 +103,7 @@ export function ConferenciaCertificadoCard({
 
         {autenticidade === "autentico" && dados ? (
           <dl className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Participante
               </dt>
@@ -151,15 +118,6 @@ export function ConferenciaCertificadoCard({
               </dt>
               <dd className="mt-0.5 font-mono text-sm text-slate-900">
                 {dados.cpfMascarado}
-              </dd>
-            </div>
-
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                Empresa
-              </dt>
-              <dd className="mt-0.5 text-sm text-slate-900">
-                {dados.empresaNome || "—"}
               </dd>
             </div>
 
