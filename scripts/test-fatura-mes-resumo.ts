@@ -5,6 +5,7 @@ import {
   deriveFaturaMesStatus,
   findFaturaReferenciaMes,
 } from "../lib/fatura-mes-resumo";
+import type { TreinamentoCompetenciaFatura } from "../lib/treinamento-financeiro";
 import type { AgendamentoWithExames, FaturaRecord } from "../lib/types";
 
 function ag(
@@ -353,5 +354,101 @@ const reduzida = buildResumoClientesMes(
 assert.ok(reduzida);
 assert.equal(reduzida.rows.length, 1);
 assert.equal(reduzida.rows[0].valorTotal, 25);
+
+const agrovias = "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA";
+const valoresAgrovias = [62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 61, 61, 61];
+const examesAgrovias = valoresAgrovias.map((valor, indice) =>
+  ag(`agro-${indice}`, agrovias, "2026-12-11", valor)
+);
+const catalogoAgrovias = [{ id: "cli-agrovias", nome: agrovias, cnpj: "00000000000191" }];
+const nr06: TreinamentoCompetenciaFatura = {
+  id: "nr06",
+  clienteId: "cli-agrovias",
+  clienteNome: agrovias,
+  colaboradorNome: "Francisco Oliveira",
+  codigoNr: "NR06",
+  nomeTreinamento: "Equipamento de Proteção Individual",
+  dataRealizacao: "2026-12-11",
+  valorCentavos: 20000,
+  situacao: "pendente",
+  vigente: true,
+  faturaAtivaId: null,
+};
+const mista = buildResumoClientesMes(
+  examesAgrovias,
+  [],
+  "12/2026",
+  "",
+  catalogoAgrovias,
+  [
+    nr06,
+    { ...nr06, id: "revisar", situacao: "a_revisar" },
+    { ...nr06, id: "cortesia", situacao: "sem_cobranca", valorCentavos: null },
+  ]
+);
+assert.ok(mista);
+assert.equal(mista.rows.length, 1);
+assert.equal(mista.rows[0]?.qtdExames, 13);
+assert.equal(mista.rows[0]?.qtdTreinamentos, 1);
+assert.equal(mista.rows[0]?.valorTotal, 1003);
+assert.equal(mista.resumo.totalExames, 13);
+assert.equal(mista.resumo.totalTreinamentos, 1);
+assert.equal(mista.resumo.valorPrevisto, 1003);
+
+const soExames = buildResumoClientesMes(
+  [ag("so-ex", "EXAMES LTDA", "2026-12-02", 50)],
+  [],
+  "12/2026"
+);
+assert.equal(soExames?.rows[0]?.valorTotal, 50);
+assert.equal(soExames?.rows[0]?.qtdTreinamentos ?? 0, 0);
+assert.equal(soExames?.resumo.totalTreinamentos, 0);
+assert.equal(soExames?.resumo.valorPrevisto, 50);
+
+const soTreinamentos = buildResumoClientesMes(
+  [],
+  [],
+  "12/2026",
+  "",
+  [{ id: "solo", nome: "SO TREINOS LTDA", cnpj: "00000000000191" }],
+  [
+    {
+      ...nr06,
+      id: "solo-t",
+      clienteId: "solo",
+      clienteNome: "SO TREINOS LTDA",
+      valorCentavos: 15000,
+    },
+  ]
+);
+assert.equal(soTreinamentos?.rows.length, 1);
+assert.equal(soTreinamentos?.rows[0]?.qtdAgendamentos, 0);
+assert.equal(soTreinamentos?.rows[0]?.qtdExames, 0);
+assert.equal(soTreinamentos?.rows[0]?.qtdTreinamentos, 1);
+assert.equal(soTreinamentos?.rows[0]?.valorTotal, 150);
+assert.equal(soTreinamentos?.resumo.valorPrevisto, 150);
+
+const jaFaturado = buildResumoClientesMes(
+  examesAgrovias,
+  [],
+  "12/2026",
+  "",
+  catalogoAgrovias,
+  [{ ...nr06, id: "ja", faturaAtivaId: "fatura-1" }]
+);
+assert.equal(jaFaturado?.rows[0]?.qtdTreinamentos, 0);
+assert.equal(jaFaturado?.rows[0]?.valorTotal, 803);
+
+const faturaEmitida = fatura("fatura-1", agrovias, "2026-12", "emitida");
+const naFaturaOriginal = buildResumoClientesMes(
+  examesAgrovias,
+  [faturaEmitida],
+  "12/2026",
+  "",
+  catalogoAgrovias,
+  [{ ...nr06, id: "ja", faturaAtivaId: "fatura-1" }]
+);
+assert.equal(naFaturaOriginal?.rows[0]?.qtdTreinamentos, 1);
+assert.equal(naFaturaOriginal?.rows[0]?.valorTotal, 1003);
 
 console.log("test-fatura-mes-resumo: ok");

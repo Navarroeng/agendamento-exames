@@ -15,7 +15,10 @@ import {
   podeRevisarTreinamentoAntigo,
   precoCatalogoDefinido,
   resumirValoresListagem,
+  dataCivilTreinamento,
+  SITUACOES_FINANCEIRAS_TREINAMENTO,
   type SituacaoFinanceiraTreinamento,
+  type TreinamentoCompetenciaFatura,
   type TreinamentoListaItem,
 } from "@/lib/treinamento-financeiro";
 import { registrarAuditoria } from "@/services/auditoria.service";
@@ -439,6 +442,121 @@ export async function removerTreinamentoDeQualquerEmpresa(id: string, responsave
   const clienteId = await clienteDoTreinamento(id);
   if (!clienteId) return { ok: false as const, status: 404, error: "Treinamento não encontrado." };
   return removerTreinamentoGestao({ id, responsavel, clienteId });
+}
+
+function situacaoFinanceiraRegistro(valor: string): SituacaoFinanceiraTreinamento | null {
+  return (SITUACOES_FINANCEIRAS_TREINAMENTO as readonly string[]).includes(valor)
+    ? (valor as SituacaoFinanceiraTreinamento)
+    : null;
+}
+
+/**
+ * Mesma origem da aba Registros: nome pelo registro, pelo ID exato ou pelo
+ * snapshot do certificado. A elegibilidade da fatura é aplicada depois, no
+ * mesmo critério da prévia e da emissão.
+ */
+export async function listarTreinamentosNoPeriodo(input: {
+  inicio: string;
+  fim: string;
+  clienteId?: string;
+}): Promise<
+  | { ok: true; treinamentos: TreinamentoCompetenciaFatura[] }
+  | { ok: false; status: number; error: string }
+> {
+  const inicio = input.inicio.slice(0, 10);
+  const fim = input.fim.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fim)) {
+    return { ok: false, status: 400, error: "Competência inválida." };
+  }
+  const admin = createAdminClient();
+  const acumulado: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 500) {
+    let consulta = admin
+      .from("gestao_plataforma_treinamentos")
+      .select(
+        "id, cliente_id, colaborador_id, colaborador_nome, codigo_nr, nome_treinamento, data_inicio, valor_cobrado_centavos, situacao_financeira, vigente, fatura_ativa_id, snapshot"
+      )
+      .gte("data_inicio", inicio)
+      .lte("data_inicio", fim)
+      .order("data_inicio", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + 499);
+    if (input.clienteId) consulta = consulta.eq("cliente_id", input.clienteId);
+    const { data, error } = await consulta;
+    if (error) {
+      if (/situacao_financeira|fatura_ativa_id|schema cache|column/i.test(error.message)) {
+        return {
+          ok: false,
+          status: 503,
+          error: "A cobrança de treinamentos depende da migration 181 no banco.",
+        };
+      }
+      return { ok: false, status: 500, error: "Não foi possível consultar os treinamentos da competência." };
+    }
+    acumulado.push(...((data ?? []) as Record<string, unknown>[]));
+    if (!data || data.length < 500) break;
+  }
+
+  const clienteIds = Array.from(
+    new Set(acumulado.map((row) => texto(row.cliente_id)).filter(Boolean))
+  );
+  const nomesEmpresa = new Map<string, string>();
+  if (clienteIds.length > 0) {
+    const { data } = await admin.from("clientes").select("id, nome").in("id", clienteIds);
+    for (const row of data ?? []) nomesEmpresa.set(String(row.id), texto(row.nome));
+  }
+  const semNome = Array.from(
+    new Set(
+      acumulado
+        .filter((row) => !texto(row.colaborador_nome))
+        .map((row) => texto(row.cliente_id))
+        .filter(Boolean)
+    )
+  );
+  const nomesPorEmpresa = new Map<string, Map<string, string>>();
+  await Promise.all(
+    semNome.map(async (clienteId) => {
+      const mapa = new Map<string, string>();
+      try {
+        const { colaboradores } = await listarColaboradoresPortal(clienteId);
+        for (const pessoa of colaboradores) {
+          const id = texto(pessoa.id);
+          const nome = texto(pessoa.nome);
+          if (id && nome) mapa.set(id, nome);
+        }
+      } catch {
+        mapa.clear();
+      }
+      nomesPorEmpresa.set(clienteId, mapa);
+    })
+  );
+
+  return {
+    ok: true,
+    treinamentos: acumulado.map((row) => {
+      const clienteId = texto(row.cliente_id);
+      const centavos =
+        row.valor_cobrado_centavos == null ? null : Number(row.valor_cobrado_centavos);
+      return {
+        id: texto(row.id),
+        clienteId,
+        clienteNome: nomesEmpresa.get(clienteId) || "",
+        colaboradorNome: nomeColaboradorTreinamento({
+          nomeGravado: texto(row.colaborador_nome),
+          colaboradorId: texto(row.colaborador_id),
+          nomePorId: nomesPorEmpresa.get(clienteId) ?? null,
+          nomeNoSnapshot: nomeNoSnapshot(row.snapshot),
+        }),
+        codigoNr: texto(row.codigo_nr) || null,
+        nomeTreinamento: texto(row.nome_treinamento) || "Treinamento",
+        dataRealizacao: dataCivilTreinamento(texto(row.data_inicio)),
+        valorCentavos: centavos != null && Number.isFinite(centavos) ? centavos : null,
+        situacao: situacaoFinanceiraRegistro(texto(row.situacao_financeira)),
+        vigente: row.vigente !== false,
+        faturaAtivaId: texto(row.fatura_ativa_id) || null,
+      };
+    }),
+  };
 }
 
 async function clienteDoTreinamento(id: string): Promise<string | null> {

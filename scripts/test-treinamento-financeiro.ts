@@ -17,6 +17,8 @@ import {
   rotuloValorTreinamento,
   itemFaturaDeTreinamento,
   precoCatalogoDefinido,
+  separarItensFatura,
+  treinamentoElegivelParaFatura,
   reaisTextoParaCentavos,
   receitaTreinamentosCentavos,
   reservarTreinamentos,
@@ -387,6 +389,93 @@ run("menu de ações cabe em tela estreita", () => {
     alturaViewport: 640,
   });
   assert.ok(baixa.top + 148 <= 640);
+});
+
+run("elegibilidade da fatura é a mesma para mês, prévia e emissão", () => {
+  const periodo = { inicio: "2026-12-01", fim: "2026-12-31" };
+  const base = {
+    situacao: "pendente" as const,
+    vigente: true,
+    faturaAtivaId: null,
+    valorCentavos: 20000,
+    dataRealizacao: "2026-12-11",
+  };
+  assert.equal(treinamentoElegivelParaFatura(base, periodo), true);
+  assert.equal(
+    treinamentoElegivelParaFatura({ ...base, situacao: "a_revisar" }, periodo),
+    false
+  );
+  assert.equal(
+    treinamentoElegivelParaFatura({ ...base, situacao: "sem_cobranca", valorCentavos: null }, periodo),
+    false
+  );
+  assert.equal(
+    treinamentoElegivelParaFatura({ ...base, faturaAtivaId: "fatura-1" }, periodo),
+    false
+  );
+  assert.equal(
+    treinamentoElegivelParaFatura({ ...base, valorCentavos: null }, periodo),
+    false
+  );
+  assert.equal(
+    treinamentoElegivelParaFatura(
+      { ...base, dataRealizacao: "2026-12-01T02:00:00.000Z" },
+      periodo
+    ),
+    false
+  );
+  assert.equal(
+    treinamentoElegivelParaFatura(
+      { ...base, dataRealizacao: "2026-12-11T15:00:00.000Z" },
+      periodo
+    ),
+    true
+  );
+  const exame = {
+    agendamento_id: null,
+    tipo_item: "exame" as const,
+    data_agendamento: "2026-12-11",
+    colaborador: "Francisco Oliveira",
+    cliente_nome: "Agrovias",
+    clinica_nome: "",
+    tipo_aso: "Periódico",
+    exame_nome: "Clínico",
+    valor_unitario: 50,
+    quantidade: 1,
+    valor_total: 50,
+  };
+  const treinamento = itemFaturaDeTreinamento({
+    treinamentoId: "nr06",
+    dataRealizacao: "2026-12-11",
+    colaboradorNome: "Francisco Oliveira",
+    clienteNome: "Agrovias",
+    codigoNr: "NR06",
+    nomeTreinamento: "EPI",
+    valorCentavos: 20000,
+  });
+  assert.equal(separarItensFatura([exame, treinamento]).exames.length, 1);
+  assert.equal(separarItensFatura([exame, treinamento]).treinamentos.length, 1);
+  assert.equal(separarItensFatura([exame]).treinamentos.length, 0);
+  assert.equal(separarItensFatura([treinamento]).exames.length, 0);
+  assert.equal(separarItensFatura([exame, treinamento]).treinamentos[0]?.colaborador, "Francisco Oliveira");
+  assert.equal(
+    itemFaturaDeTreinamento({
+      ...{
+        treinamentoId: "sem-nome",
+        dataRealizacao: "2026-12-11",
+        colaboradorNome: " ",
+        clienteNome: "Agrovias",
+        nomeTreinamento: "EPI",
+        valorCentavos: 20000,
+      },
+    }).colaborador,
+    COLABORADOR_NAO_IDENTIFICADO
+  );
+  const consulta = readFileSync("services/fatura-historico.service.ts", "utf8");
+  const mes = readFileSync("lib/fatura-mes-resumo.ts", "utf8");
+  assert.match(consulta, /treinamentoElegivelParaFatura/);
+  assert.match(mes, /treinamentoElegivelParaFatura/);
+  assert.match(mes, /treinamentoContaNoResumoDaFatura/);
 });
 
 console.log("test-treinamento-financeiro: ok");

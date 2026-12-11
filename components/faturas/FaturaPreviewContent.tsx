@@ -9,6 +9,7 @@ import { formatDateBR } from "@/lib/format";
 import { formatCurrency } from "@/lib/money";
 import {
   composicaoFatura,
+  separarItensFatura,
   subtotaisFatura,
   tituloFaturaCliente,
 } from "@/lib/treinamento-financeiro";
@@ -89,6 +90,7 @@ export function FaturaPreviewContent({
   const colaboradores = countColaboradoresItens(preview.itens);
   const isCliente = preview.tipo === "cliente";
   const partes = subtotaisFatura(preview.itens);
+  const secoes = separarItensFatura(preview.itens);
   const composicao = composicaoFatura(preview.itens);
   const podeEscolher =
     isCliente &&
@@ -274,7 +276,8 @@ export function FaturaPreviewContent({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto px-5 py-4">
+      <div className="space-y-4 overflow-x-auto px-5 py-4">
+        {secoes.exames.length > 0 ? (
         <table
           className={`w-full border-collapse text-left ${
             withClinica ? "min-w-[760px]" : "min-w-[640px]"
@@ -295,7 +298,7 @@ export function FaturaPreviewContent({
             </tr>
           </thead>
           <tbody>
-            {preview.itens.map((item, idx) => {
+            {secoes.exames.map((item, idx) => {
               const row = isCliente
                 ? withClinica
                   ? [
@@ -352,6 +355,47 @@ export function FaturaPreviewContent({
             })}
           </tbody>
         </table>
+        ) : null}
+        {secoes.treinamentos.length > 0 ? (
+          <div>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-navy">
+              Treinamentos
+            </p>
+            <table className="w-full min-w-[640px] border-collapse text-left">
+              <thead>
+                <tr className="bg-[#1e2660] text-[10px] font-bold uppercase tracking-wide text-white">
+                  {["Data", "Colaborador", "NR/treinamento", "Valor"].map((h) => (
+                    <th key={h} className="px-2 py-2 first:rounded-tl-lg last:rounded-tr-lg">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {secoes.treinamentos.map((item, idx) => (
+                  <tr
+                    key={`${item.treinamento_id ?? "treinamento"}-${idx}`}
+                    className={idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]"}
+                  >
+                    {[
+                      formatDateBR(item.data_agendamento),
+                      item.colaborador,
+                      item.exame_nome,
+                      formatCurrency(item.valor_total),
+                    ].map((cell, ci) => (
+                      <td
+                        key={ci}
+                        className="border-b border-[#eef2f7] px-2 py-1.5 text-[11px] text-[#334155]"
+                      >
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </div>
 
       {!isCliente && <FaturaResumoPorTipoExame itens={preview.itens} />}
@@ -423,7 +467,9 @@ export function FaturaPreviewContent({
 
       {isCliente && partes.qtdTreinamentos > 0 ? (
         <div className="space-y-1 px-5 pb-2 text-right text-sm text-[#0b1f4d]">
-          <p>Subtotal de exames: {formatCurrency(partes.exames)}</p>
+          {partes.qtdExames > 0 ? (
+            <p>Subtotal de exames: {formatCurrency(partes.exames)}</p>
+          ) : null}
           <p>Subtotal de treinamentos: {formatCurrency(partes.treinamentos)}</p>
         </div>
       ) : null}

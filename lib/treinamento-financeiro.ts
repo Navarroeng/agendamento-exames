@@ -4,6 +4,7 @@
  * A situação de pagamento vem da fatura vinculada.
  */
 
+import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { formatCurrency } from "@/lib/money";
 import { isPerfilAdmin, isPerfilStaffNavarro, type PerfilUsuarioTipo } from "@/lib/permissions";
 import type { FaturaItemInsert, FaturaStatus } from "@/lib/types";
@@ -166,6 +167,68 @@ export function podeFaturarTreinamentos(
 /** Preço utilizável do catálogo. Zero e vazio não são preço combinado. */
 export function precoCatalogoDefinido(centavos: number | null | undefined): centavos is number {
   return typeof centavos === "number" && Number.isInteger(centavos) && centavos >= VALOR_MINIMO_CENTAVOS;
+}
+
+/**
+ * Registro usado pela consulta do mês, pela prévia e pela emissão.
+ * A data civil já gravada permanece. Timestamp vira o dia em America/Sao_Paulo.
+ */
+export type TreinamentoCompetenciaFatura = {
+  id: string;
+  clienteId: string;
+  clienteNome: string;
+  colaboradorNome: string;
+  codigoNr: string | null;
+  nomeTreinamento: string;
+  dataRealizacao: string | null;
+  valorCentavos: number | null;
+  situacao: SituacaoFinanceiraTreinamento | null;
+  vigente: boolean;
+  faturaAtivaId: string | null;
+};
+
+export function dataCivilTreinamento(valor: string | null | undefined): string | null {
+  return dataAgendamentoIsoSaoPaulo(valor);
+}
+
+/**
+ * Entra em fatura nova somente com valor confirmado, situação pendente,
+ * vigência e sem fatura ativa. A revisar, sem cobrança e já faturado ficam de fora.
+ * A competência é o dia civil da realização no fuso de São Paulo.
+ */
+export function treinamentoElegivelParaFatura(
+  input: Pick<
+    TreinamentoCompetenciaFatura,
+    "situacao" | "vigente" | "faturaAtivaId" | "valorCentavos" | "dataRealizacao"
+  >,
+  periodo: { inicio: string; fim: string }
+): boolean {
+  if (input.situacao !== "pendente" || input.vigente !== true || input.faturaAtivaId) {
+    return false;
+  }
+  if (!precoCatalogoDefinido(input.valorCentavos)) return false;
+  const data = dataCivilTreinamento(input.dataRealizacao);
+  const inicio = dataCivilTreinamento(periodo.inicio);
+  const fim = dataCivilTreinamento(periodo.fim);
+  if (!data || !inicio || !fim) return false;
+  return data >= inicio && data <= fim;
+}
+
+/** Treinamento já gravado nesta fatura continua no total do mês, sem abrir outra cobrança. */
+export function treinamentoContaNoResumoDaFatura(
+  input: TreinamentoCompetenciaFatura,
+  periodo: { inicio: string; fim: string },
+  faturaId: string | null
+): boolean {
+  if (treinamentoElegivelParaFatura(input, periodo)) return true;
+  if (!faturaId || input.faturaAtivaId !== faturaId) return false;
+  if (input.situacao !== "pendente" || input.vigente !== true) return false;
+  if (!precoCatalogoDefinido(input.valorCentavos)) return false;
+  const data = dataCivilTreinamento(input.dataRealizacao);
+  const inicio = dataCivilTreinamento(periodo.inicio);
+  const fim = dataCivilTreinamento(periodo.fim);
+  if (!data || !inicio || !fim) return false;
+  return data >= inicio && data <= fim;
 }
 
 export function reaisParaCentavos(reais: number): number | null {
@@ -381,7 +444,7 @@ export function itemFaturaDeTreinamento(input: {
     treinamento_id: input.treinamentoId,
     tipo_item: "treinamento",
     data_agendamento: input.dataRealizacao,
-    colaborador: input.colaboradorNome.trim() || "Colaborador",
+    colaborador: input.colaboradorNome.trim() || COLABORADOR_NAO_IDENTIFICADO,
     cliente_nome: input.clienteNome,
     clinica_nome: "",
     tipo_aso: "Treinamento",
@@ -402,6 +465,16 @@ export function ehItemTreinamento(item: {
     Boolean(item.treinamento_id) ||
     item.tipo_aso === "Treinamento"
   );
+}
+
+export function separarItensFatura(itens: FaturaItemInsert[]): {
+  exames: FaturaItemInsert[];
+  treinamentos: FaturaItemInsert[];
+} {
+  return {
+    exames: itens.filter((item) => !ehItemTreinamento(item)),
+    treinamentos: itens.filter((item) => ehItemTreinamento(item)),
+  };
 }
 
 export function subtotaisFatura(itens: FaturaItemInsert[]): {

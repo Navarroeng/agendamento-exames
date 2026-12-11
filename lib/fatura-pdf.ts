@@ -20,6 +20,7 @@ import type { FaturaLinhaCliente, FaturaLinhaClinica } from "@/lib/fatura-filter
 import { NAVARRO_DADOS_BANCARIOS } from "@/lib/navarro-pagamento";
 import {
   composicaoFatura,
+  ehItemTreinamento,
   observacoesFaturaCliente,
   subtotaisFatura,
   tituloFaturaCliente,
@@ -103,6 +104,10 @@ interface PdfLayoutOptions {
   resumoTotalColumnLabel?: string;
   linhasResumo?: { label: string; value: string }[];
   observacoes?: readonly string[];
+  /** Seção própria. Ausente na fatura só de exames, para o layout permanecer o atual. */
+  tabelaTreinamentos?: string[][];
+  /** Total da tabela de exames quando a fatura também tem treinamentos. */
+  resumoValor?: string;
 }
 
 interface LogoAsset {
@@ -943,6 +948,43 @@ function drawPremiumFooter(
   });
 }
 
+function drawTabelaTreinamentosPdf(
+  doc: JsPDF,
+  autoTable: typeof import("jspdf-autotable").default,
+  rows: string[][],
+  y: number
+): void {
+  drawSectionTitle(doc, MARGIN, y, "Treinamentos", 46);
+  autoTable(doc, {
+    startY: y + 4,
+    head: [["DATA", "COLABORADOR", "NR/TREINAMENTO", "VALOR"]],
+    body: rows,
+    margin: { left: MARGIN, right: MARGIN },
+    tableWidth: CONTENT_W,
+    styles: {
+      font: "helvetica",
+      fontSize: 8,
+      cellPadding: { top: 2, right: 2, bottom: 2, left: 2 },
+      textColor: NAVY,
+      lineColor: ROW_BORDER,
+      lineWidth: 0.15,
+      valign: "middle",
+    },
+    headStyles: {
+      fillColor: NAVY,
+      textColor: WHITE,
+      fontStyle: "bold",
+      fontSize: 8,
+    },
+    columnStyles: {
+      0: { cellWidth: 28, halign: "center" },
+      1: { cellWidth: 62 },
+      2: { cellWidth: 68 },
+      3: { cellWidth: 32, halign: "right", fontStyle: "bold" },
+    },
+  });
+}
+
 async function createReferencePdfDocument(
   options: PdfLayoutOptions
 ): Promise<JsPDF> {
@@ -960,10 +1002,17 @@ async function createReferencePdfDocument(
       ? estimateResumoPorTipoHeight(resumoRows.length)
       : 0;
 
-  const chunks =
-    resumoHeight > 0
-      ? paginateClienteTableRows(options.tableBody, resumoHeight)
-      : chunkArray(options.tableBody, ROWS_PER_PAGE);
+  const trainingRows = options.tabelaTreinamentos ?? [];
+  const trainingHeight = trainingRows.length
+    ? 12 + TABLE_HEAD_H + trainingRows.length * 7
+    : 0;
+  const reserved = resumoHeight + trainingHeight;
+  const temExames = options.tableBody.length > 0;
+  const chunks = temExames
+    ? reserved > 0
+      ? paginateClienteTableRows(options.tableBody, reserved)
+      : chunkArray(options.tableBody, ROWS_PER_PAGE)
+    : [[]];
   const totalPages = chunks.length;
 
   const headerOptions = {
@@ -983,7 +1032,7 @@ async function createReferencePdfDocument(
     const layout = getPageTableLayout(
       isFirstPage,
       isLastPage,
-      isLastPage ? resumoHeight : 0
+      isLastPage ? reserved : 0
     );
     const pageRows = chunks[pageIndex];
 
@@ -1009,7 +1058,7 @@ async function createReferencePdfDocument(
       tableStartY = y;
     }
 
-    autoTable(doc, {
+    if (temExames) autoTable(doc, {
       startY: tableStartY,
       head: [options.tableHead],
       body: pageRows,
@@ -1065,14 +1114,47 @@ async function createReferencePdfDocument(
           tableEnd + SECTION_GAP,
           resumoRows,
           options.resumoItens.length,
-          options.totalValue,
+          options.resumoValor ?? options.totalValue,
           options.resumoTotalColumnLabel ?? "TOTAL FATURADO (R$)",
           { margin: MARGIN, contentW: CONTENT_W },
           autoTable
         );
       }
 
-      drawBottomSection(
+      if (trainingRows.length > 0) {
+        const depoisDaTabela =
+          (doc as JsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable
+            ?.finalY ?? tableStartY;
+        const inicioTreinamentos =
+          temExames || resumoRows.length > 0
+            ? depoisDaTabela + SECTION_GAP
+            : tableStartY;
+        if (inicioTreinamentos + trainingHeight > layout.bottomY) {
+          doc.addPage();
+          doc.setFillColor(...WHITE);
+          doc.rect(0, 0, PAGE_W, PAGE_H, "F");
+          drawTabelaTreinamentosPdf(doc, autoTable, trainingRows, MARGIN + 8);
+          const paginaExtra = getPageTableLayout(false, true, 0);
+          drawBottomSection(
+            doc,
+            paginaExtra.bottomY,
+            options.totalValue,
+            options.totalValue,
+            options.linhasResumo,
+            options.observacoes
+          );
+        } else {
+          drawTabelaTreinamentosPdf(doc, autoTable, trainingRows, inicioTreinamentos);
+          drawBottomSection(
+            doc,
+            layout.bottomY,
+            options.totalValue,
+            options.totalValue,
+            options.linhasResumo,
+            options.observacoes
+          );
+        }
+      } else drawBottomSection(
         doc,
         layout.bottomY,
         options.totalValue,
@@ -1149,7 +1231,12 @@ export async function buildFaturaClientePdfLayoutOptions(
     clienteInfoOverride ??
     (await resolveClienteInfo(fatura.referencia_nome));
 
-  const tableBody = itens.map((item) =>
+  const examesPdf = itens.filter((item) => !ehItemTreinamento(item));
+  const treinamentosPdf = itens.filter((item) => ehItemTreinamento(item));
+  const composicao = composicaoFatura(itens);
+  const partes = subtotaisFatura(itens as unknown as FaturaItemInsert[]);
+  const linhasPdf = composicao === "treinamentos" ? [] : examesPdf;
+  const tableBody = linhasPdf.map((item) =>
     itemToPdfDisplayRow(
       {
         agendamento_id: item.agendamento_id,
@@ -1166,13 +1253,17 @@ export async function buildFaturaClientePdfLayoutOptions(
       fatura.tipo
     )
   );
+  const tabelaTreinamentos = treinamentosPdf.map((item) => [
+    formatDateIsoToBR(String(item.data_agendamento).slice(0, 10)),
+    item.colaborador,
+    item.exame_nome,
+    formatCurrency(Number(item.valor_total)),
+  ]);
 
   const filename = buildFaturaPdfFilename(
     fatura.referencia_nome,
     fatura.periodo_inicio ?? fatura.periodo_fim
   );
-  const composicao = composicaoFatura(itens);
-  const partes = subtotaisFatura(itens as unknown as FaturaItemInsert[]);
 
   return {
     filename,
@@ -1202,9 +1293,12 @@ export async function buildFaturaClientePdfLayoutOptions(
       observacoes: observacoesFaturaCliente(composicao),
       tableHead: PDF_TABLE_HEAD,
       tableBody,
+      tabelaTreinamentos: tabelaTreinamentos.length > 0 ? tabelaTreinamentos : undefined,
+      resumoValor:
+        composicao === "exames" ? undefined : formatCurrency(partes.exames),
       tableColumnStyles: PDF_COLUMN_STYLES,
       totalValue: formatCurrency(Number(fatura.valor_total)),
-      resumoItens: itens.map((item) => ({
+      resumoItens: (composicao === "exames" ? itens : examesPdf).map((item) => ({
         exame_nome: item.exame_nome,
         valor_unitario: Number(item.valor_unitario),
       })),
