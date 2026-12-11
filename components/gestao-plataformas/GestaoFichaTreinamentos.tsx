@@ -212,7 +212,7 @@ export function GestaoFichaTreinamentos({
 
     if (modelo.cargaHorariaMinimaMinutos != null) {
       setCargaHorariaMinutos(String(modelo.cargaHorariaMinimaMinutos));
-    } else if (modelo.codigoNr === "NR12" || modelo.id === "nr35_eventual") {
+    } else if (modelo.id === "nr35_eventual") {
       setCargaHorariaMinutos("");
     }
 
@@ -318,6 +318,7 @@ export function GestaoFichaTreinamentos({
         const mod = buscarModeloCertificadoNr("nr12_maquinas");
         if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
       }
+      if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos("480");
       setDetalhesAbertos(true);
     } else if (canonico === "NR18") {
       setModeloNrId("nr18_basico");

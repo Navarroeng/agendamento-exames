@@ -238,15 +238,15 @@ async function main() {
       arquivo: "certificado-nr12-conferencia.pdf",
       paginasEsperadasMin: 3, // 18 tópicos detalhados -> paginação automática sem corte
       esperarTextoParagrafo:
-        "com carga horária de 16 horas, realizado no período de 09/12/2026 a 10/12/2026, das 8:00 às 17:00.",
+        "com carga horária de 08 horas, realizado no dia 10/12/2026, das 8:00 às 17:00.",
       snapshot: {
         codigoNr: "NR12",
         nomeTreinamento: modNr12.tituloCertificado,
         conteudoProgramatico: formatarTopicosNumerados(modNr12.topicos),
-        dataInicio: "2026-12-09",
+        dataInicio: "2026-12-10",
         dataConclusao: "2026-12-10",
-        dataRealizacao: "2026-12-09",
-        cargaHorariaMinutos: 960, // 16 h (definida pelo empregador para autopropelidas)
+        dataRealizacao: "2026-12-10",
+        cargaHorariaMinutos: 480, // 8 h (carga horária padrão NR12)
         localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
         horarioInicio: "08:00",
         horarioFim: "17:00",
