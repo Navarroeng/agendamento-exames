@@ -687,8 +687,25 @@ export async function fichaPortalAgrovias(
 ) {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
-  const colaborador = await colaboradorDoEscopo(acesso.acesso.clienteId, colaboradorId);
-  if (!colaborador) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
+  const encontrado = await colaboradorDoEscopo(acesso.acesso.clienteId, colaboradorId);
+  if (!encontrado) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
+  let dataCadastro: string | null = null;
+  try {
+    const { lerNascimentoDoCadastro } = await import(
+      "@/services/agendamento-nascimento.server"
+    );
+    dataCadastro = await lerNascimentoDoCadastro({
+      clienteId: acesso.acesso.clienteId,
+      cpf: encontrado.cpfDigits,
+      colaboradorId: encontrado.id,
+    });
+  } catch (nascimentoErr) {
+    console.error("[portal-agrovias] nascimento", nascimentoErr);
+  }
+  const colaborador = {
+    ...encontrado,
+    dataNascimento: dataCadastro ?? encontrado.dataNascimento ?? null,
+  };
 
   const admin = createAdminClient();
   const clienteId = acesso.acesso.clienteId;

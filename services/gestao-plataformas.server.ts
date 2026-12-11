@@ -42,6 +42,7 @@ import {
   podeAtivarPlataforma,
 } from "@/lib/gestao-plataformas";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
+import { anexarNascimentoCadastro } from "@/lib/agendamento-nascimento";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   mapTreinamentoNrRow,
@@ -498,6 +499,24 @@ export async function carregarGestaoPlataformas(params: {
     };
   }
 
+  let colaboradoresPainel = colaboradoresRes.colaboradores;
+  try {
+    const { listarFichasNascimento } = await import(
+      "@/services/agendamento-nascimento.server"
+    );
+    const fichas = await listarFichasNascimento(escopo.clienteId);
+    colaboradoresPainel = anexarNascimentoCadastro(
+      colaboradoresPainel,
+      fichas.map((ficha) => ({
+        cpfVinculo: ficha.cpfVinculo,
+        cpfCadastro: ficha.cpfCadastro,
+        dataNascimento: ficha.dataNascimento,
+      }))
+    );
+  } catch (nascimentoErr) {
+    console.error("[gestao-plataformas] nascimento", nascimentoErr);
+  }
+
   return {
     ok: true,
     painel: {
@@ -520,7 +539,7 @@ export async function carregarGestaoPlataformas(params: {
       liberacoes: ((liberacoesRes.data ?? []) as Record<string, unknown>[]).map(
         mapLiberacao
       ),
-      colaboradores: colaboradoresRes.colaboradores,
+      colaboradores: colaboradoresPainel,
       cursos: ((cursosData ?? []) as Record<string, unknown>[]).map((row) => ({
         id: String(row.id),
         nome: texto(row.nome),

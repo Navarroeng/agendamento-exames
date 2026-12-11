@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from "react";
 import { maskCPFInput } from "@/lib/cpf";
+import { dataNascimentoIso } from "@/lib/agendamento-nascimento";
+import { maskDataNascimentoInput } from "@/lib/date-br";
 import {
   formatUppercaseInput,
   isUppercaseField,
@@ -53,6 +55,9 @@ export function useAgendamentoForm() {
       if (field === "colaborador_cpf") {
         next.colaborador_cpf = maskCPFInput(value);
       }
+      if (field === "data_nascimento") {
+        next.data_nascimento = maskDataNascimentoInput(value);
+      }
       return next;
     });
   }, []);
@@ -78,6 +83,7 @@ export function useAgendamentoForm() {
       cliente_nome: form.cliente_nome,
       colaborador: normalizeUppercaseField(form.colaborador),
       colaborador_cpf: maskCPFInput(form.colaborador_cpf.trim()),
+      data_nascimento: dataNascimentoIso(form.data_nascimento).iso,
       aso: form.aso,
       clinica_nome: form.clinica_nome,
       responsavel: form.responsavel,

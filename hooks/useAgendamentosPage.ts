@@ -197,6 +197,16 @@ import {
   vincularPeriodicoAoAgendamento,
 } from "@/services/contrato-programacao-futura.service";
 import { createClient } from "@/lib/supabase/client";
+import {
+  MSG_NASCIMENTO_SEM_EMPRESA,
+  mensagemDataNascimento,
+} from "@/lib/agendamento-nascimento";
+import {
+  anunciarNascimentoAtualizado,
+  consultarNascimentoCadastro,
+  gravarNascimentoCadastroRemoto,
+} from "@/lib/agendamento-nascimento-cliente";
+import { formatDataNascimentoBr } from "@/lib/date-br";
 import { isValidCPF, normalizeCpfDigits } from "@/lib/cpf";
 import {
   encontrarGrupoPeriodicoPorIds,
@@ -288,6 +298,11 @@ export function useAgendamentosPage() {
     null
   );
   const [dataFieldError, setDataFieldError] = useState<string | null>(null);
+  const [nascimentoFieldError, setNascimentoFieldError] = useState<
+    string | null
+  >(null);
+  const nascimentoIdentidadeRef = useRef<string | null>(null);
+  const nascimentoPedidoRef = useRef(0);
   const [asoRetidoModalOpen, setAsoRetidoModalOpen] = useState(false);
   const [asoRetidoTargetId, setAsoRetidoTargetId] = useState<string | null>(
     null
@@ -1269,6 +1284,9 @@ export function useAgendamentosPage() {
   const formularioDependeClienteValido = isNovoAgendamento;
 
   const openFormForCreate = useCallback(() => {
+    nascimentoIdentidadeRef.current = null;
+    nascimentoPedidoRef.current += 1;
+    setNascimentoFieldError(null);
     resetForm();
     setShowForm(true);
     setFiltersExpanded(false);
@@ -1308,6 +1326,9 @@ export function useAgendamentosPage() {
     let cancelled = false;
 
     void (async () => {
+      nascimentoIdentidadeRef.current = null;
+      nascimentoPedidoRef.current += 1;
+      setNascimentoFieldError(null);
       resetForm();
       setField("cliente_nome", staged.cliente_nome);
       setField("colaborador", staged.colaborador);
@@ -1396,9 +1417,12 @@ export function useAgendamentosPage() {
   }, [resetForm]);
 
   const closeForm = useCallback(() => {
+    nascimentoIdentidadeRef.current = null;
+    nascimentoPedidoRef.current += 1;
     setShowForm(false);
     resetForm();
     setDataFieldError(null);
+    setNascimentoFieldError(null);
     setFiltersExpanded(false);
   }, [resetForm]);
 
@@ -1439,6 +1463,9 @@ export function useAgendamentosPage() {
   const handleFormFieldChange = useCallback(
     (field: Parameters<typeof setField>[0], value: string) => {
       setField(field, value);
+      if (field === "data_nascimento") {
+        setNascimentoFieldError(null);
+      }
       if (field === "colaborador_cpf" || field === "aso") {
         // Reabre verificação quando CPF/ASO mudam
         periodicoDecisionRef.current = decisaoPeriodicoAposAlterarAso();
@@ -1702,6 +1729,60 @@ export function useAgendamentosPage() {
   const handleDataBlur = useCallback(() => {
     validateDataAgendamentoField();
   }, [validateDataAgendamentoField]);
+
+  const handleNascimentoBlur = useCallback(() => {
+    setNascimentoFieldError(
+      mensagemDataNascimento(form.data_nascimento, {
+        obrigatoria: !editingId,
+      })
+    );
+  }, [editingId, form.data_nascimento]);
+
+  useEffect(() => {
+    if (!showForm || editingSomenteDocumentacao) return;
+    const cpf = isValidCPF(form.colaborador_cpf)
+      ? normalizeCpfDigits(form.colaborador_cpf)
+      : "";
+    const cliente = clienteId.trim();
+    const proxima = cliente && cpf ? `${cliente}|${cpf}` : "";
+    const anterior = nascimentoIdentidadeRef.current;
+    const trocou = anterior !== null && anterior !== proxima;
+    nascimentoIdentidadeRef.current = proxima || null;
+
+    if (!proxima) {
+      if (trocou) {
+        setField("data_nascimento", "");
+        setNascimentoFieldError(null);
+      }
+      return;
+    }
+
+    if (trocou) {
+      setField("data_nascimento", "");
+      setNascimentoFieldError(null);
+    }
+
+    const pedido = ++nascimentoPedidoRef.current;
+    void consultarNascimentoCadastro(cliente, cpf)
+      .then((iso) => {
+        if (nascimentoPedidoRef.current !== pedido) return;
+        if (iso) {
+          setField("data_nascimento", formatDataNascimentoBr(iso));
+          setNascimentoFieldError(null);
+          return;
+        }
+        if (trocou) setField("data_nascimento", "");
+      })
+      .catch((err) => {
+        console.error("Erro ao carregar data de nascimento:", err);
+      });
+  }, [
+    showForm,
+    editingSomenteDocumentacao,
+    clienteId,
+    form.colaborador_cpf,
+    setField,
+  ]);
   const toggleFilters = useCallback(() => {
     setFiltersExpanded((prev) => !prev);
   }, []);
@@ -2113,6 +2194,9 @@ export function useAgendamentosPage() {
 
   const handleEditar = useCallback(
     async (id: string) => {
+      nascimentoIdentidadeRef.current = null;
+      nascimentoPedidoRef.current += 1;
+      setNascimentoFieldError(null);
       const bloqueio = await obterBloqueioAtualizado(id);
 
       const agendamento = getById(id);
@@ -2777,10 +2861,26 @@ export function useAgendamentosPage() {
         return;
       }
 
-      if (!isAgendamentoCompleto(form, exams, cargoId, { bloquearCamposAso })) {
+      const erroNascimento = mensagemDataNascimento(form.data_nascimento, {
+        obrigatoria: !editingId,
+      });
+      if (erroNascimento) {
+        setNascimentoFieldError(erroNascimento);
+        toast.error(erroNascimento);
+        return;
+      }
+      setNascimentoFieldError(null);
+
+      if (
+        !isAgendamentoCompleto(form, exams, cargoId, {
+          bloquearCamposAso,
+          exigirDataNascimento: !editingId,
+        })
+      ) {
         toast.error(
-          getAgendamentoValidationMessage(form, exams, cargoId) ??
-            VALIDATION_TOAST_MESSAGE
+          getAgendamentoValidationMessage(form, exams, cargoId, {
+            exigirDataNascimento: !editingId,
+          }) ?? VALIDATION_TOAST_MESSAGE
         );
         return;
       }
@@ -2974,6 +3074,10 @@ export function useAgendamentosPage() {
         }
       }
 
+      const restaurarNascimento: { current: (() => Promise<void>) | null } = {
+        current: null,
+      };
+      let agendamentoGravado = false;
       try {
         const cargoFields = buildCargoAgendamentoFields(
           cargoId,
@@ -3062,6 +3166,43 @@ export function useAgendamentosPage() {
           }
         }
 
+        const sincronizarNascimentoDoCadastro = async () => {
+          const iso = payload.data_nascimento ?? null;
+          if (!iso) return true;
+          if (!clienteIdResolvido) {
+            setNascimentoFieldError(MSG_NASCIMENTO_SEM_EMPRESA);
+            toast.error(MSG_NASCIMENTO_SEM_EMPRESA);
+            return false;
+          }
+          const gravacao = await gravarNascimentoCadastroRemoto({
+            clienteId: clienteIdResolvido,
+            cpf: payload.colaborador_cpf,
+            agendamentoId: editingId,
+            dataNascimento: iso,
+          });
+          if (!gravacao.ok) {
+            setNascimentoFieldError(gravacao.error);
+            toast.error(gravacao.error);
+            return false;
+          }
+          const anteriorIso = gravacao.anterior;
+          restaurarNascimento.current = async () => {
+            const volta = await gravarNascimentoCadastroRemoto({
+              clienteId: clienteIdResolvido,
+              cpf: payload.colaborador_cpf,
+              agendamentoId: editingId,
+              dataNascimento: anteriorIso,
+            });
+            if (!volta.ok) {
+              console.error(
+                "Falha ao reverter a data de nascimento:",
+                volta.error
+              );
+            }
+          };
+          return true;
+        };
+
         if (editingId) {
           const anterior = getById(editingId);
           if (!anterior) {
@@ -3088,7 +3229,9 @@ export function useAgendamentosPage() {
             examesPayload,
             historicoUsuario
           );
+          if (!(await sincronizarNascimentoDoCadastro())) return;
           await atualizarAgendamentoComExames(editingId, payload, examesPayload);
+          agendamentoGravado = true;
           await auditarClinicoZeroDemissionalSeNecessario(auditContext, {
             aso: payload.aso,
             exams,
@@ -3134,6 +3277,7 @@ export function useAgendamentosPage() {
 
           toast.success("Agendamento atualizado com sucesso!");
         } else {
+          if (!(await sincronizarNascimentoDoCadastro())) return;
           const novoId = await salvarAgendamentoComExames(
             payload,
             examesPayload,
@@ -3149,6 +3293,7 @@ export function useAgendamentosPage() {
                 : null,
             }
           );
+          agendamentoGravado = true;
           await auditarClinicoZeroDemissionalSeNecessario(auditContext, {
             aso: payload.aso,
             exams,
@@ -3290,11 +3435,29 @@ export function useAgendamentosPage() {
         periodicoLinkIdsRef.current = [];
         pendingSaveStatusRef.current = null;
         periodicoAlertKeyRef.current = null;
+        if (
+          agendamentoGravado &&
+          payload.data_nascimento &&
+          clienteIdResolvido
+        ) {
+          anunciarNascimentoAtualizado({
+            clienteId: clienteIdResolvido,
+            cpf: payload.colaborador_cpf,
+            dataNascimento: payload.data_nascimento,
+          });
+        }
         setShowForm(false);
         resetForm();
         setFiltersExpanded(false);
         refresh();
       } catch (err) {
+        if (restaurarNascimento.current && !agendamentoGravado) {
+          try {
+            await restaurarNascimento.current();
+          } catch (reversao) {
+            console.error("Falha ao reverter a data de nascimento:", reversao);
+          }
+        }
         console.error("Erro completo ao salvar:", err);
         if (isAgendamentoBloqueadoFaturaError(err)) {
           toast.error(err.message);
@@ -3655,6 +3818,9 @@ export function useAgendamentosPage() {
     setField: handleFormFieldChange,
     dataFieldError,
     handleDataBlur,
+    nascimentoFieldError,
+    handleNascimentoBlur,
+    nascimentoObrigatorio: !editingId,
     clinicasAtivas,
     clientes: clientesParaAgendamento,
     clientesFormulario: clientesParaAgendamento,

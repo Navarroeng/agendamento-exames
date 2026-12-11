@@ -52,6 +52,9 @@ export function AgendamentoPage() {
     setField,
     dataFieldError,
     handleDataBlur,
+    nascimentoFieldError,
+    handleNascimentoBlur,
+    nascimentoObrigatorio,
     clinicasAtivas,
     clientes,
     clientesLoading,
@@ -209,6 +212,9 @@ export function AgendamentoPage() {
             dataFieldError={dataFieldError}
             onDataBlur={handleDataBlur}
             onCpfBlur={handleCpfBlur}
+            nascimentoFieldError={nascimentoFieldError}
+            onNascimentoBlur={handleNascimentoBlur}
+            nascimentoObrigatorio={nascimentoObrigatorio}
           />
           {creditoAsoEmUsoId && creditoAsoNumeroContrato ? (
             <div className="mb-3 rounded-xl border border-brand-blue/30 bg-brand-blue-soft px-4 py-3 text-sm font-semibold leading-relaxed text-brand-blue">

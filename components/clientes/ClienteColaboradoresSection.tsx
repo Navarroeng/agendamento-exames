@@ -25,6 +25,10 @@ import {
   type PreviaImportacaoColaborador,
 } from "@/lib/colaborador-importacao";
 import {
+  aplicarNascimentoNasLinhas,
+  ouvirNascimentoAtualizado,
+} from "@/lib/agendamento-nascimento";
+import {
   apresentarCargoColaboradorPortal,
   apresentarNomeColaboradorPortal,
   calcPortalColaboradoresResumo,
@@ -148,6 +152,30 @@ export function ClienteColaboradoresSection({
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  const estadoRef = useRef(estado);
+  estadoRef.current = estado;
+
+  useEffect(() => {
+    return ouvirNascimentoAtualizado((detalhe) => {
+      if (detalhe.clienteId !== clienteId) return;
+      const atual = estadoRef.current;
+      if (atual.fase !== "ok") {
+        void carregar();
+        return;
+      }
+      const aplicado = aplicarNascimentoNasLinhas(atual.colaboradores, detalhe);
+      if (!aplicado.atualizou) {
+        void carregar();
+        return;
+      }
+      setEstado({
+        fase: "ok",
+        colaboradores: aplicado.linhas,
+        resumo: atual.resumo,
+      });
+    });
+  }, [carregar, clienteId]);
 
   useEffect(() => {
     if (!colaboradorFocoId || estado.fase !== "ok") return;
