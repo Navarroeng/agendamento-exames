@@ -2,6 +2,7 @@
 
 import { formatDateIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
+import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
 
 export const TIPOS_TREINAMENTO_NR = ["inicial", "periodico", "eventual"] as const;
 export type TipoTreinamentoNr = (typeof TIPOS_TREINAMENTO_NR)[number];
@@ -90,6 +91,11 @@ export type TreinamentoNrRegistro = {
   arquivoAssinadoNome: string | null;
   arquivoExternoPath: string | null;
   arquivoExternoNome: string | null;
+  /**
+   * true quando o PDF emitido traz o CPF completo; false quando foi emitido com CPF mascarado
+   * (reemitir); null quando não há snapshot de emissão.
+   */
+  cpfImpressoCompleto: boolean | null;
 };
 
 export type SnapshotCertificadoNr = {
@@ -278,6 +284,14 @@ function tipoLinha(valor: unknown): TipoTreinamentoNr | null {
   return bruto === "inicial" || bruto === "periodico" || bruto === "eventual" ? bruto : null;
 }
 
+/** Lê o CPF gravado na emissão. Null quando a linha não tem snapshot. */
+function cpfImpressoCompletoNaLinha(snapshot: unknown): boolean | null {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  const cpf = (snapshot as Record<string, unknown>).colaboradorCpf;
+  if (cpf === undefined || cpf === null || cpf === "") return null;
+  return cpfImpressoCompletoNoCertificado(cpf);
+}
+
 function situacaoLinha(valor: unknown): SituacaoTreinamentoNr {
   const bruto = textoLinha(valor);
   if (
@@ -334,6 +348,7 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     arquivoAssinadoNome: row.arquivo_assinado_nome ? textoLinha(row.arquivo_assinado_nome) : null,
     arquivoExternoPath: row.arquivo_externo_path ? textoLinha(row.arquivo_externo_path) : null,
     arquivoExternoNome: row.arquivo_externo_nome ? textoLinha(row.arquivo_externo_nome) : null,
+    cpfImpressoCompleto: cpfImpressoCompletoNaLinha(row.snapshot),
   };
 }
 

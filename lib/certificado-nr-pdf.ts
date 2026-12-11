@@ -1,5 +1,6 @@
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { CERTIFICADO_NR_ORG_NAVARRO } from "@/lib/certificado-nr-modelo-navarro";
+import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
 import { type SnapshotCertificadoNr } from "@/lib/gestao-plataforma-treinamentos";
 
 type JsPDF = import("jspdf").jsPDF;
@@ -50,8 +51,8 @@ type LogoAsset = { dataUrl: string; width: number; height: number };
 
 /** Falha ao montar o PDF por recurso ausente (logo/fonte) ou erro de renderização. */
 export class CertificadoPdfError extends Error {
-  readonly etapa: "recurso" | "render";
-  constructor(etapa: "recurso" | "render", mensagem: string) {
+  readonly etapa: "recurso" | "render" | "dados";
+  constructor(etapa: "recurso" | "render" | "dados", mensagem: string) {
     super(mensagem);
     this.name = "CertificadoPdfError";
     this.etapa = etapa;
@@ -601,6 +602,13 @@ export async function gerarPdfCertificadoNr(
   snapshot: SnapshotCertificadoNr,
   opcoes: OpcoesPdfCertificadoNr = {}
 ): Promise<Uint8Array> {
+  // CPF completo e válido é obrigatório: nunca imprimir máscara ou número inventado.
+  if (!cpfImpressoCompletoNoCertificado(snapshot.colaboradorCpf)) {
+    throw new CertificadoPdfError(
+      "dados",
+      "CPF do participante ausente, incompleto ou inválido para o certificado."
+    );
+  }
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   await registrarFontes(doc);

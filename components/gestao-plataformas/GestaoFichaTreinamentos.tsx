@@ -220,14 +220,22 @@ export function GestaoFichaTreinamentos({
     }
   }
 
-  async function emitir(id: string) {
+  async function reemitirCertificado(id: string) {
+    const confirmou = window.confirm(
+      "Reemitir o certificado com o CPF completo? A versão atual, inclusive assinatura ou anexo, será arquivada no histórico e o certificado voltará a aguardar assinaturas."
+    );
+    if (!confirmou) return;
+    await emitir(id, true);
+  }
+
+  async function emitir(id: string, forcarNovaVersao = false) {
     setEnviando(true);
     setMensagem("");
     try {
       const resposta = await fetch("/api/gestao-plataformas/treinamentos", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acao: "emitir", id }),
+        body: JSON.stringify({ acao: "emitir", id, forcarNovaVersao }),
       });
       const json = (await resposta.json()) as PainelParcial & {
         error?: string;
@@ -605,6 +613,11 @@ export function GestaoFichaTreinamentos({
                   {faltas.length > 3 ? "…" : ""}
                 </p>
               ) : null}
+              {item.arquivoGeradoPath && item.cpfImpressoCompleto === false ? (
+                <p className="mt-1 text-xs text-amber-700">
+                  O PDF emitido traz o CPF mascarado. Reemita o certificado para imprimir o CPF completo.
+                </p>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 {podeEmitir ? (
                   <button
@@ -614,6 +627,16 @@ export function GestaoFichaTreinamentos({
                     onClick={() => void emitir(item.id)}
                   >
                     Gerar certificado
+                  </button>
+                ) : null}
+                {item.arquivoGeradoPath && item.cpfImpressoCompleto === false ? (
+                  <button
+                    type="button"
+                    className={BTN}
+                    disabled={enviando}
+                    onClick={() => void reemitirCertificado(item.id)}
+                  >
+                    Reemitir certificado
                   </button>
                 ) : null}
                 {item.arquivoGeradoPath ? (
