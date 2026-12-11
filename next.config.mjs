@@ -14,6 +14,7 @@ const nextConfig = {
         "./public/apple-touch-icon.png",
         "./public/fonts/Montserrat-Regular.ttf",
         "./public/fonts/Montserrat-SemiBold.ttf",
+        "./assets/certificados/assinatura-pedro-navarro.png",
       ],
     },
   },

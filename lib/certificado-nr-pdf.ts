@@ -59,10 +59,21 @@ const MARCA_DAGUA_ARQUIVO = "apple-touch-icon.png";
 const MARCA_DAGUA_OPACIDADE = 0.05;
 const MARCA_DAGUA_LADO_MM = 92;
 
+/**
+ * Assinatura oficial do responsável técnico (Pedro Navarro), mantida em recurso privado
+ * fora de public/ (sem URL pública). Proporção nativa: 1476×611.
+ */
+const ASSINATURA_PEDRO_ARQUIVO = "assets/certificados/assinatura-pedro-navarro.png";
+const ASSINATURA_PEDRO_PNG_W = 1476;
+const ASSINATURA_PEDRO_PNG_H = 611;
+const ASSINATURA_PEDRO_MAX_W = 48;
+const ASSINATURA_PEDRO_MAX_H = 19.5;
+
 type LogoAsset = { dataUrl: string; width: number; height: number };
 type MarcaDaguaAsset = { dataUrl: string };
+type AssinaturaAsset = { dataUrl: string; width: number; height: number };
 
-/** Falha ao montar o PDF por recurso ausente (logo/fonte) ou erro de renderização. */
+/** Falha ao montar o PDF por recurso ausente (logo/fonte/assinatura) ou erro de renderização. */
 export class CertificadoPdfError extends Error {
   readonly etapa: "recurso" | "render" | "dados";
   constructor(etapa: "recurso" | "render" | "dados", mensagem: string) {
@@ -78,6 +89,11 @@ export const RECURSOS_PUBLICOS_CERTIFICADO_NR = [
   "apple-touch-icon.png",
   "fonts/Montserrat-Regular.ttf",
   "fonts/Montserrat-SemiBold.ttf",
+] as const;
+
+/** Recursos privados (fora de public/) usados pelo gerador. Devem constar em next.config.mjs (outputFileTracingIncludes). */
+export const RECURSOS_PRIVADOS_CERTIFICADO_NR = [
+  ASSINATURA_PEDRO_ARQUIVO,
 ] as const;
 
 async function carregarArquivoPublico(relativo: string): Promise<Uint8Array | null> {
@@ -128,6 +144,17 @@ async function carregarLogo(): Promise<LogoAsset> {
   return { dataUrl, width, height };
 }
 
+async function carregarArquivoPrivado(relativo: string): Promise<Uint8Array | null> {
+  try {
+    if (typeof window !== "undefined") return null;
+    const { readFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    return new Uint8Array(await readFile(join(process.cwd(), relativo)));
+  } catch {
+    return null;
+  }
+}
+
 async function carregarMarcaDagua(): Promise<MarcaDaguaAsset> {
   const bytes = await carregarArquivoPublico(MARCA_DAGUA_ARQUIVO);
   if (!bytes || bytes.byteLength < 32) {
@@ -137,6 +164,28 @@ async function carregarMarcaDagua(): Promise<MarcaDaguaAsset> {
     );
   }
   return { dataUrl: `data:image/png;base64,${bytesParaBase64(bytes)}` };
+}
+
+async function carregarAssinaturaPedro(): Promise<AssinaturaAsset> {
+  const bytes = await carregarArquivoPrivado(ASSINATURA_PEDRO_ARQUIVO);
+  if (!bytes || bytes.byteLength < 32) {
+    throw new CertificadoPdfError(
+      "recurso",
+      "Assinatura do responsável técnico ausente no pacote de execução do certificado."
+    );
+  }
+  const ratio = ASSINATURA_PEDRO_PNG_W / ASSINATURA_PEDRO_PNG_H;
+  let width = ASSINATURA_PEDRO_MAX_W;
+  let height = width / ratio;
+  if (height > ASSINATURA_PEDRO_MAX_H) {
+    height = ASSINATURA_PEDRO_MAX_H;
+    width = height * ratio;
+  }
+  return {
+    dataUrl: `data:image/png;base64,${bytesParaBase64(bytes)}`,
+    width,
+    height,
+  };
 }
 
 async function registrarFontes(doc: JsPDF): Promise<void> {
@@ -539,7 +588,8 @@ function blocosAssinatura(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
   yLinha: number,
-  qr: QrMatriz | null
+  qr: QrMatriz | null,
+  assinaturaPedro: AssinaturaAsset
 ): number {
   const responsavel = (
     snapshot.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
@@ -556,6 +606,21 @@ function blocosAssinatura(
   const xDir = CONTENT_LEFT + colW + 20;
   const cEsq = xEsq + colW / 2;
   const cDir = xDir + colW / 2;
+
+  // Assinatura oficial do responsável técnico centralizada acima da linha esquerda.
+  // A coluna direita permanece livre para assinatura manual do colaborador.
+  const xAssinatura = cEsq - assinaturaPedro.width / 2;
+  const yAssinatura = yLinha - assinaturaPedro.height + 0.8;
+  doc.addImage(
+    assinaturaPedro.dataUrl,
+    "PNG",
+    xAssinatura,
+    yAssinatura,
+    assinaturaPedro.width,
+    assinaturaPedro.height,
+    "assinatura-pedro-navarro",
+    "FAST"
+  );
 
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(TRACO_OURO);
@@ -680,6 +745,7 @@ function paginaCertificado(
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
   marcaDagua: MarcaDaguaAsset,
+  assinaturaPedro: AssinaturaAsset,
   modeloIlustrativo: boolean,
   qr: QrMatriz | null
 ) {
@@ -756,7 +822,7 @@ function paginaCertificado(
 
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yDivConteudo);
 
-  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr);
+  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr, assinaturaPedro);
   rodape(doc, snapshot, 1, modeloIlustrativo);
 }
 
@@ -765,6 +831,7 @@ function paginaConteudo(
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
   marcaDagua: MarcaDaguaAsset,
+  assinaturaPedro: AssinaturaAsset,
   modeloIlustrativo: boolean,
   qr: QrMatriz | null
 ) {
@@ -841,7 +908,7 @@ function paginaConteudo(
   desenharColuna(direita, xDir, 8);
 
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yFimConteudo);
-  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr);
+  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr, assinaturaPedro);
   rodape(doc, snapshot, 2, modeloIlustrativo);
 }
 
@@ -870,11 +937,15 @@ export async function gerarPdfCertificadoNr(
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   await registrarFontes(doc);
-  // Logo e símbolo da marca-d'água incorporados antes de qualquer página — falha se algum asset faltar.
-  const [logo, marcaDagua] = await Promise.all([carregarLogo(), carregarMarcaDagua()]);
+  // Logo, marca-d'água e assinatura privada incorporados antes de qualquer página — falha se algum faltar.
+  const [logo, marcaDagua, assinaturaPedro] = await Promise.all([
+    carregarLogo(),
+    carregarMarcaDagua(),
+    carregarAssinaturaPedro(),
+  ]);
   const modeloIlustrativo = Boolean(opcoes.modeloIlustrativo);
-  paginaCertificado(doc, snapshot, logo, marcaDagua, modeloIlustrativo, qr);
-  paginaConteudo(doc, snapshot, logo, marcaDagua, modeloIlustrativo, qr);
+  paginaCertificado(doc, snapshot, logo, marcaDagua, assinaturaPedro, modeloIlustrativo, qr);
+  paginaConteudo(doc, snapshot, logo, marcaDagua, assinaturaPedro, modeloIlustrativo, qr);
   return new Uint8Array(doc.output("arraybuffer"));
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatDateIsoToBR, todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { nomeArquivoCertificadoNr } from "@/lib/certificado-nome-arquivo";
 import {
   CERTIFICADO_NR_ORG_NAVARRO,
   ehCodigoNr06,
@@ -235,6 +236,38 @@ export function GestaoFichaTreinamentos({
     await emitir(id, true);
   }
 
+  function nomeArquivoParaItem(
+    id: string,
+    kind: "gerado" | "assinado" | "externo",
+    versaoHistorica?: number | null
+  ): string {
+    const item = treinamentos.find((t) => t.id === id);
+    return nomeArquivoCertificadoNr({
+      codigoNr: item?.codigoNr,
+      colaboradorNome: colaborador.nome,
+      dataTreinamento: item?.dataInicio || item?.dataConclusao,
+      assinado: kind === "assinado",
+      versaoHistorica,
+    });
+  }
+
+  function urlEntregaArquivo(
+    id: string,
+    kind: "gerado" | "assinado" | "externo",
+    nomeArquivo: string,
+    opcoes?: { baixar?: boolean; versao?: number | null; cacheBust?: number }
+  ): string {
+    const base = `/api/gestao-plataformas/treinamentos/${encodeURIComponent(id)}/${kind}/${encodeURIComponent(
+      nomeArquivo
+    )}`;
+    const qs = new URLSearchParams();
+    if (opcoes?.baixar) qs.set("baixar", "1");
+    if (opcoes?.versao && opcoes.versao >= 1) qs.set("versao", String(opcoes.versao));
+    if (opcoes?.cacheBust) qs.set("t", String(opcoes.cacheBust));
+    const query = qs.toString();
+    return query ? `${base}?${query}` : base;
+  }
+
   async function emitir(id: string, forcarNovaVersao = false) {
     setEnviando(true);
     setMensagem("");
@@ -254,16 +287,17 @@ export function GestaoFichaTreinamentos({
         setMensagem(json.error || MENSAGEM_ERRO_TREINAMENTO_NR.PDF);
         return;
       }
-      const bytes = Uint8Array.from(atob(json.pdfBase64), (c) => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-      const nomeArquivo = json.nomeArquivo || "Certificado.pdf";
+      // Usa a rota autenticada com o nome amigável no último segmento da URL (nunca blob: com UUID),
+      // para que o visualizador nativo de PDF exiba e baixe com o nome padronizado.
+      const nomeArquivo = json.nomeArquivo || nomeArquivoParaItem(id, "gerado");
+      const cacheBust = Date.now();
       setPrevia({
         id,
-        url,
-        downloadUrl: url,
+        url: urlEntregaArquivo(id, "gerado", nomeArquivo, { cacheBust }),
+        downloadUrl: urlEntregaArquivo(id, "gerado", nomeArquivo, { baixar: true, cacheBust }),
         nomeArquivo,
         titulo: `Certificado ${json.numeroCertificado ?? ""}`.trim(),
-        revogarAoFechar: true,
+        revogarAoFechar: false,
       });
       onRecarregar(json);
     } catch {
@@ -273,11 +307,17 @@ export function GestaoFichaTreinamentos({
     }
   }
 
-  async function abrirArquivo(id: string, kind: "gerado" | "assinado" | "externo", baixar = false) {
-    const baseStream = `/api/gestao-plataformas/treinamentos?id=${encodeURIComponent(id)}&kind=${kind}&stream=1`;
+  async function abrirArquivo(
+    id: string,
+    kind: "gerado" | "assinado" | "externo",
+    baixar = false,
+    versao?: number | null
+  ) {
+    const nomeArquivo = nomeArquivoParaItem(id, kind, versao);
     if (baixar) {
       const link = document.createElement("a");
-      link.href = `${baseStream}&baixar=1`;
+      link.href = urlEntregaArquivo(id, kind, nomeArquivo, { baixar: true, versao });
+      link.download = nomeArquivo;
       link.rel = "noopener noreferrer";
       document.body.appendChild(link);
       link.click();
@@ -286,9 +326,9 @@ export function GestaoFichaTreinamentos({
     }
     setPrevia({
       id,
-      url: baseStream,
-      downloadUrl: `${baseStream}&baixar=1`,
-      nomeArquivo: "",
+      url: urlEntregaArquivo(id, kind, nomeArquivo, { versao }),
+      downloadUrl: urlEntregaArquivo(id, kind, nomeArquivo, { baixar: true, versao }),
+      nomeArquivo,
       titulo: kind === "assinado" ? "Certificado assinado" : "Certificado",
       revogarAoFechar: false,
     });
