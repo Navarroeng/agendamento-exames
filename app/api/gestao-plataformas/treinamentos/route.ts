@@ -202,6 +202,34 @@ export async function POST(request: Request) {
       proximoTreinamentoEm: body.proximoTreinamentoEm
         ? String(body.proximoTreinamentoEm)
         : null,
+      periodicidadeMeses:
+        body.periodicidadeMeses == null || body.periodicidadeMeses === ""
+          ? null
+          : Number(body.periodicidadeMeses),
+      origemValidade:
+        body.origemValidade === "normativo" || body.origemValidade === "interno"
+          ? body.origemValidade
+          : null,
+      modeloNrId: body.modeloNrId ? String(body.modeloNrId) : null,
+      maquinaEquipamento: body.maquinaEquipamento ? String(body.maquinaEquipamento) : null,
+      atividadeDesenvolvida: body.atividadeDesenvolvida
+        ? String(body.atividadeDesenvolvida)
+        : null,
+      classeInstalacaoNr20:
+        body.classeInstalacaoNr20 === "I" ||
+        body.classeInstalacaoNr20 === "II" ||
+        body.classeInstalacaoNr20 === "III"
+          ? body.classeInstalacaoNr20
+          : null,
+      cursoNr20:
+        body.cursoNr20 === "iniciacao" ||
+        body.cursoNr20 === "basico" ||
+        body.cursoNr20 === "intermediario" ||
+        body.cursoNr20 === "avancado_1" ||
+        body.cursoNr20 === "avancado_2" ||
+        body.cursoNr20 === "especifico"
+          ? body.cursoNr20
+          : null,
       confirmarConclusao: Boolean(body.confirmarConclusao),
       requestId: body.requestId ? String(body.requestId) : null,
     });

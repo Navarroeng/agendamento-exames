@@ -62,8 +62,14 @@ export type DadosConferenciaCertificado = {
   nomeTreinamento: string;
   cargaHorariaMinutos: number | null;
   dataRealizacao: string;
+  dataConclusao?: string | null;
   emitidoEm: string;
-  vencimentoEm: string;
+  vencimentoEm: string | null;
+  origemValidade?: "normativo" | "interno" | null;
+  maquinaEquipamento?: string | null;
+  atividadeDesenvolvida?: string | null;
+  classeInstalacaoNr20?: string | null;
+  escopoAviso?: string | null;
   responsavelNome: string;
   responsavelQualificacao: string;
 };
@@ -117,8 +123,14 @@ export function montarConferenciaCertificado(params: {
   if (origem === "anterior") return { ...base, autenticidade: "substituido" };
   if (!linha.arquivoGeradoPath || !snapshot) return { ...base, autenticidade: "nao_encontrado" };
 
-  const vencimentoEm = texto(snapshot.vencimentoEm).slice(0, 10);
+  const vencimentoBruto = texto(snapshot.vencimentoEm).slice(0, 10);
+  const vencimentoEm = /^\d{4}-\d{2}-\d{2}$/.test(vencimentoBruto) ? vencimentoBruto : null;
   const emitidoEm = texto(snapshot.emitidoEm);
+  const origemValidadeRaw = texto(snapshot.origemValidade);
+  const origemValidade =
+    origemValidadeRaw === "normativo" || origemValidadeRaw === "interno"
+      ? origemValidadeRaw
+      : null;
   const assinaturas: SituacaoAssinaturasCertificado =
     linha.situacao === "anexo_externo" && linha.arquivoExternoPath
       ? "anexo_externo"
@@ -140,9 +152,15 @@ export function montarConferenciaCertificado(params: {
       codigoNr: texto(snapshot.codigoNr),
       nomeTreinamento: texto(snapshot.nomeTreinamento),
       cargaHorariaMinutos: cargaOuNull(snapshot.cargaHorariaMinutos),
-      dataRealizacao: texto(snapshot.dataRealizacao).slice(0, 10),
+      dataRealizacao: texto(snapshot.dataRealizacao || snapshot.dataInicio).slice(0, 10),
+      dataConclusao: texto(snapshot.dataConclusao).slice(0, 10) || null,
       emitidoEm,
       vencimentoEm,
+      origemValidade,
+      maquinaEquipamento: texto(snapshot.maquinaEquipamento) || null,
+      atividadeDesenvolvida: texto(snapshot.atividadeDesenvolvida) || null,
+      classeInstalacaoNr20: texto(snapshot.classeInstalacaoNr20) || null,
+      escopoAviso: texto(snapshot.escopoAviso) || null,
       responsavelNome: texto(snapshot.responsavelTecnicoNome),
       responsavelQualificacao: texto(snapshot.responsavelTecnicoQualificacao),
     },

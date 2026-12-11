@@ -1,6 +1,16 @@
 /** Treinamentos NR da Gestão AgroVias — tipos e regras de apresentação/emissão. */
 
 import { formatDateIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import {
+  buscarModeloCertificadoNr,
+  cargaHorariaMinimaNr20Minutos,
+  codigoNrCanonico,
+  inferirCursoNr20Explicito,
+  modalidadeEhPresencial,
+  type ClasseInstalacaoNr20,
+  type CursoNr20Tipo,
+  type OrigemValidadeCertificado,
+} from "@/lib/certificado-nr-modelos";
 import { normalizarCodigoValidacao } from "@/lib/certificado-validacao";
 import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
 import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
@@ -77,9 +87,18 @@ export type TreinamentoNrRegistro = {
   responsavelTecnicoQualificacao: string | null;
   organizacaoMinistrante: string | null;
   proximoTreinamentoEm: string | null;
+  /** Periodicidade configurada para esta emissão (em meses), ou null quando não há prazo fixo. */
+  periodicidadeMeses?: number | null;
+  /** Distingue prazo normativo de eventual prazo interno mais restritivo. */
+  origemValidade?: OrigemValidadeCertificado | null;
+  modeloNrId?: string | null;
+  maquinaEquipamento?: string | null;
+  atividadeDesenvolvida?: string | null;
+  classeInstalacaoNr20?: ClasseInstalacaoNr20 | null;
+  cursoNr20?: CursoNr20Tipo | null;
   numeroCertificado: string | null;
   emitidoEm: string | null;
-  /** Vencimento do certificado (12 meses após emissão). Distinto de proximoTreinamentoEm. */
+  /** Vencimento do certificado conforme periodicidade aplicável, ou null quando não há prazo fixo. */
   vencimentoEm: string | null;
   versao: number;
   vigente: boolean;
@@ -130,8 +149,20 @@ export type SnapshotCertificadoNr = {
   /** Código público aleatório da emissão para conferência via QR Code. */
   codigoValidacao?: string | null;
   emitidoEm: string;
-  /** Data civil YYYY-MM-DD do vencimento (emissão SP + 12 meses). */
-  vencimentoEm: string;
+  /** Data civil YYYY-MM-DD do vencimento conforme periodicidade aplicável, ou null se sem prazo fixo. */
+  vencimentoEm: string | null;
+  /** Periodicidade (meses) aplicada à emissão, ou null quando sem prazo fixo. */
+  periodicidadeMeses?: number | null;
+  /** Distingue prazo normativo de eventual prazo interno mais restritivo. */
+  origemValidade?: OrigemValidadeCertificado | null;
+  proximoTreinamentoEm?: string | null;
+  modeloNrId?: string | null;
+  maquinaEquipamento?: string | null;
+  atividadeDesenvolvida?: string | null;
+  classeInstalacaoNr20?: ClasseInstalacaoNr20 | null;
+  cursoNr20?: CursoNr20Tipo | null;
+  escopoAviso?: string | null;
+  fonteNormativa?: string | null;
   aviso:
     | "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades."
     | "Documento emitido para registro da capacitação. Não constitui autorização automática para executar atividades.";
@@ -175,8 +206,8 @@ export function calcularProximoTreinamento(
 }
 
 /**
- * Vencimento do certificado: 12 meses de calendário após a data civil da emissão
- * em America/Sao_Paulo. Distinto de `calcularProximoTreinamento`.
+ * Vencimento do certificado para o modelo operacional NR06 (12 meses após emissão SP).
+ * Mantido por compatibilidade com certificados NR06 existentes.
  */
 export function calcularVencimentoCertificado12Meses(
   emitidoEmIso: string | null | undefined
@@ -185,6 +216,39 @@ export function calcularVencimentoCertificado12Meses(
   const civil = formatDateIsoSaoPaulo(emitidoEmIso);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(civil)) return null;
   return addMonthsToIsoDate(civil, 12);
+}
+
+/**
+ * Calcula o vencimento coerente com a periodicidade aplicável ao curso/emissão.
+ * - Não aplica prazo anual global: quando não houver periodicidade aplicável, retorna null.
+ * - Para NR06 sem periodicidade explícita, preserva o modelo operacional de 12 meses após emissão.
+ * - Para demais NRs com periodicidade definida, calcula a partir da data de conclusão (ou emissão civil SP).
+ */
+export function calcularVencimentoCertificado(params: {
+  emitidoEmIso: string | null | undefined;
+  dataConclusao?: string | null;
+  periodicidadeMeses: number | null | undefined;
+  codigoNr?: string | null;
+}): string | null {
+  const canonico = codigoNrCanonico(params.codigoNr);
+  const meses =
+    params.periodicidadeMeses != null && Number.isFinite(params.periodicidadeMeses) && params.periodicidadeMeses > 0
+      ? Math.trunc(params.periodicidadeMeses)
+      : null;
+
+  if (canonico === "NR06" && (!meses || meses === 12)) {
+    return calcularVencimentoCertificado12Meses(params.emitidoEmIso);
+  }
+  if (!meses) return null;
+
+  const baseConclusao = String(params.dataConclusao ?? "").trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(baseConclusao)) {
+    return addMonthsToIsoDate(baseConclusao, meses);
+  }
+  if (!params.emitidoEmIso) return null;
+  const civil = formatDateIsoSaoPaulo(params.emitidoEmIso);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(civil)) return null;
+  return addMonthsToIsoDate(civil, meses);
 }
 
 export function pendenciasEmissaoCertificado(input: {
@@ -202,6 +266,11 @@ export function pendenciasEmissaoCertificado(input: {
   responsavelTecnicoNome: string | null;
   responsavelTecnicoQualificacao: string | null;
   organizacaoMinistrante: string | null;
+  modeloNrId?: string | null;
+  maquinaEquipamento?: string | null;
+  atividadeDesenvolvida?: string | null;
+  classeInstalacaoNr20?: ClasseInstalacaoNr20 | null;
+  cursoNr20?: CursoNr20Tipo | null;
 }): string[] {
   const faltas: string[] = [];
   if (input.situacao === "rascunho") {
@@ -236,6 +305,97 @@ export function pendenciasEmissaoCertificado(input: {
   ) {
     faltas.push("Data de conclusão anterior ao início");
   }
+
+  // Regras específicas por NR conforme textos oficiais vigentes no MTE.
+  const canonico = codigoNrCanonico(input.codigoNr);
+  const modelo = buscarModeloCertificadoNr(input.modeloNrId);
+
+  if (canonico === "NR12") {
+    if (!input.maquinaEquipamento?.trim()) {
+      faltas.push("Identificação da máquina/equipamento (NR-12)");
+    }
+    if (!input.atividadeDesenvolvida?.trim()) {
+      faltas.push("Identificação da atividade desenvolvida (NR-12)");
+    }
+  }
+
+  if (canonico === "NR18") {
+    const ehBasico =
+      modelo?.id === "nr18_basico" ||
+      /\bb[aá]sic[oa]\b/i.test(input.nomeTreinamento);
+    if (ehBasico) {
+      if (input.modalidade?.trim() && !modalidadeEhPresencial(input.modalidade)) {
+        faltas.push("Modalidade presencial obrigatória para o básico da NR-18 (item 18.14.3)");
+      }
+      if (
+        (input.tipoTreinamento === "inicial" || input.tipoTreinamento === "periodico") &&
+        input.cargaHorariaMinutos != null &&
+        input.cargaHorariaMinutos > 0 &&
+        input.cargaHorariaMinutos < 240
+      ) {
+        faltas.push("Carga horária mínima de 4 h (240 min) para NR-18 Básico (Anexo I, Quadro 1)");
+      }
+    }
+  }
+
+  if (canonico === "NR20") {
+    const cursoResolvido =
+      input.cursoNr20 ?? modelo?.cursoNr20 ?? inferirCursoNr20Explicito(input.nomeTreinamento);
+    if (!cursoResolvido) {
+      faltas.push("Definição do curso oficial da NR-20 (Iniciação, Básico, Intermediário, Avançado I/II ou Específico)");
+    } else {
+      const exigeClasse =
+        cursoResolvido === "basico" ||
+        cursoResolvido === "intermediario" ||
+        cursoResolvido === "especifico";
+      const classeResolvida: ClasseInstalacaoNr20 | null =
+        input.classeInstalacaoNr20 ??
+        (cursoResolvido === "avancado_1"
+          ? "II"
+          : cursoResolvido === "avancado_2"
+            ? "III"
+            : null);
+      if (exigeClasse && !classeResolvida) {
+        faltas.push("Classe da instalação (NR-20, Anexo I – Tabela 1)");
+      }
+      if (
+        cursoResolvido === "especifico" &&
+        classeResolvida === "I"
+      ) {
+        faltas.push("Curso Específico da NR-20 aplica-se às instalações Classe II ou III");
+      }
+      const minimaNr20 = cargaHorariaMinimaNr20Minutos({
+        curso: cursoResolvido,
+        classe: classeResolvida,
+        tipoTreinamento: input.tipoTreinamento,
+      });
+      if (
+        minimaNr20 != null &&
+        input.cargaHorariaMinutos != null &&
+        input.cargaHorariaMinutos > 0 &&
+        input.cargaHorariaMinutos < minimaNr20
+      ) {
+        faltas.push(
+          `Carga horária mínima de ${rotuloCargaHorariaMinutos(minimaNr20)} para este curso/classe da NR-20`
+        );
+      }
+    }
+  }
+
+  if (canonico === "NR35") {
+    if (input.modalidade?.trim() && !modalidadeEhPresencial(input.modalidade)) {
+      faltas.push("Modalidade presencial obrigatória na NR-35 (item 35.4.5, Portaria MTE nº 1.259/2026)");
+    }
+    if (
+      (input.tipoTreinamento === "inicial" || input.tipoTreinamento === "periodico") &&
+      input.cargaHorariaMinutos != null &&
+      input.cargaHorariaMinutos > 0 &&
+      input.cargaHorariaMinutos < 480
+    ) {
+      faltas.push("Carga horária mínima de 8 h (480 min) para treinamento inicial/periódico da NR-35");
+    }
+  }
+
   return faltas;
 }
 
@@ -317,7 +477,40 @@ function situacaoLinha(valor: unknown): SituacaoTreinamentoNr {
   return "rascunho";
 }
 
+function objetoSnapshotRow(valor: unknown): Record<string, unknown> | null {
+  return valor && typeof valor === "object" && !Array.isArray(valor)
+    ? (valor as Record<string, unknown>)
+    : null;
+}
+
+function origemValidadeLinha(valor: unknown): OrigemValidadeCertificado | null {
+  const bruto = textoLinha(valor);
+  return bruto === "normativo" || bruto === "interno" ? bruto : null;
+}
+
+function classeNr20Linha(valor: unknown): ClasseInstalacaoNr20 | null {
+  const bruto = textoLinha(valor).toUpperCase();
+  return bruto === "I" || bruto === "II" || bruto === "III" ? bruto : null;
+}
+
+function cursoNr20Linha(valor: unknown): CursoNr20Tipo | null {
+  const bruto = textoLinha(valor);
+  return bruto === "iniciacao" ||
+    bruto === "basico" ||
+    bruto === "intermediario" ||
+    bruto === "avancado_1" ||
+    bruto === "avancado_2" ||
+    bruto === "especifico"
+    ? bruto
+    : null;
+}
+
 export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNrRegistro {
+  const snap = objetoSnapshotRow(row.snapshot);
+  const periodicidadeBruta =
+    row.periodicidade_meses != null ? row.periodicidade_meses : snap?.periodicidadeMeses;
+  const periodicidadeNum =
+    periodicidadeBruta == null ? null : Number(periodicidadeBruta) || null;
   return {
     id: String(row.id),
     colaboradorId: textoLinha(row.colaborador_id),
@@ -346,6 +539,16 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
       ? textoLinha(row.organizacao_ministrante)
       : null,
     proximoTreinamentoEm: dataLinha(row.proximo_treinamento_em),
+    periodicidadeMeses: periodicidadeNum,
+    origemValidade: origemValidadeLinha(row.origem_validade ?? snap?.origemValidade),
+    modeloNrId: textoLinha(row.modelo_nr_id ?? snap?.modeloNrId) || null,
+    maquinaEquipamento: textoLinha(row.maquina_equipamento ?? snap?.maquinaEquipamento) || null,
+    atividadeDesenvolvida:
+      textoLinha(row.atividade_desenvolvida ?? snap?.atividadeDesenvolvida) || null,
+    classeInstalacaoNr20: classeNr20Linha(
+      row.classe_instalacao_nr20 ?? snap?.classeInstalacaoNr20
+    ),
+    cursoNr20: cursoNr20Linha(row.curso_nr20 ?? snap?.cursoNr20),
     numeroCertificado: row.numero_certificado ? textoLinha(row.numero_certificado) : null,
     emitidoEm: row.emitido_em ? String(row.emitido_em) : null,
     vencimentoEm: dataLinha(row.vencimento_em),

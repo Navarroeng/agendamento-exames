@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
-  calcularVencimentoCertificado12Meses,
+  calcularVencimentoCertificado,
   mapTreinamentoNrRow,
   parseInstrutoresNr,
   MENSAGEM_ERRO_TREINAMENTO_NR,
@@ -22,6 +22,17 @@ import {
 import { gerarPdfCertificadoNr } from "@/lib/certificado-nr-pdf";
 import { nomeArquivoCertificadoNr } from "@/lib/certificado-nome-arquivo";
 import { normalizarCodigoValidacao } from "@/lib/certificado-validacao";
+import {
+  buscarModeloCertificadoNr,
+  codigoNrCanonico,
+  inferirCursoNr20Explicito,
+  NR18_AVISO_ESCOPO_BASICO,
+  periodicidadeNormativaNr20Meses,
+  resumoFonteOficialNr,
+  type ClasseInstalacaoNr20,
+  type CursoNr20Tipo,
+  type OrigemValidadeCertificado,
+} from "@/lib/certificado-nr-modelos";
 import {
   cpfCompletoParaCertificado,
   MENSAGEM_CPF_CERTIFICADO_INVALIDO,
@@ -106,6 +117,13 @@ type EntradaTreinamento = {
   responsavelTecnicoQualificacao?: string | null;
   organizacaoMinistrante?: string | null;
   proximoTreinamentoEm?: string | null;
+  periodicidadeMeses?: number | null;
+  origemValidade?: OrigemValidadeCertificado | null;
+  modeloNrId?: string | null;
+  maquinaEquipamento?: string | null;
+  atividadeDesenvolvida?: string | null;
+  classeInstalacaoNr20?: ClasseInstalacaoNr20 | null;
+  cursoNr20?: CursoNr20Tipo | null;
   confirmarConclusao?: boolean;
   requestId?: string | null;
 };
@@ -113,6 +131,101 @@ type EntradaTreinamento = {
 function horarioOuNull(valor: unknown): string | null {
   const bruto = texto(valor);
   return /^\d{2}:\d{2}$/.test(bruto) ? bruto : null;
+}
+
+function origemValidadeOuNull(valor: unknown): OrigemValidadeCertificado | null {
+  const bruto = texto(valor);
+  return bruto === "normativo" || bruto === "interno" ? bruto : null;
+}
+
+function classeNr20OuNull(valor: unknown): ClasseInstalacaoNr20 | null {
+  const bruto = texto(valor).toUpperCase();
+  return bruto === "I" || bruto === "II" || bruto === "III" ? bruto : null;
+}
+
+function cursoNr20OuNull(valor: unknown): CursoNr20Tipo | null {
+  const bruto = texto(valor);
+  return bruto === "iniciacao" ||
+    bruto === "basico" ||
+    bruto === "intermediario" ||
+    bruto === "avancado_1" ||
+    bruto === "avancado_2" ||
+    bruto === "especifico"
+    ? bruto
+    : null;
+}
+
+function resolverPeriodicidadeEOrigem(params: {
+  codigoNr: string | null;
+  modeloNrId: string | null;
+  tipoTreinamento: TipoTreinamentoNr | null;
+  cursoNr20: CursoNr20Tipo | null;
+  classeInstalacaoNr20: ClasseInstalacaoNr20 | null;
+  periodicidadeEntrada: number | null | undefined;
+  origemEntrada: OrigemValidadeCertificado | null;
+  periodicidadeCatalogo: number | null;
+}): {
+  periodicidadeMeses: number | null;
+  origemValidade: OrigemValidadeCertificado | null;
+} {
+  if (params.periodicidadeEntrada != null) {
+    const val = Number(params.periodicidadeEntrada);
+    if (!Number.isFinite(val) || val <= 0) {
+      return { periodicidadeMeses: null, origemValidade: null };
+    }
+    return {
+      periodicidadeMeses: Math.trunc(val),
+      origemValidade: params.origemEntrada ?? "interno",
+    };
+  }
+
+  const canonico = codigoNrCanonico(params.codigoNr);
+  const modelo = buscarModeloCertificadoNr(params.modeloNrId);
+
+  if (canonico === "NR06") {
+    return {
+      periodicidadeMeses: params.periodicidadeCatalogo ?? 12,
+      origemValidade: params.origemEntrada ?? "interno",
+    };
+  }
+  if (canonico === "NR12") {
+    // NR-12 não possui periodicidade universal na norma; só usa se cadastrada explicitamente.
+    return {
+      periodicidadeMeses: params.periodicidadeCatalogo,
+      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
+    };
+  }
+  if (canonico === "NR18") {
+    if (modelo?.id === "nr18_basico") {
+      return { periodicidadeMeses: 24, origemValidade: "normativo" };
+    }
+    return {
+      periodicidadeMeses: params.periodicidadeCatalogo,
+      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "normativo") : null,
+    };
+  }
+  if (canonico === "NR20") {
+    const perNr20 = periodicidadeNormativaNr20Meses({
+      curso: params.cursoNr20 ?? modelo?.cursoNr20 ?? null,
+      classe: params.classeInstalacaoNr20,
+    });
+    if (perNr20) return { periodicidadeMeses: perNr20, origemValidade: "normativo" };
+    return {
+      periodicidadeMeses: params.periodicidadeCatalogo,
+      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
+    };
+  }
+  if (canonico === "NR35") {
+    if (params.tipoTreinamento === "eventual") {
+      return { periodicidadeMeses: null, origemValidade: null };
+    }
+    return { periodicidadeMeses: 24, origemValidade: "normativo" };
+  }
+
+  return {
+    periodicidadeMeses: params.periodicidadeCatalogo,
+    origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
+  };
 }
 
 export async function salvarTreinamentoGestao(
@@ -166,23 +279,73 @@ export async function salvarTreinamentoGestao(
         ? "concluido"
         : "rascunho";
 
-  const periodicidade =
+  const periodicidadeCatalogo =
     curso?.periodicidade_meses == null ? null : Number(curso.periodicidade_meses) || null;
   const dataRealizacao = dataOuNull(entrada.dataInicio) ?? dataOuNull(entrada.dataConclusao);
   const dataConclusao = dataOuNull(entrada.dataConclusao) ?? dataRealizacao;
+
+  const ehNr06 = ehCodigoNr06(codigoNr);
+  const modeloNrId = texto(entrada.modeloNrId) || null;
+  const maquinaEquipamento = texto(entrada.maquinaEquipamento) || null;
+  const atividadeDesenvolvida = texto(entrada.atividadeDesenvolvida) || null;
+  const classeInstalacaoNr20 = classeNr20OuNull(entrada.classeInstalacaoNr20);
+  const cursoNr20 =
+    cursoNr20OuNull(entrada.cursoNr20) ??
+    buscarModeloCertificadoNr(modeloNrId)?.cursoNr20 ??
+    (codigoNrCanonico(codigoNr) === "NR20" ? inferirCursoNr20Explicito(nomeTreinamento) : null);
+  const tipoTreinamentoResolvido =
+    entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento) || (ehNr06 ? "inicial" : null);
+
+  const { periodicidadeMeses, origemValidade } = resolverPeriodicidadeEOrigem({
+    codigoNr,
+    modeloNrId,
+    tipoTreinamento: tipoTreinamentoResolvido,
+    cursoNr20,
+    classeInstalacaoNr20,
+    periodicidadeEntrada: entrada.periodicidadeMeses,
+    origemEntrada: origemValidadeOuNull(entrada.origemValidade),
+    periodicidadeCatalogo,
+  });
+
   const proximo =
     dataOuNull(entrada.proximoTreinamentoEm) ??
-    calcularProximoTreinamento(dataConclusao, periodicidade);
+    calcularProximoTreinamento(dataConclusao, periodicidadeMeses);
 
   const cargaPadrao =
     entrada.cargaHorariaMinutos ??
     (curso?.carga_horaria_minutos == null ? null : Number(curso.carga_horaria_minutos));
   const horarioInicioPadrao =
     horarioOuNull(entrada.horarioInicio) ||
-    (ehCodigoNr06(codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : null);
+    (ehNr06 ? NR06_HORARIO_INICIO_SUGERIDO : null);
   const horarioFimPadrao =
     horarioOuNull(entrada.horarioFim) ||
-    (ehCodigoNr06(codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : null);
+    (ehNr06 ? NR06_HORARIO_FIM_SUGERIDO : null);
+
+  const instrutoresEntrada = (entrada.instrutores ?? []).filter((item) => item.nome.trim());
+  const instrutoresCatalogo = parseInstrutoresNr(curso?.instrutores);
+  const instrutoresResolvidos =
+    instrutoresEntrada.length > 0
+      ? instrutoresEntrada
+      : instrutoresCatalogo.length > 0
+        ? instrutoresCatalogo
+        : ehNr06
+          ? [
+              {
+                nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+                qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
+              },
+            ]
+          : [];
+
+  const metadadosExtrasSnapshot: Record<string, unknown> = {
+    periodicidadeMeses,
+    origemValidade,
+    modeloNrId,
+    maquinaEquipamento,
+    atividadeDesenvolvida,
+    classeInstalacaoNr20,
+    cursoNr20,
+  };
 
   const payload = {
     cliente_id: clienteId,
@@ -196,25 +359,14 @@ export async function salvarTreinamentoGestao(
     data_inicio: dataRealizacao,
     data_conclusao: dataConclusao,
     carga_horaria_minutos:
-      cargaPadrao ?? (ehCodigoNr06(codigoNr) ? NR06_CARGA_HORARIA_MINUTOS : null),
+      cargaPadrao ?? (ehNr06 ? NR06_CARGA_HORARIA_MINUTOS : null),
     local_realizacao:
       texto(entrada.localRealizacao) || CERTIFICADO_NR_ORG_NAVARRO.endereco,
     horario_inicio: horarioInicioPadrao,
     horario_fim: horarioFimPadrao,
-    tipo_treinamento:
-      entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento) || "inicial",
-    modalidade: texto(entrada.modalidade) || texto(curso?.modalidade) || "Presencial",
-    instrutores:
-      entrada.instrutores && entrada.instrutores.length > 0
-        ? entrada.instrutores
-        : parseInstrutoresNr(curso?.instrutores).length > 0
-          ? parseInstrutoresNr(curso?.instrutores)
-          : [
-              {
-                nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
-                qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
-              },
-            ],
+    tipo_treinamento: tipoTreinamentoResolvido,
+    modalidade: texto(entrada.modalidade) || texto(curso?.modalidade) || (ehNr06 ? "Presencial" : null),
+    instrutores: instrutoresResolvidos,
     responsavel_tecnico_nome:
       texto(entrada.responsavelTecnicoNome) ||
       texto(curso?.responsavel_tecnico_nome) ||
@@ -229,6 +381,13 @@ export async function salvarTreinamentoGestao(
       texto(curso?.organizacao_ministrante) ||
       CERTIFICADO_NR_ORG_NAVARRO.nome,
     proximo_treinamento_em: proximo,
+    periodicidade_meses: periodicidadeMeses,
+    origem_validade: origemValidade,
+    modelo_nr_id: modeloNrId,
+    maquina_equipamento: maquinaEquipamento,
+    atividade_desenvolvida: atividadeDesenvolvida,
+    classe_instalacao_nr20: classeInstalacaoNr20,
+    curso_nr20: cursoNr20,
     atualizado_em: new Date().toISOString(),
     vigente: true,
   };
@@ -301,6 +460,29 @@ export async function salvarTreinamentoGestao(
     ? { ...payload, registro_request_id: requestId }
     : payload;
   let { data, error } = await gravar(dados);
+  // Banco sem a migration 181 (novas colunas multi-NR): guarda metadados no snapshot parcial.
+  if (
+    error &&
+    /periodicidade_meses|origem_validade|modelo_nr_id|maquina_equipamento|atividade_desenvolvida|classe_instalacao_nr20|curso_nr20|schema cache|column/i.test(
+      error.message ?? ""
+    )
+  ) {
+    const {
+      periodicidade_meses: _pm,
+      origem_validade: _ov,
+      modelo_nr_id: _mid,
+      maquina_equipamento: _me,
+      atividade_desenvolvida: _ad,
+      classe_instalacao_nr20: _cl,
+      curso_nr20: _c20,
+      ...semExtras
+    } = dados;
+    dados = {
+      ...semExtras,
+      snapshot: metadadosExtrasSnapshot,
+    };
+    ({ data, error } = await gravar(dados));
+  }
   // Banco sem a migration 180: grava sem o identificador (sem idempotência).
   if (error && /registro_request_id/i.test(error.message ?? "")) {
     const { registro_request_id: _rid, ...semRid } = dados;
@@ -421,11 +603,17 @@ async function reservarNumeroCertificado(
   registro: TreinamentoNrRegistro,
   snapshotAtual: Record<string, unknown> | null
 ): Promise<
-  | { ok: true; numero: string; emitidoEm: string; vencimentoEm: string; codigoValidacao: string }
+  | {
+      ok: true;
+      numero: string;
+      emitidoEm: string;
+      vencimentoEm: string | null;
+      codigoValidacao: string;
+    }
   | { ok: false; erro: unknown }
 > {
   const codigoExistente = normalizarCodigoValidacao(snapshotAtual?.codigoValidacao);
-  if (registro.numeroCertificado && registro.emitidoEm && registro.vencimentoEm) {
+  if (registro.numeroCertificado && registro.emitidoEm) {
     return {
       ok: true,
       numero: registro.numeroCertificado,
@@ -436,10 +624,12 @@ async function reservarNumeroCertificado(
   }
 
   const agora = new Date().toISOString();
-  const vencimento = calcularVencimentoCertificado12Meses(agora);
-  if (!vencimento) {
-    return { ok: false, erro: new Error("vencimento do certificado não calculado") };
-  }
+  const vencimento = calcularVencimentoCertificado({
+    emitidoEmIso: agora,
+    dataConclusao: registro.dataConclusao || registro.dataInicio,
+    periodicidadeMeses: registro.periodicidadeMeses,
+    codigoNr: registro.codigoNr,
+  });
   const numero = numeroCertificado(clienteId);
   const codigoValidacao = codigoExistente ?? gerarCodigoValidacaoCertificado();
 
@@ -465,7 +655,7 @@ async function reservarNumeroCertificado(
       ok: true,
       numero: String(reservado.numero_certificado),
       emitidoEm: String(reservado.emitido_em),
-      vencimentoEm: String(reservado.vencimento_em).slice(0, 10),
+      vencimentoEm: reservado.vencimento_em ? String(reservado.vencimento_em).slice(0, 10) : null,
       codigoValidacao: normalizarCodigoValidacao(snapReservado?.codigoValidacao) ?? codigoValidacao,
     };
   }
@@ -477,7 +667,7 @@ async function reservarNumeroCertificado(
     .eq("id", registro.id)
     .eq("cliente_id", clienteId)
     .maybeSingle();
-  if (releituraErro || !gravado?.numero_certificado || !gravado.emitido_em || !gravado.vencimento_em) {
+  if (releituraErro || !gravado?.numero_certificado || !gravado.emitido_em) {
     return { ok: false, erro: releituraErro ?? new Error("reserva de número sem valores gravados") };
   }
   const snapGravado = snapshotGuardado(gravado as Record<string, unknown>);
@@ -485,7 +675,7 @@ async function reservarNumeroCertificado(
     ok: true,
     numero: String(gravado.numero_certificado),
     emitidoEm: String(gravado.emitido_em),
-    vencimentoEm: String(gravado.vencimento_em).slice(0, 10),
+    vencimentoEm: gravado.vencimento_em ? String(gravado.vencimento_em).slice(0, 10) : null,
     codigoValidacao: normalizarCodigoValidacao(snapGravado?.codigoValidacao) ?? codigoValidacao,
   };
 }
@@ -500,10 +690,19 @@ function montarSnapshotEmissao(params: {
   numero: string;
   codigoValidacao: string;
   emitidoEm: string;
-  vencimentoEm: string;
+  vencimentoEm: string | null;
 }): SnapshotCertificadoNr {
   const registro = params.registro;
   const dataRealizacao = registro.dataInicio || registro.dataConclusao || "";
+  const ehNr06 = ehCodigoNr06(registro.codigoNr);
+  const canonico = codigoNrCanonico(registro.codigoNr);
+  const modelo = buscarModeloCertificadoNr(registro.modeloNrId);
+  const escopoAviso =
+    modelo?.escopoAviso ??
+    (canonico === "NR18" && /\bb[aá]sic[oa]\b/i.test(registro.nomeTreinamento)
+      ? NR18_AVISO_ESCOPO_BASICO
+      : null);
+
   return {
     codigoNr: registro.codigoNr || "NR",
     nomeTreinamento: registro.nomeTreinamento,
@@ -515,10 +714,10 @@ function montarSnapshotEmissao(params: {
     localRealizacao: registro.localRealizacao || CERTIFICADO_NR_ORG_NAVARRO.endereco,
     horarioInicio:
       registro.horarioInicio ||
-      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_INICIO_SUGERIDO : ""),
+      (ehNr06 ? NR06_HORARIO_INICIO_SUGERIDO : ""),
     horarioFim:
       registro.horarioFim ||
-      (ehCodigoNr06(registro.codigoNr) ? NR06_HORARIO_FIM_SUGERIDO : ""),
+      (ehNr06 ? NR06_HORARIO_FIM_SUGERIDO : ""),
     tipoTreinamento: registro.tipoTreinamento || "inicial",
     modalidade: registro.modalidade || "Presencial",
     instrutores: registro.instrutores,
@@ -540,6 +739,16 @@ function montarSnapshotEmissao(params: {
     codigoValidacao: params.codigoValidacao,
     emitidoEm: params.emitidoEm,
     vencimentoEm: params.vencimentoEm,
+    periodicidadeMeses: registro.periodicidadeMeses ?? null,
+    origemValidade: registro.origemValidade ?? null,
+    proximoTreinamentoEm: registro.proximoTreinamentoEm ?? null,
+    modeloNrId: registro.modeloNrId ?? null,
+    maquinaEquipamento: registro.maquinaEquipamento ?? null,
+    atividadeDesenvolvida: registro.atividadeDesenvolvida ?? null,
+    classeInstalacaoNr20: registro.classeInstalacaoNr20 ?? null,
+    cursoNr20: registro.cursoNr20 ?? null,
+    escopoAviso,
+    fonteNormativa: resumoFonteOficialNr(registro.codigoNr),
     aviso:
       "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
   };
@@ -579,7 +788,7 @@ async function reemitirCertificado(params: {
   const { admin, clienteId, registro } = params;
   const numero = registro.numeroCertificado as string;
   const emitidoEm = registro.emitidoEm as string;
-  const vencimentoEm = registro.vencimentoEm as string;
+  const vencimentoEm = registro.vencimentoEm ?? null;
   const agora = new Date().toISOString();
 
   const historicoAnterior = Array.isArray(params.snapshotAtual?.emissoesAnteriores)
@@ -742,8 +951,7 @@ export async function emitirCertificadoTreinamento(params: {
     params.forcarNovaVersao &&
       registro.arquivoGeradoPath &&
       registro.numeroCertificado &&
-      registro.emitidoEm &&
-      registro.vencimentoEm
+      registro.emitidoEm
   );
 
   // PDF já emitido e não substituído: devolve o mesmo arquivo, sem alterá-lo.

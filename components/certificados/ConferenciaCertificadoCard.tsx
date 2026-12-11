@@ -2,7 +2,7 @@ import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import type { ConferenciaCertificado } from "@/lib/certificado-validacao";
 import { rotuloCargaHorariaMinutos } from "@/lib/gestao-plataforma-treinamentos";
 
-function formatarDataOuTraco(iso: string): string {
+function formatarDataOuTraco(iso: string | null | undefined): string {
   const limpo = String(iso || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(limpo)) return "—";
   return formatDateIsoToBR(limpo);
@@ -92,6 +92,10 @@ export function ConferenciaCertificadoCard({
                   ? `Dentro da validade (até ${formatarDataOuTraco(validade.vencimentoEm)})`
                   : `Vencido em ${formatarDataOuTraco(validade.vencimentoEm)}`}
               </span>
+            ) : autenticidade === "autentico" ? (
+              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
+                Sem vencimento periódico fixo
+              </span>
             ) : null}
           </div>
 
@@ -126,16 +130,45 @@ export function ConferenciaCertificadoCard({
                 Treinamento
               </dt>
               <dd className="mt-0.5 text-sm font-medium text-slate-900">
-                {[dados.codigoNr, dados.nomeTreinamento].filter(Boolean).join(" — ") || "—"}
+                {[
+                  dados.codigoNr,
+                  dados.nomeTreinamento,
+                  dados.classeInstalacaoNr20
+                    ? `Instalação Classe ${dados.classeInstalacaoNr20}`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" — ") || "—"}
               </dd>
+              {dados.escopoAviso ? (
+                <p className="mt-1 text-xs text-slate-600">{dados.escopoAviso}</p>
+              ) : null}
             </div>
+
+            {dados.maquinaEquipamento || dados.atividadeDesenvolvida ? (
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Equipamento e atividade (NR-12)
+                </dt>
+                <dd className="mt-0.5 text-sm text-slate-900">
+                  {[
+                    dados.maquinaEquipamento ? `Equipamento: ${dados.maquinaEquipamento}` : "",
+                    dados.atividadeDesenvolvida ? `Atividade: ${dados.atividadeDesenvolvida}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </dd>
+              </div>
+            ) : null}
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
                 Data de realização
               </dt>
               <dd className="mt-0.5 text-sm text-slate-900">
-                {formatarDataOuTraco(dados.dataRealizacao)}
+                {dados.dataConclusao && dados.dataConclusao !== dados.dataRealizacao
+                  ? `${formatarDataOuTraco(dados.dataRealizacao)} a ${formatarDataOuTraco(dados.dataConclusao)}`
+                  : formatarDataOuTraco(dados.dataRealizacao)}
               </dd>
             </div>
 
@@ -159,10 +192,16 @@ export function ConferenciaCertificadoCard({
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                Vencimento
+                {dados.origemValidade === "interno"
+                  ? "Validade (prazo interno)"
+                  : dados.origemValidade === "normativo"
+                    ? "Vencimento (periodicidade normativa)"
+                    : "Vencimento"}
               </dt>
               <dd className="mt-0.5 text-sm text-slate-900">
-                {formatarDataOuTraco(dados.vencimentoEm)}
+                {dados.vencimentoEm
+                  ? formatarDataOuTraco(dados.vencimentoEm)
+                  : "Sem prazo periódico fixo na norma"}
               </dd>
             </div>
 
