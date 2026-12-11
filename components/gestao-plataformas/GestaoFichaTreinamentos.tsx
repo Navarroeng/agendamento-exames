@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatDateIsoToBR, todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import {
   CERTIFICADO_NR_ORG_NAVARRO,
@@ -19,6 +20,7 @@ import {
   SITUACAO_TREINAMENTO_NR_LABEL,
   TIPOS_TREINAMENTO_NR,
   TIPO_TREINAMENTO_NR_LABEL,
+  treinamentosVigentesNaFicha,
   type InstrutorTreinamentoNr,
   type TreinamentoNrRegistro,
 } from "@/lib/gestao-plataforma-treinamentos";
@@ -36,6 +38,15 @@ const BTN =
   "rounded-xl bg-[#101D4A] px-3 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-60";
 const BTN_SEC =
   "rounded-xl border border-[#DCE5F4] bg-white px-3 py-2 text-sm font-medium text-[#101D4A]";
+const BTN_PERIGO =
+  "rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm font-medium text-rose-800 hover:bg-rose-50 disabled:opacity-60";
+
+export function confirmacaoRemocaoTreinamentoAberta(): boolean {
+  return (
+    typeof document !== "undefined" &&
+    document.querySelector("[data-confirmacao-treinamento-nr]") !== null
+  );
+}
 
 type PainelParcial = { escopo?: { clienteId: string }; treinamentos?: TreinamentoNrRegistro[] };
 
@@ -95,8 +106,10 @@ export function GestaoFichaTreinamentos({
   const [pendencias, setPendencias] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [previa, setPrevia] = useState<{ id: string; url: string; titulo: string } | null>(null);
+  const [confirmacaoRemocao, setConfirmacaoRemocao] = useState<TreinamentoNrRegistro | null>(null);
+  const [removendo, setRemovendo] = useState(false);
 
-  const daPessoa = treinamentos.filter((item) => item.colaboradorId === colaborador.id);
+  const daPessoa = treinamentosVigentesNaFicha(treinamentos, colaborador.id);
   const certificadosLegado = certificados.filter((item) => item.colaboradorId === colaborador.id);
 
   function aplicarCatalogo(id: string) {
@@ -263,6 +276,30 @@ export function GestaoFichaTreinamentos({
     }
     setMensagem("Versão assinada anexada.");
     onRecarregar(json);
+  }
+
+  async function confirmarRemocaoTreinamento() {
+    if (!confirmacaoRemocao) return;
+    const alvo = confirmacaoRemocao;
+    setRemovendo(true);
+    setMensagem("");
+    try {
+      const resposta = await fetch("/api/gestao-plataformas/treinamentos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "remover", id: alvo.id }),
+      });
+      const json = (await resposta.json()) as PainelParcial & { error?: string };
+      if (!resposta.ok) {
+        setMensagem(json.error || "Não foi possível remover o treinamento.");
+        return;
+      }
+      setConfirmacaoRemocao(null);
+      setMensagem("Treinamento removido da ficha.");
+      onRecarregar(json);
+    } finally {
+      setRemovendo(false);
+    }
   }
 
   return (
@@ -628,6 +665,14 @@ export function GestaoFichaTreinamentos({
                 {!temArquivo && !podeEmitir ? (
                   <span className="text-xs text-slate-500">Emissão bloqueada até concluir os dados.</span>
                 ) : null}
+                <button
+                  type="button"
+                  className={BTN_PERIGO}
+                  disabled={enviando || removendo}
+                  onClick={() => setConfirmacaoRemocao(item)}
+                >
+                  Remover treinamento
+                </button>
               </div>
             </article>
           );
@@ -678,6 +723,122 @@ export function GestaoFichaTreinamentos({
           </div>
         </div>
       ) : null}
+
+      <ConfirmacaoRemocaoTreinamento
+        aberto={Boolean(confirmacaoRemocao)}
+        ocupado={removendo}
+        onCancelar={() => {
+          if (!removendo) setConfirmacaoRemocao(null);
+        }}
+        onConfirmar={() => void confirmarRemocaoTreinamento()}
+      />
     </div>
+  );
+}
+
+function ConfirmacaoRemocaoTreinamento({
+  aberto,
+  ocupado,
+  onCancelar,
+  onConfirmar,
+}: {
+  aberto: boolean;
+  ocupado: boolean;
+  onCancelar: () => void;
+  onConfirmar: () => void;
+}) {
+  const tituloId = useId();
+  const cancelarRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [montado, setMontado] = useState(false);
+
+  useEffect(() => {
+    setMontado(true);
+  }, []);
+
+  useEffect(() => {
+    if (!aberto || !montado) return;
+    cancelarRef.current?.focus();
+    function aoTeclar(event: KeyboardEvent) {
+      if (event.key === "Escape" && !ocupado) {
+        event.preventDefault();
+        event.stopPropagation();
+        onCancelar();
+      }
+    }
+    function conter(event: KeyboardEvent) {
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const foco = dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (foco.length === 0) return;
+      const primeiro = foco[0];
+      const ultimo = foco[foco.length - 1];
+      if (event.shiftKey && document.activeElement === primeiro) {
+        event.preventDefault();
+        ultimo.focus();
+      } else if (!event.shiftKey && document.activeElement === ultimo) {
+        event.preventDefault();
+        primeiro.focus();
+      }
+    }
+    const dialogo = dialogRef.current;
+    window.addEventListener("keydown", aoTeclar, true);
+    dialogo?.addEventListener("keydown", conter);
+    return () => {
+      window.removeEventListener("keydown", aoTeclar, true);
+      dialogo?.removeEventListener("keydown", conter);
+    };
+  }, [aberto, montado, ocupado, onCancelar]);
+
+  if (!aberto || !montado) return null;
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[130] flex items-end justify-center bg-black/55 p-3 sm:items-center"
+      data-confirmacao-treinamento-nr=""
+    >
+      <button
+        type="button"
+        className="absolute inset-0"
+        aria-label="Cancelar remoção"
+        disabled={ocupado}
+        onClick={onCancelar}
+      />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={tituloId}
+        className="relative z-10 w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
+      >
+        <h2 id={tituloId} className="text-base font-bold text-[#101D4A]">
+          Remover treinamento?
+        </h2>
+        <p className="mt-2 text-sm text-slate-600">
+          O treinamento será removido da ficha deste colaborador e os certificados vinculados
+          deixarão de estar disponíveis no sistema. Deseja continuar?
+        </p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button
+            ref={cancelarRef}
+            type="button"
+            className={BTN_SEC}
+            disabled={ocupado}
+            onClick={onCancelar}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="rounded-xl bg-[#9f1239] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+            disabled={ocupado}
+            onClick={onConfirmar}
+          >
+            {ocupado ? "Removendo…" : "Remover treinamento"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }

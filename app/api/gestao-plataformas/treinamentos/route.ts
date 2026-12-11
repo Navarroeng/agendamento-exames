@@ -6,6 +6,7 @@ import {
   anexarArquivoTreinamento,
   emitirCertificadoTreinamento,
   listarTreinamentosGestao,
+  removerTreinamentoGestao,
   salvarTreinamentoGestao,
   urlArquivoTreinamento,
 } from "@/services/gestao-plataforma-treinamentos.server";
@@ -95,6 +96,22 @@ export async function POST(request: Request) {
         treinamento: resultado.treinamento,
         pdfBase64: resultado.pdfBase64,
         numeroCertificado: resultado.numeroCertificado,
+      });
+    }
+
+    if (body.acao === "remover") {
+      const resultado = await removerTreinamentoGestao({
+        id: String(body.id ?? ""),
+        responsavel: staff.actor.usuarioNome || staff.actor.usuarioEmail || "Equipe Navarro",
+      });
+      if (!resultado.ok) {
+        return NextResponse.json({ error: resultado.error }, { status: resultado.status });
+      }
+      const painel = await painelAtualizado(staff.actor);
+      return NextResponse.json({
+        ...painel,
+        ok: true,
+        treinamento: resultado.treinamento,
       });
     }
 
