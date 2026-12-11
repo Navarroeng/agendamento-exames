@@ -8,6 +8,7 @@ export function getEmptyForm(): AgendamentoFormValues {
     cliente_nome: "",
     colaborador: "",
     colaborador_cpf: "",
+    data_nascimento: "",
     aso: "",
     clinica_nome: "",
     responsavel: "",

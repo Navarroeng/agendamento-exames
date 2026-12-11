@@ -4,6 +4,7 @@ import {
 } from "@/lib/agendamento-admissional-preco";
 import { assertExamesValorClientePermitido } from "@/lib/agendamento-clinico-zero-demissional";
 import { assertDataAgendamentoPermitida } from "@/lib/agendamento-datetime";
+import { assertDataNascimentoAgendamento } from "@/lib/agendamento-nascimento";
 import { assertContratoVigenteDoAgendamento } from "@/lib/cliente-contrato-vigencia";
 import { assertClienteDisponivelParaAgendamento } from "@/services/cliente.service";
 import { assertExamesSemDuplicidade } from "@/lib/duplicidade-validations";
@@ -126,6 +127,10 @@ export async function salvarAgendamentoComExames(
     );
   }
   validarExamesPayload(agendamento.aso, examesParaSalvar);
+  agendamento.data_nascimento = assertDataNascimentoAgendamento(
+    agendamento.data_nascimento,
+    { obrigatoria: true }
+  );
   assertDataAgendamentoPermitida({
     dataIso: agendamento.data_agendamento,
   });
@@ -294,6 +299,13 @@ export async function atualizarAgendamentoComExames(
     clienteId: agendamento.cliente_id,
   });
   await assertNumeroReciboDisponivel(agendamento.esocial_recibo, id);
+
+  if (agendamento.data_nascimento !== undefined) {
+    agendamento.data_nascimento = assertDataNascimentoAgendamento(
+      agendamento.data_nascimento,
+      { obrigatoria: false }
+    );
+  }
 
   const { error } = await supabase
     .from("agendamentos")

@@ -13,6 +13,10 @@ import { GestaoEntregaControles } from "@/components/gestao-plataformas/GestaoEn
 import { Modal } from "@/components/ui/Modal";
 import { IconBriefcase, IconBuilding, IconEye, IconSearch } from "@/components/ui/icons/OutlineIcons";
 
+import {
+  aplicarNascimentoNasLinhas,
+  ouvirNascimentoAtualizado,
+} from "@/lib/agendamento-nascimento";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import {
   ABRANGENCIA_REQUISITO_LABEL,
@@ -306,8 +310,24 @@ export function GestaoPlataformasPage() {
     }
   }, []);
 
+  const painelRef = useRef(painel);
+  painelRef.current = painel;
+
   useEffect(() => {
     void carregar();
+  }, [carregar]);
+
+  useEffect(() => {
+    return ouvirNascimentoAtualizado((detalhe) => {
+      const atual = painelRef.current;
+      if (!atual || atual.escopo.clienteId !== detalhe.clienteId) return;
+      const aplicado = aplicarNascimentoNasLinhas(atual.colaboradores, detalhe);
+      if (!aplicado.atualizou) {
+        void carregar();
+        return;
+      }
+      setPainel({ ...atual, colaboradores: aplicado.linhas });
+    });
   }, [carregar]);
 
   async function enviarComResultado(

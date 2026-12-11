@@ -16,6 +16,7 @@ import { PortalListaColaboradores } from "@/components/portal-agrovias/PortalLis
 import { PortalListasAgrovias } from "@/components/portal-agrovias/PortalListasAgrovias";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { PainelAsosAssinados } from "@/components/documentos-rh/PainelAsosAssinados";
+import { ouvirNascimentoAtualizado } from "@/lib/agendamento-nascimento";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { opcoesVinculoAsoAssinado, type LinhaAsoAssinadoFicha } from "@/lib/aso-assinado-ficha";
 import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos";
@@ -224,7 +225,10 @@ export function PortalAgroviasPage() {
   const fecharRef = useRef<HTMLButtonElement>(null);
   const secoesProntas = useRef<Partial<Record<SecaoPortalAgrovias, boolean>>>({});
 
+  const clientePortalRef = useRef("");
+
   const aplicarPayloadSecao = useCallback((secaoAtual: SecaoPortalAgrovias, json: PayloadSecao) => {
+    if (json.clienteId) clientePortalRef.current = json.clienteId;
     if (json.userId && json.clienteId) {
       const chave = chaveCachePortal(json.userId, json.clienteId);
       setChaveSessao((atual) => {
@@ -310,6 +314,28 @@ export function PortalAgroviasPage() {
       document.body.style.overflow = anterior;
     };
   }, [fichaId]);
+
+  useEffect(() => {
+    return ouvirNascimentoAtualizado((detalhe) => {
+      if (
+        !clientePortalRef.current ||
+        detalhe.clienteId !== clientePortalRef.current
+      ) {
+        return;
+      }
+      if (chaveSessao) invalidarFichaCachePortal(chaveSessao, detalhe.cpf);
+      setFicha((atual) => {
+        if (!atual || atual.colaborador.id !== detalhe.cpf) return atual;
+        return {
+          ...atual,
+          colaborador: {
+            ...atual.colaborador,
+            dataNascimento: detalhe.dataNascimento,
+          },
+        };
+      });
+    });
+  }, [chaveSessao]);
 
   useEffect(() => {
     if (!fichaId) return;

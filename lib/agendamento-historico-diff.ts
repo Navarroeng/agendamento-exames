@@ -311,6 +311,14 @@ export function buildHistoricoAlteracoes(
     novo.colaborador_cpf ?? "",
     formatCpfField
   );
+  compareField(
+    changes,
+    usuario,
+    "a data de nascimento",
+    anterior.data_nascimento ?? "",
+    novo.data_nascimento ?? "",
+    (value) => formatDateField(value)
+  );
 
   const oldCargoId = anterior.cargo_id ?? "";
   const newCargoId = novo.cargo_id ?? "";

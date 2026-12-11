@@ -9,6 +9,7 @@ import {
   EXAME_CLINICO_NAO_ENCONTRADO_RETORNO_MSG,
   isAsoRetornoAoTrabalho,
 } from "@/lib/agendamento-aso-retorno-trabalho";
+import { mensagemDataNascimento } from "@/lib/agendamento-nascimento";
 import { isValidCPF } from "@/lib/cpf";
 import { SIM_NAO } from "@/lib/constants";
 import {
@@ -100,9 +101,15 @@ export { MOTIVO_CLINICO_ZERO_DEMISSIONAL_TOAST };
 export function getAgendamentoValidationMessage(
   form: AgendamentoFormValues,
   exams: ExameFormItem[],
-  cargoId: string
+  cargoId: string,
+  options?: { exigirDataNascimento?: boolean }
 ): string | null {
-  if (isAgendamentoCompleto(form, exams, cargoId)) return null;
+  if (isAgendamentoCompleto(form, exams, cargoId, options)) return null;
+
+  const nascimento = mensagemDataNascimento(form.data_nascimento, {
+    obrigatoria: options?.exigirDataNascimento === true,
+  });
+  if (nascimento) return nascimento;
 
   if (!hasCargoSelecionado(cargoId)) {
     return CARGO_OBRIGATORIO_TOAST;
@@ -148,8 +155,16 @@ export function isAgendamentoCompleto(
   form: AgendamentoFormValues,
   exams: ExameFormItem[],
   cargoId: string,
-  options?: { bloquearCamposAso?: boolean }
+  options?: { bloquearCamposAso?: boolean; exigirDataNascimento?: boolean }
 ): boolean {
+  if (options?.exigirDataNascimento) {
+    if (mensagemDataNascimento(form.data_nascimento, { obrigatoria: true })) {
+      return false;
+    }
+  } else if (mensagemDataNascimento(form.data_nascimento)) {
+    return false;
+  }
+
   if (!hasCargoSelecionado(cargoId)) return false;
 
   const examesValidos = getExamesValidosAgendamento(exams);

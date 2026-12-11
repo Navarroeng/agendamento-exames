@@ -10,6 +10,8 @@ export interface AgendamentoFormValues {
   cliente_nome: string;
   colaborador: string;
   colaborador_cpf: string;
+  /** Texto DD/MM/AAAA na tela. Vazio é permitido só na edição de agendamento antigo. */
+  data_nascimento?: string;
   aso: string;
   clinica_nome: string;
   responsavel: string;
@@ -32,6 +34,8 @@ export interface AgendamentoInsert {
   cliente_nome: string;
   colaborador: string;
   colaborador_cpf: string;
+  /** ISO de calendário (YYYY-MM-DD), sem horário. */
+  data_nascimento?: string | null;
   aso: string;
   clinica_nome: string;
   responsavel: string;

@@ -16,10 +16,15 @@ import { maskDateBR, maskTime24 } from "@/lib/agendamento-datetime";
 import { pagamentoClinicaAvista } from "@/lib/clinica-condicao-pagamento";
 import { formatClienteSelectLabel } from "@/lib/cliente-display";
 import type { FormField } from "@/hooks/useAgendamentoForm";
-import type { ClienteRecord, ClinicaRecord, ExameFormItem } from "@/lib/types";
+import type {
+  AgendamentoFormValues,
+  ClienteRecord,
+  ClinicaRecord,
+  ExameFormItem,
+} from "@/lib/types";
 
 interface AgendamentoFormProps {
-  form: Record<FormField, string>;
+  form: AgendamentoFormValues;
   clinicas: ClinicaRecord[];
   clinicasLoading?: boolean;
   clientes: ClienteRecord[];
@@ -47,6 +52,9 @@ interface AgendamentoFormProps {
   dataFieldError?: string | null;
   onDataBlur?: () => void;
   onCpfBlur?: () => void;
+  nascimentoFieldError?: string | null;
+  onNascimentoBlur?: () => void;
+  nascimentoObrigatorio?: boolean;
 }
 
 const SELECT_PLACEHOLDER = "Selecione...";
@@ -79,6 +87,9 @@ export function AgendamentoForm({
   dataFieldError = null,
   onDataBlur,
   onCpfBlur,
+  nascimentoFieldError = null,
+  onNascimentoBlur,
+  nascimentoObrigatorio = false,
 }: AgendamentoFormProps) {
   const selectedClinica =
     clinicas.find((item) => item.nome_fantasia === form.clinica_nome) ?? null;
@@ -200,6 +211,38 @@ export function AgendamentoForm({
               onChange={(e) => onChange("colaborador_cpf", e.target.value)}
               onBlur={() => onCpfBlur?.()}
             />
+          </Field>
+          <Field
+            label={
+              <>
+                Data de Nascimento
+                {nascimentoObrigatorio ? <RequiredMark /> : null}
+              </>
+            }
+          >
+            <input
+              className="field-input w-full"
+              placeholder="DD/MM/AAAA"
+              inputMode="numeric"
+              autoComplete="bday"
+              maxLength={10}
+              value={form.data_nascimento ?? ""}
+              disabled={camposDependentesClienteDesabilitados}
+              aria-invalid={nascimentoFieldError ? true : undefined}
+              aria-describedby={
+                nascimentoFieldError ? "agendamento-nascimento-error" : undefined
+              }
+              onChange={(e) => onChange("data_nascimento", e.target.value)}
+              onBlur={() => onNascimentoBlur?.()}
+            />
+            {nascimentoFieldError ? (
+              <p
+                id="agendamento-nascimento-error"
+                className="mt-1 text-xs font-medium text-red-600"
+              >
+                {nascimentoFieldError}
+              </p>
+            ) : null}
           </Field>
         </div>
 

@@ -104,9 +104,21 @@
     @apply grid grid-cols-1 gap-x-4 gap-y-3.5;
   }
 
+  @media (min-width: 720px) {
+    .agendamento-form-row1 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
   @screen grid {
     .agendamento-form-row1 {
-      grid-template-columns: 140px 120px minmax(220px, 1fr) minmax(220px, 1fr) 180px;
+      grid-template-columns:
+        132px
+        108px
+        minmax(0, 1.25fr)
+        minmax(0, 1.1fr)
+        minmax(148px, 0.72fr)
+        minmax(140px, 0.68fr);
     }
   }
 

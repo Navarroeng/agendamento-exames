@@ -4,9 +4,10 @@ import { IconShield } from "@/components/ui/icons/OutlineIcons";
 import { SIM_NAO } from "@/lib/constants";
 import { RECIBO_MASKED_LENGTH } from "@/lib/esocial-recibo";
 import type { FormField } from "@/hooks/useAgendamentoForm";
+import type { AgendamentoFormValues } from "@/lib/types";
 
 interface StatusDocumentacaoProps {
-  form: Record<FormField, string>;
+  form: AgendamentoFormValues;
   onChange: (field: FormField, value: string) => void;
   bloquearCamposAso?: boolean;
   children?: React.ReactNode;
