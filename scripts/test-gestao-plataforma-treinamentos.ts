@@ -148,8 +148,10 @@ async function main() {
   );
   assert.match(pdfFonte, /desenharAcabamento/);
   assert.match(pdfFonte, /desenharLogoOficial/);
+  assert.match(pdfFonte, /cabecalhoComLogo/);
   assert.match(pdfFonte, /FAIXA_W/);
   assert.match(pdfFonte, /logo-navarro-relatorio-riscos\.png/);
+  assert.match(pdfFonte, /ASSINATURA_LIVRE_MM = 25/);
   assert.match(pdfFonte, /caminhosDouradosFaixa/);
   assert.match(pdfFonte, /Montserrat/);
   assert.match(pdfFonte, /toLocaleUpperCase/);
@@ -159,12 +161,16 @@ async function main() {
   assert.match(pdfFonte, /modeloIlustrativo/);
   assert.match(pdfFonte, /Emissão/);
   assert.match(pdfFonte, /Vencimento/);
+  assert.match(pdfFonte, /não pôde ser carregado/);
   assert.doesNotMatch(pdfFonte, /Certificado Válido por 1 ano/);
   assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
   assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
   assert.doesNotMatch(pdfFonte, /doc\.text\("NAVARRO"/);
   assert.doesNotMatch(pdfFonte, /fetch\("\/logo-navarro\.png"\)/);
   assert.doesNotMatch(pdfFonte, /curveTo/);
+  assert.ok(
+    existsSync(join(process.cwd(), "public", "logo-navarro-relatorio-riscos.png"))
+  );
 
   const sidebar = readFileSync(
     join(process.cwd(), "components/layout/Sidebar.tsx"),
@@ -242,12 +248,14 @@ async function main() {
   assert.equal(calcularVencimentoCertificado12Meses("2026-01-31T15:00:00.000Z"), "2027-01-31");
 
   const pdfTexto = Buffer.from(pdf).toString("latin1");
-  assert.match(pdfTexto, /CERTIFICADO/);
-  assert.match(pdfTexto, /CONTE/);
+  // Títulos/corpo usam Montserrat embutida (glyphs não aparecem como ASCII no stream).
+  assert.match(pdfFonte, /"CERTIFICADO"/);
+  assert.match(pdfFonte, /"CONTEÚDO PROGRAMÁTICO"/);
   assert.match(pdfFonte, /MODELO ILUSTRATIVO/);
   assert.match(pdfFonte, /TREINAMENTO EM/);
   assert.match(pdfFonte, /realizado no dia/);
   assert.doesNotMatch(pdfFonte, /realizado do dia/);
+  assert.match(pdfTexto, /\/I0 Do/);
   assert.doesNotMatch(pdfTexto, /Rafael/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
