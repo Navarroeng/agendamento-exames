@@ -1,6 +1,7 @@
 /** Treinamentos NR da Gestão AgroVias — tipos e regras de apresentação/emissão. */
 
 import { formatDateIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { normalizarCodigoValidacao } from "@/lib/certificado-validacao";
 import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
 import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
 
@@ -96,6 +97,8 @@ export type TreinamentoNrRegistro = {
    * (reemitir); null quando não há snapshot de emissão.
    */
   cpfImpressoCompleto: boolean | null;
+  /** Código aleatório público usado no QR Code da versão vigente, ou null se emitido antes do QR. */
+  codigoValidacao: string | null;
 };
 
 export type SnapshotCertificadoNr = {
@@ -124,6 +127,8 @@ export type SnapshotCertificadoNr = {
   empresaNome: string;
   empresaDocumento: string;
   numeroCertificado: string;
+  /** Código público aleatório da emissão para conferência via QR Code. */
+  codigoValidacao?: string | null;
   emitidoEm: string;
   /** Data civil YYYY-MM-DD do vencimento (emissão SP + 12 meses). */
   vencimentoEm: string;
@@ -292,6 +297,12 @@ function cpfImpressoCompletoNaLinha(snapshot: unknown): boolean | null {
   return cpfImpressoCompletoNoCertificado(cpf);
 }
 
+/** Lê o código público do QR Code gravado no snapshot da versão atual. */
+function codigoValidacaoNaLinha(snapshot: unknown): string | null {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  return normalizarCodigoValidacao((snapshot as Record<string, unknown>).codigoValidacao);
+}
+
 function situacaoLinha(valor: unknown): SituacaoTreinamentoNr {
   const bruto = textoLinha(valor);
   if (
@@ -349,6 +360,7 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     arquivoExternoPath: row.arquivo_externo_path ? textoLinha(row.arquivo_externo_path) : null,
     arquivoExternoNome: row.arquivo_externo_nome ? textoLinha(row.arquivo_externo_nome) : null,
     cpfImpressoCompleto: cpfImpressoCompletoNaLinha(row.snapshot),
+    codigoValidacao: codigoValidacaoNaLinha(row.snapshot),
   };
 }
 

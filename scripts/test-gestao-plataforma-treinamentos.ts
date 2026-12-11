@@ -35,6 +35,14 @@ import {
   RECURSOS_PUBLICOS_CERTIFICADO_NR,
 } from "../lib/certificado-nr-pdf";
 import {
+  formatarCodigoValidacao,
+  mascararCpfPublico,
+  montarConferenciaCertificado,
+  normalizarCodigoValidacao,
+  ORIGEM_VALIDACAO_CERTIFICADO,
+  urlValidacaoCertificado,
+} from "../lib/certificado-validacao";
+import {
   cpfCompletoParaCertificado,
   cpfImpressoCompletoNoCertificado,
   MENSAGEM_CPF_CERTIFICADO_INVALIDO,
@@ -491,6 +499,95 @@ async function main() {
   assert.match(fichaCpf, /forcarNovaVersao/);
   assert.match(fichaCpf, /window\.confirm\(/);
   assert.match(fichaCpf, /cpfImpressoCompleto === false/);
+
+  // --- QR Code e validação pública ---
+  assert.equal(ORIGEM_VALIDACAO_CERTIFICADO, "https://sst.navarroeng.com.br");
+  assert.equal(normalizarCodigoValidacao("nvr2-3456-abcd-789e"), "NVR23456ABCD789E");
+  assert.equal(normalizarCodigoValidacao("01IO-INVALIDO"), null, "símbolos ambíguos 0/1/I/O rejeitados");
+  assert.equal(formatarCodigoValidacao("NVR23456ABCD789E"), "NVR2-3456-ABCD-789E");
+  assert.equal(
+    urlValidacaoCertificado("NVR23456ABCD789E"),
+    "https://sst.navarroeng.com.br/validar/NVR23456ABCD789E"
+  );
+  assert.equal(mascararCpfPublico("529.982.247-25"), "***.***.***-25");
+  assert.equal(mascararCpfPublico("52998224725"), "***.***.***-25");
+  assert.equal(mascararCpfPublico("***.***.***-25"), "***.***.***-25");
+  assert.equal(mascararCpfPublico("123"), "—");
+
+  const confOk = montarConferenciaCertificado({
+    codigo: "NVR23456ABCD789E",
+    hojeIso: "2026-12-11",
+    origem: "atual",
+    linha: {
+      vigente: true,
+      situacao: "assinado",
+      arquivoGeradoPath: "c/treinamentos/1/cert.pdf",
+      arquivoAssinadoPath: "c/treinamentos/1/assinado.pdf",
+      arquivoExternoPath: null,
+    },
+    snapshot: {
+      colaboradorNome: "Maria Exemplo",
+      colaboradorCpf: "529.982.247-25",
+      empresaNome: "AGROVIAS",
+      codigoNr: "NR06",
+      nomeTreinamento: "EPI",
+      cargaHorariaMinutos: 240,
+      dataRealizacao: "2026-12-10",
+      emitidoEm: "2026-12-11T12:00:00.000Z",
+      vencimentoEm: "2027-12-11",
+      responsavelTecnicoNome: "PEDRO NAVARRO",
+      responsavelTecnicoQualificacao: "CREA 5069206790",
+    },
+  });
+  assert.equal(confOk.autenticidade, "autentico");
+  assert.equal(confOk.validade?.situacao, "dentro_da_validade");
+  assert.equal(confOk.assinaturas, "versao_assinada_anexada");
+  assert.equal(confOk.dados?.cpfMascarado, "***.***.***-25");
+
+  const confSubst = montarConferenciaCertificado({
+    codigo: "NVR23456ABCD789E",
+    hojeIso: "2026-12-11",
+    origem: "anterior",
+    linha: {
+      vigente: true,
+      situacao: "aguardando_assinaturas",
+      arquivoGeradoPath: "c/treinamentos/1/cert-v2.pdf",
+      arquivoAssinadoPath: null,
+      arquivoExternoPath: null,
+    },
+    snapshot: null,
+  });
+  assert.equal(confSubst.autenticidade, "substituido");
+  assert.equal(confSubst.dados, null);
+
+  const confRemovido = montarConferenciaCertificado({
+    codigo: "NVR23456ABCD789E",
+    hojeIso: "2026-12-11",
+    origem: "atual",
+    linha: {
+      vigente: false,
+      situacao: "assinado",
+      arquivoGeradoPath: "c/treinamentos/1/cert.pdf",
+      arquivoAssinadoPath: null,
+      arquivoExternoPath: null,
+    },
+    snapshot: null,
+  });
+  assert.equal(confRemovido.autenticidade, "removido");
+  assert.equal(confRemovido.dados, null);
+
+  await assert.rejects(
+    gerarPdfCertificadoNr({
+      ...baseSnapshot,
+      colaboradorNome: "Teste",
+      colaboradorCpf: "529.982.247-25",
+      codigoValidacao: "INVALIDO-01",
+    }),
+    (erro: unknown) => erro instanceof CertificadoPdfError && erro.etapa === "dados"
+  );
+
+  const middlewareFonte = readFileSync(join(process.cwd(), "middleware.ts"), "utf8");
+  assert.match(middlewareFonte, /pathname === "\/validar" \|\| pathname\.startsWith\("\/validar\/"\)/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);

@@ -9,6 +9,10 @@ const PUBLIC_PATHS = new Set(["/login", REDEFINIR_SENHA_PATH, "/sem-permissao"])
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_PATHS.has(pathname)) return true;
+  // Rota pública de validação de certificados NR via QR Code.
+  if (pathname === "/validar" || pathname.startsWith("/validar/")) {
+    return true;
+  }
   // Portal do colaborador (pesquisa psicossocial) — UI pública.
   if (pathname === "/avaliacao" || pathname.startsWith("/avaliacao/")) {
     return true;
