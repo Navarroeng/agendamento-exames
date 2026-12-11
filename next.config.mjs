@@ -11,6 +11,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
       "/api/gestao-plataformas/treinamentos": [
         "./public/logo-navarro-relatorio-riscos.png",
+        "./public/apple-touch-icon.png",
         "./public/fonts/Montserrat-Regular.ttf",
         "./public/fonts/Montserrat-SemiBold.ttf",
       ],
