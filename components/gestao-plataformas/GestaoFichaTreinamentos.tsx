@@ -613,9 +613,11 @@ export function GestaoFichaTreinamentos({
                   {faltas.length > 3 ? "…" : ""}
                 </p>
               ) : null}
-              {item.arquivoGeradoPath && item.cpfImpressoCompleto === false ? (
+              {item.arquivoGeradoPath && (item.cpfImpressoCompleto === false || !item.codigoValidacao) ? (
                 <p className="mt-1 text-xs text-amber-700">
-                  O PDF emitido traz o CPF mascarado. Reemita o certificado para imprimir o CPF completo.
+                  {item.cpfImpressoCompleto === false
+                    ? "O PDF emitido traz o CPF mascarado. Reemita o certificado para imprimir o CPF completo e o QR Code de validação."
+                    : "O PDF foi emitido antes do QR Code de validação. Reemita o certificado se quiser incluir a validação por QR Code."}
                 </p>
               ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
@@ -629,7 +631,7 @@ export function GestaoFichaTreinamentos({
                     Gerar certificado
                   </button>
                 ) : null}
-                {item.arquivoGeradoPath && item.cpfImpressoCompleto === false ? (
+                {item.arquivoGeradoPath && (item.cpfImpressoCompleto === false || !item.codigoValidacao) ? (
                   <button
                     type="button"
                     className={BTN}

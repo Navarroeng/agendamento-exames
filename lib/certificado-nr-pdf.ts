@@ -1,5 +1,10 @@
+import QRCode from "qrcode";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { CERTIFICADO_NR_ORG_NAVARRO } from "@/lib/certificado-nr-modelo-navarro";
+import {
+  normalizarCodigoValidacao,
+  urlValidacaoCertificado,
+} from "@/lib/certificado-validacao";
 import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
 import { type SnapshotCertificadoNr } from "@/lib/gestao-plataforma-treinamentos";
 
@@ -25,8 +30,8 @@ const FONT_SANS = "Montserrat";
 
 /** Espaço mínimo livre acima das linhas de assinatura (mm). */
 const ASSINATURA_LIVRE_MM = 25;
-/** Altura reservada ao bloco de assinaturas até o rodapé. */
-const ASSINATURA_BLOCO_MM = 30;
+/** Altura reservada ao bloco de assinaturas (incluindo o card do QR Code) até o rodapé. */
+const ASSINATURA_BLOCO_MM = 32;
 /** Divisória do rodapé — área tipográfica ≥ 9 pt abaixo. */
 const Y_RODAPE = PAGE_H - 23.1;
 /** Linha de assinatura padronizada nas duas páginas. */
@@ -308,11 +313,73 @@ function textoCentralizado(
   return cursor;
 }
 
+type QrMatriz = { size: number; data: Uint8Array };
+
+function criarMatrizQrValidacao(codigoValidacao: string): QrMatriz {
+  const url = urlValidacaoCertificado(codigoValidacao);
+  const qr = QRCode.create(url, { errorCorrectionLevel: "M" });
+  return { size: qr.modules.size, data: qr.modules.data };
+}
+
+/**
+ * Card branco pequeno com bordas arredondadas, QR à esquerda e "Confira a autenticidade" à direita,
+ * posicionado abaixo da identificação do responsável da Navarro sem invadir o rodapé.
+ */
+function desenharCardQrValidacao(
+  doc: JsPDF,
+  qr: QrMatriz,
+  centroX: number,
+  yAposIdentificacao: number
+): number {
+  const margemRodape = 1.8;
+  const folgaSuperior = 1.2;
+  const espacoDisponivel = Y_RODAPE - margemRodape - (yAposIdentificacao + folgaSuperior);
+  const cardH = Math.max(12.2, Math.min(15.2, espacoDisponivel));
+  const cardW = 42;
+  const xCard = centroX - cardW / 2;
+  const yCard = Math.min(
+    yAposIdentificacao + folgaSuperior,
+    Y_RODAPE - margemRodape - cardH
+  );
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(214, 220, 232);
+  doc.setLineWidth(0.28);
+  doc.roundedRect(xCard, yCard, cardW, cardH, 2.0, 2.0, "FD");
+
+  const pad = 1.6;
+  const qrSize = cardH - pad * 2;
+  const xQr = xCard + pad;
+  const yQr = yCard + pad;
+  const mod = qrSize / qr.size;
+
+  doc.setFillColor(...NAVY);
+  for (let r = 0; r < qr.size; r += 1) {
+    const offset = r * qr.size;
+    for (let c = 0; c < qr.size; c += 1) {
+      if (qr.data[offset + c]) {
+        doc.rect(xQr + c * mod, yQr + r * mod, mod + 0.02, mod + 0.02, "F");
+      }
+    }
+  }
+
+  const xTexto = xQr + qrSize + 2.8;
+  const yCentro = yCard + cardH / 2;
+  fonteSans(doc, true);
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.text("Confira a", xTexto, yCentro - 0.7);
+  doc.text("autenticidade", xTexto, yCentro + 2.9);
+
+  return yCard + cardH;
+}
+
 /** Retorna a Y final do bloco mais baixo (para respeitar distância do rodapé). */
 function blocosAssinatura(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
-  yLinha: number
+  yLinha: number,
+  qr: QrMatriz | null
 ): number {
   const responsavel = (
     snapshot.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
@@ -352,17 +419,22 @@ function blocosAssinatura(
       i.nome.trim().toLocaleUpperCase("pt-BR") !== responsavel
   );
   if (instrutores.length > 0) {
-    doc.setFontSize(8.8);
-    for (const inst of instrutores.slice(0, 2)) {
+    doc.setFontSize(8.5);
+    const limiteInstrutores = qr ? 1 : 2;
+    for (const inst of instrutores.slice(0, limiteInstrutores)) {
       yE = textoCentralizado(
         doc,
         `Instrutor: ${inst.nome}${inst.qualificacao ? ` · ${inst.qualificacao}` : ""}`,
         cEsq,
         yE,
         colW - 2,
-        3.5
+        3.2
       );
     }
+  }
+
+  if (qr) {
+    yE = desenharCardQrValidacao(doc, qr, cEsq, yE);
   }
 
   let yD = yLinha + 5.8;
@@ -451,7 +523,8 @@ function paginaCertificado(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
-  modeloIlustrativo: boolean
+  modeloIlustrativo: boolean,
+  qr: QrMatriz | null
 ) {
   desenharAcabamento(doc);
   const yAposCabecalho = cabecalhoComLogo(doc, logo, [
@@ -512,7 +585,7 @@ function paginaCertificado(
   );
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yDivConteudo);
 
-  blocosAssinatura(doc, snapshot, Y_ASSINATURA);
+  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr);
   rodape(doc, snapshot, 1, modeloIlustrativo);
 }
 
@@ -520,7 +593,8 @@ function paginaConteudo(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
-  modeloIlustrativo: boolean
+  modeloIlustrativo: boolean,
+  qr: QrMatriz | null
 ) {
   doc.addPage();
   desenharAcabamento(doc);
@@ -594,7 +668,7 @@ function paginaConteudo(
   desenharColuna(direita, xDir, 8);
 
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yFimConteudo);
-  blocosAssinatura(doc, snapshot, Y_ASSINATURA);
+  blocosAssinatura(doc, snapshot, Y_ASSINATURA, qr);
   rodape(doc, snapshot, 2, modeloIlustrativo);
 }
 
@@ -609,14 +683,25 @@ export async function gerarPdfCertificadoNr(
       "CPF do participante ausente, incompleto ou inválido para o certificado."
     );
   }
+  let qr: QrMatriz | null = null;
+  if (snapshot.codigoValidacao !== undefined && snapshot.codigoValidacao !== null && snapshot.codigoValidacao !== "") {
+    const codigoValido = normalizarCodigoValidacao(snapshot.codigoValidacao);
+    if (!codigoValido) {
+      throw new CertificadoPdfError(
+        "dados",
+        "Código de validação do certificado inválido."
+      );
+    }
+    qr = criarMatrizQrValidacao(codigoValido);
+  }
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   await registrarFontes(doc);
   // Logo incorporado antes de qualquer página — falha se o asset não carregar.
   const logo = await carregarLogo();
   const modeloIlustrativo = Boolean(opcoes.modeloIlustrativo);
-  paginaCertificado(doc, snapshot, logo, modeloIlustrativo);
-  paginaConteudo(doc, snapshot, logo, modeloIlustrativo);
+  paginaCertificado(doc, snapshot, logo, modeloIlustrativo, qr);
+  paginaConteudo(doc, snapshot, logo, modeloIlustrativo, qr);
   return new Uint8Array(doc.output("arraybuffer"));
 }
 

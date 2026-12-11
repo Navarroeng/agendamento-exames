@@ -20,10 +20,12 @@ import {
   type TreinamentoNrRegistro,
 } from "@/lib/gestao-plataforma-treinamentos";
 import { gerarPdfCertificadoNr } from "@/lib/certificado-nr-pdf";
+import { normalizarCodigoValidacao } from "@/lib/certificado-validacao";
 import {
   cpfCompletoParaCertificado,
   MENSAGEM_CPF_CERTIFICADO_INVALIDO,
 } from "@/lib/cpf-certificado";
+import { gerarCodigoValidacaoCertificado } from "@/services/certificado-validacao.server";
 import {
   CERTIFICADO_NR_ORG_NAVARRO,
   ehCodigoNr06,
@@ -415,17 +417,20 @@ async function buscarRegistroDaTentativa(
 async function reservarNumeroCertificado(
   admin: AdminClienteGestao,
   clienteId: string,
-  registro: TreinamentoNrRegistro
+  registro: TreinamentoNrRegistro,
+  snapshotAtual: Record<string, unknown> | null
 ): Promise<
-  | { ok: true; numero: string; emitidoEm: string; vencimentoEm: string }
+  | { ok: true; numero: string; emitidoEm: string; vencimentoEm: string; codigoValidacao: string }
   | { ok: false; erro: unknown }
 > {
+  const codigoExistente = normalizarCodigoValidacao(snapshotAtual?.codigoValidacao);
   if (registro.numeroCertificado && registro.emitidoEm && registro.vencimentoEm) {
     return {
       ok: true,
       numero: registro.numeroCertificado,
       emitidoEm: registro.emitidoEm,
       vencimentoEm: registro.vencimentoEm,
+      codigoValidacao: codigoExistente ?? gerarCodigoValidacaoCertificado(),
     };
   }
 
@@ -435,6 +440,7 @@ async function reservarNumeroCertificado(
     return { ok: false, erro: new Error("vencimento do certificado não calculado") };
   }
   const numero = numeroCertificado(clienteId);
+  const codigoValidacao = codigoExistente ?? gerarCodigoValidacaoCertificado();
 
   const { data: reservado, error: reservaErro } = await admin
     .from("gestao_plataforma_treinamentos")
@@ -442,39 +448,44 @@ async function reservarNumeroCertificado(
       numero_certificado: numero,
       emitido_em: agora,
       vencimento_em: vencimento,
+      snapshot: { ...(snapshotAtual ?? {}), codigoValidacao },
       atualizado_em: agora,
     })
     .eq("id", registro.id)
     .eq("cliente_id", clienteId)
     .eq("vigente", true)
     .is("numero_certificado", null)
-    .select("numero_certificado, emitido_em, vencimento_em")
+    .select("numero_certificado, emitido_em, vencimento_em, snapshot")
     .maybeSingle();
   if (reservaErro) return { ok: false, erro: reservaErro };
   if (reservado) {
+    const snapReservado = snapshotGuardado(reservado as Record<string, unknown>);
     return {
       ok: true,
       numero: String(reservado.numero_certificado),
       emitidoEm: String(reservado.emitido_em),
       vencimentoEm: String(reservado.vencimento_em).slice(0, 10),
+      codigoValidacao: normalizarCodigoValidacao(snapReservado?.codigoValidacao) ?? codigoValidacao,
     };
   }
 
-  // Outra tentativa reservou primeiro: usa o que ficou gravado.
+  // Outra tentativa reservou primeiro: usa o que ficou gravado (inclusive o mesmo código de validação).
   const { data: gravado, error: releituraErro } = await admin
     .from("gestao_plataforma_treinamentos")
-    .select("numero_certificado, emitido_em, vencimento_em")
+    .select("numero_certificado, emitido_em, vencimento_em, snapshot")
     .eq("id", registro.id)
     .eq("cliente_id", clienteId)
     .maybeSingle();
   if (releituraErro || !gravado?.numero_certificado || !gravado.emitido_em || !gravado.vencimento_em) {
     return { ok: false, erro: releituraErro ?? new Error("reserva de número sem valores gravados") };
   }
+  const snapGravado = snapshotGuardado(gravado as Record<string, unknown>);
   return {
     ok: true,
     numero: String(gravado.numero_certificado),
     emitidoEm: String(gravado.emitido_em),
     vencimentoEm: String(gravado.vencimento_em).slice(0, 10),
+    codigoValidacao: normalizarCodigoValidacao(snapGravado?.codigoValidacao) ?? codigoValidacao,
   };
 }
 
@@ -486,6 +497,7 @@ function montarSnapshotEmissao(params: {
   colaboradorCpf: string;
   empresaNome: string;
   numero: string;
+  codigoValidacao: string;
   emitidoEm: string;
   vencimentoEm: string;
 }): SnapshotCertificadoNr {
@@ -524,6 +536,7 @@ function montarSnapshotEmissao(params: {
     empresaNome: params.empresaNome,
     empresaDocumento: "",
     numeroCertificado: params.numero,
+    codigoValidacao: params.codigoValidacao,
     emitidoEm: params.emitidoEm,
     vencimentoEm: params.vencimentoEm,
     aviso:
@@ -567,12 +580,15 @@ async function reemitirCertificado(params: {
     : [];
   const { emissoesAnteriores: _historico, ...snapshotSubstituido } = (params.snapshotAtual ??
     {}) as Record<string, unknown>;
-  // A versão 1 é a emissão original; cada reemissão incrementa a versão.
+  // A versão 1 é a emissão original; cada reemissão incrementa a versão e gera código próprio.
   const versao = historicoAnterior.length + 2;
+  const codigoAnterior = normalizarCodigoValidacao(params.snapshotAtual?.codigoValidacao);
+  const novoCodigoValidacao = gerarCodigoValidacaoCertificado(codigoAnterior);
 
   const entradaHistorico = {
     versao: versao - 1,
     numeroCertificado: numero,
+    codigoValidacao: codigoAnterior,
     emitidoEm,
     vencimentoEm,
     arquivoGeradoPath: registro.arquivoGeradoPath,
@@ -594,6 +610,7 @@ async function reemitirCertificado(params: {
       colaboradorCpf: params.colaboradorCpf,
       empresaNome: params.clienteNome,
       numero,
+      codigoValidacao: novoCodigoValidacao,
       emitidoEm,
       vencimentoEm,
     }),
@@ -762,12 +779,17 @@ export async function emitirCertificadoTreinamento(params: {
     });
   }
 
-  const reserva = await reservarNumeroCertificado(admin, clienteId, registro);
+  const reserva = await reservarNumeroCertificado(
+    admin,
+    clienteId,
+    registro,
+    snapshotGuardado(atual as Record<string, unknown>)
+  );
   if (!reserva.ok) {
     registrarFalhaTreinamento("emitir.reservar", "REGISTRO", { clienteId, treinamentoId: registro.id }, reserva.erro);
     return falhaTreinamento(500, "REGISTRO");
   }
-  const { numero, emitidoEm, vencimentoEm } = reserva;
+  const { numero, emitidoEm, vencimentoEm, codigoValidacao } = reserva;
 
   const snapshot = montarSnapshotEmissao({
     registro,
@@ -776,6 +798,7 @@ export async function emitirCertificadoTreinamento(params: {
     colaboradorCpf: cpfCertificado,
     empresaNome: escopo.escopo.clienteNome,
     numero,
+    codigoValidacao,
     emitidoEm,
     vencimentoEm,
   });
