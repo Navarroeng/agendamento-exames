@@ -337,6 +337,41 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
   };
 }
 
+/** Categoria de falha exibida ao usuário. Detalhes técnicos ficam só no log do servidor. */
+export type CodigoErroTreinamentoNr =
+  | "VALIDACAO"
+  | "NAO_ENCONTRADO"
+  | "REGISTRO"
+  | "PDF"
+  | "ARMAZENAMENTO";
+
+export const MENSAGEM_ERRO_TREINAMENTO_NR: Record<CodigoErroTreinamentoNr, string> = {
+  VALIDACAO: "Preencha os dados obrigatórios antes de continuar.",
+  NAO_ENCONTRADO: "Treinamento não encontrado. Atualize a página e tente novamente.",
+  REGISTRO:
+    "Não foi possível salvar as informações do treinamento. Nada foi alterado de forma parcial. Tente novamente.",
+  PDF: "Não foi possível gerar o PDF do certificado. Tente novamente; se o erro continuar, acione o suporte.",
+  ARMAZENAMENTO:
+    "O PDF foi gerado, mas não foi possível guardá-lo agora. Tente novamente; o número do certificado será mantido.",
+};
+
+/** Identificador enviado pelo formulário para que repetir o envio não crie outro treinamento. */
+export function requestIdRegistroValido(valor: unknown): string | null {
+  const bruto = String(valor ?? "").trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bruto)
+    ? bruto
+    : null;
+}
+
+/**
+ * Situação após gerar o PDF. Não rebaixa um treinamento que já tem versão assinada
+ * ou anexo externo: regenerar o PDF não deve apagar essa informação.
+ */
+export function situacaoAposEmissaoNr(situacaoAtual: SituacaoTreinamentoNr): SituacaoTreinamentoNr {
+  if (situacaoAtual === "assinado" || situacaoAtual === "anexo_externo") return situacaoAtual;
+  return "aguardando_assinaturas";
+}
+
 /** Patch de exclusão lógica (sem apagar arquivos nem certificados baixados). */
 export function patchRemocaoTreinamentoNr(responsavel: string, agora = new Date().toISOString()) {
   return {
