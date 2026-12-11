@@ -1072,7 +1072,7 @@ export async function urlDocumentoPortalAgrovias(documentoId: string, baixar = f
     const { data } = await admin
       .from("gestao_plataforma_treinamentos")
       .select(
-        "arquivo_assinado_path, arquivo_assinado_nome, arquivo_gerado_path, arquivo_gerado_nome, arquivo_externo_path, arquivo_externo_nome, colaborador_id, situacao, vigente"
+        "codigo_nr, data_inicio, data_conclusao, snapshot, arquivo_assinado_path, arquivo_assinado_nome, arquivo_gerado_path, arquivo_gerado_nome, arquivo_externo_path, arquivo_externo_nome, colaborador_id, situacao, vigente"
       )
       .eq("id", id)
       .eq("cliente_id", acesso.acesso.clienteId)
@@ -1095,15 +1095,27 @@ export async function urlDocumentoPortalAgrovias(documentoId: string, baixar = f
     if (!colaborador) {
       return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
     }
+    const ehAssinado = Boolean(data.arquivo_assinado_path);
     const path = String(
       data.arquivo_assinado_path || data.arquivo_gerado_path || data.arquivo_externo_path || ""
     );
-    const nome = String(
-      data.arquivo_assinado_nome ||
-        data.arquivo_gerado_nome ||
-        data.arquivo_externo_nome ||
-        "certificado.pdf"
-    );
+    const snap =
+      data.snapshot && typeof data.snapshot === "object" && !Array.isArray(data.snapshot)
+        ? (data.snapshot as Record<string, unknown>)
+        : null;
+    const { nomeArquivoCertificadoNr } = await import("@/lib/certificado-nome-arquivo");
+    const nome = nomeArquivoCertificadoNr({
+      codigoNr: String(snap?.codigoNr ?? data.codigo_nr ?? ""),
+      colaboradorNome: String(snap?.colaboradorNome ?? colaborador.nome ?? ""),
+      dataTreinamento: String(
+        snap?.dataRealizacao ??
+          snap?.dataInicio ??
+          data.data_inicio ??
+          data.data_conclusao ??
+          ""
+      ),
+      assinado: ehAssinado,
+    });
     if (!path || !path.startsWith(`${acesso.acesso.clienteId}/`)) {
       return { ok: false as const, status: 404, error: "Arquivo não encontrado." };
     }

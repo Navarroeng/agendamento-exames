@@ -20,6 +20,7 @@ import {
   type TreinamentoNrRegistro,
 } from "@/lib/gestao-plataforma-treinamentos";
 import { gerarPdfCertificadoNr } from "@/lib/certificado-nr-pdf";
+import { nomeArquivoCertificadoNr } from "@/lib/certificado-nome-arquivo";
 import { normalizarCodigoValidacao } from "@/lib/certificado-validacao";
 import {
   cpfCompletoParaCertificado,
@@ -566,7 +567,13 @@ async function reemitirCertificado(params: {
   colaboradorCargo: string;
   colaboradorCpf: string;
 }): Promise<
-  | { ok: true; treinamento: TreinamentoNrRegistro; pdfBase64: string; numeroCertificado: string }
+  | {
+      ok: true;
+      treinamento: TreinamentoNrRegistro;
+      pdfBase64: string;
+      numeroCertificado: string;
+      nomeArquivo: string;
+    }
   | { ok: false; status: number; error: string; codigo: CodigoErroTreinamentoNr }
 > {
   const { admin, clienteId, registro } = params;
@@ -625,9 +632,14 @@ async function reemitirCertificado(params: {
     return falhaTreinamento(500, "PDF");
   }
 
-  // Caminho próprio da versão: o PDF anterior nunca é sobrescrito.
-  const nomeArquivo = `${numero}-v${versao}.pdf`;
-  const path = `${clienteId}/treinamentos/${registro.id}/${nomeArquivo}`;
+  // Caminho próprio da versão no Storage: o PDF anterior nunca é sobrescrito.
+  const nomeStorage = `${numero}-v${versao}.pdf`;
+  const path = `${clienteId}/treinamentos/${registro.id}/${nomeStorage}`;
+  const nomeDownload = nomeArquivoCertificadoNr({
+    codigoNr: snapshot.codigoNr,
+    colaboradorNome: snapshot.colaboradorNome,
+    dataTreinamento: snapshot.dataRealizacao || snapshot.dataInicio || snapshot.dataConclusao,
+  });
   const upload = await admin.storage.from(BUCKET).upload(path, pdf, {
     contentType: "application/pdf",
     upsert: true,
@@ -643,7 +655,7 @@ async function reemitirCertificado(params: {
     .update({
       snapshot,
       arquivo_gerado_path: path,
-      arquivo_gerado_nome: nomeArquivo,
+      arquivo_gerado_nome: nomeDownload,
       arquivo_tipo: "application/pdf",
       arquivo_tamanho: pdf.byteLength,
       arquivo_assinado_path: null,
@@ -674,6 +686,7 @@ async function reemitirCertificado(params: {
     treinamento: mapTreinamentoNrRow(salvo as Record<string, unknown>),
     pdfBase64: Buffer.from(pdf).toString("base64"),
     numeroCertificado: numero,
+    nomeArquivo: nomeDownload,
   };
 }
 
@@ -686,6 +699,7 @@ export async function emitirCertificadoTreinamento(params: {
       treinamento: TreinamentoNrRegistro;
       pdfBase64: string;
       numeroCertificado: string;
+      nomeArquivo: string;
     }
   | { ok: false; status: number; error: string; codigo?: CodigoErroTreinamentoNr }
 > {
@@ -739,11 +753,22 @@ export async function emitirCertificadoTreinamento(params: {
       .download(registro.arquivoGeradoPath);
     if (arquivo) {
       const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      const snap = snapshotGuardado(atual as Record<string, unknown>);
+      const nomeDownload = nomeArquivoCertificadoNr({
+        codigoNr: texto(snap?.codigoNr) || registro.codigoNr,
+        colaboradorNome: texto(snap?.colaboradorNome) || null,
+        dataTreinamento:
+          texto(snap?.dataRealizacao) ||
+          texto(snap?.dataInicio) ||
+          registro.dataInicio ||
+          registro.dataConclusao,
+      });
       return {
         ok: true,
         treinamento: registro,
         pdfBase64: Buffer.from(bytes).toString("base64"),
         numeroCertificado: registro.numeroCertificado,
+        nomeArquivo: nomeDownload,
       };
     }
     // Arquivo ausente no storage: regenera com o mesmo número abaixo.
@@ -824,13 +849,18 @@ export async function emitirCertificadoTreinamento(params: {
   }
 
   const agora = new Date().toISOString();
+  const nomeDownload = nomeArquivoCertificadoNr({
+    codigoNr: snapshot.codigoNr,
+    colaboradorNome: snapshot.colaboradorNome,
+    dataTreinamento: snapshot.dataRealizacao || snapshot.dataInicio || snapshot.dataConclusao,
+  });
   const { data: salvo, error: salvarErro } = await admin
     .from("gestao_plataforma_treinamentos")
     .update({
       situacao: situacaoAposEmissaoNr(registro.situacao),
       snapshot,
       arquivo_gerado_path: path,
-      arquivo_gerado_nome: registro.arquivoGeradoNome || `${numero}.pdf`,
+      arquivo_gerado_nome: nomeDownload,
       arquivo_tipo: "application/pdf",
       arquivo_tamanho: pdf.byteLength,
       atualizado_em: agora,
@@ -850,6 +880,7 @@ export async function emitirCertificadoTreinamento(params: {
     treinamento: mapTreinamentoNrRow(salvo as Record<string, unknown>),
     pdfBase64: Buffer.from(pdf).toString("base64"),
     numeroCertificado: numero,
+    nomeArquivo: nomeDownload,
   };
 }
 
@@ -920,47 +951,143 @@ export async function anexarArquivoTreinamento(params: {
   return { ok: true, treinamento: mapTreinamentoNrRow(data as Record<string, unknown>) };
 }
 
-export async function urlArquivoTreinamento(params: {
+async function resolverArquivoTreinamentoParaEntrega(params: {
   id: string;
   kind: "gerado" | "assinado" | "externo";
-  baixar?: boolean;
-}): Promise<{ ok: true; url: string } | { ok: false; status: number; error: string }> {
+  versao?: number | null;
+}): Promise<
+  | {
+      ok: true;
+      admin: AdminClienteGestao;
+      path: string;
+      nomeArquivo: string;
+      contentType: string;
+    }
+  | { ok: false; status: number; error: string }
+> {
   const escopo = await resolverEscopoGestaoPlataformas();
   if (!escopo.ok) return escopo;
+  const clienteId = escopo.escopo.clienteId;
   const admin = createAdminClient();
   const { data } = await admin
     .from("gestao_plataforma_treinamentos")
     .select(
-      "arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, arquivo_gerado_nome, arquivo_assinado_nome, arquivo_externo_nome, vigente"
+      "colaborador_id, codigo_nr, data_inicio, data_conclusao, snapshot, arquivo_tipo, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
     )
     .eq("id", params.id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .maybeSingle();
   if (!data || data.vigente === false) {
     return { ok: false, status: 404, error: "Arquivo não encontrado." };
   }
-  const path =
+
+  const snapAtual = snapshotGuardado(data as Record<string, unknown>);
+  let snapParaNome: Record<string, unknown> | null = snapAtual;
+  let pathBruto: unknown =
     params.kind === "gerado"
       ? data.arquivo_gerado_path
       : params.kind === "assinado"
         ? data.arquivo_assinado_path
         : data.arquivo_externo_path;
-  const nome =
-    params.kind === "gerado"
-      ? data.arquivo_gerado_nome
-      : params.kind === "assinado"
-        ? data.arquivo_assinado_nome
-        : data.arquivo_externo_nome;
+  let versaoHistorica: number | null = null;
+
+  if (typeof params.versao === "number" && Number.isInteger(params.versao) && params.versao >= 1) {
+    const anteriores = Array.isArray(snapAtual?.emissoesAnteriores)
+      ? (snapAtual.emissoesAnteriores as Record<string, unknown>[])
+      : [];
+    const entrada = anteriores.find((item) => Number(item.versao) === params.versao);
+    if (!entrada) {
+      return { ok: false, status: 404, error: "Versão histórica do arquivo não encontrada." };
+    }
+    versaoHistorica = params.versao;
+    snapParaNome =
+      entrada.snapshot && typeof entrada.snapshot === "object" && !Array.isArray(entrada.snapshot)
+        ? (entrada.snapshot as Record<string, unknown>)
+        : snapAtual;
+    pathBruto =
+      params.kind === "gerado"
+        ? entrada.arquivoGeradoPath
+        : params.kind === "assinado"
+          ? entrada.arquivoAssinadoPath
+          : entrada.arquivoExternoPath;
+  }
+
+  const path = pathBruto ? String(pathBruto) : "";
   if (!path) return { ok: false, status: 404, error: "Arquivo não encontrado." };
-  const { data: assinado, error } = await admin.storage
+
+  let colaboradorNome = texto(snapParaNome?.colaboradorNome);
+  if (!colaboradorNome && data.colaborador_id) {
+    const { colaboradores } = await listarColaboradoresPortal(clienteId);
+    colaboradorNome =
+      colaboradores.find((item) => item.id === String(data.colaborador_id))?.nome ?? "";
+  }
+
+  const nomeArquivo = nomeArquivoCertificadoNr({
+    codigoNr: texto(snapParaNome?.codigoNr) || (data.codigo_nr ? String(data.codigo_nr) : null),
+    colaboradorNome,
+    dataTreinamento:
+      texto(snapParaNome?.dataRealizacao) ||
+      texto(snapParaNome?.dataInicio) ||
+      (data.data_inicio ? String(data.data_inicio).slice(0, 10) : null) ||
+      (data.data_conclusao ? String(data.data_conclusao).slice(0, 10) : null),
+    assinado: params.kind === "assinado",
+    versaoHistorica,
+  });
+
+  const contentType =
+    params.kind === "gerado"
+      ? "application/pdf"
+      : data.arquivo_tipo
+        ? String(data.arquivo_tipo)
+        : "application/pdf";
+
+  return { ok: true, admin, path, nomeArquivo, contentType };
+}
+
+export async function urlArquivoTreinamento(params: {
+  id: string;
+  kind: "gerado" | "assinado" | "externo";
+  baixar?: boolean;
+  versao?: number | null;
+}): Promise<
+  { ok: true; url: string; nomeArquivo: string } | { ok: false; status: number; error: string }
+> {
+  const resolvido = await resolverArquivoTreinamentoParaEntrega(params);
+  if (!resolvido.ok) return resolvido;
+  const { data: assinado, error } = await resolvido.admin.storage
     .from(BUCKET)
-    .createSignedUrl(String(path), 120, {
-      download: params.baixar ? String(nome || "certificado.pdf") : undefined,
+    .createSignedUrl(resolvido.path, 120, {
+      download: params.baixar ? resolvido.nomeArquivo : undefined,
     });
   if (error || !assinado?.signedUrl) {
     return { ok: false, status: 500, error: "Não foi possível abrir o arquivo." };
   }
-  return { ok: true, url: assinado.signedUrl };
+  return { ok: true, url: assinado.signedUrl, nomeArquivo: resolvido.nomeArquivo };
+}
+
+export async function baixarArquivoTreinamento(params: {
+  id: string;
+  kind: "gerado" | "assinado" | "externo";
+  versao?: number | null;
+}): Promise<
+  | { ok: true; bytes: Uint8Array; nomeArquivo: string; contentType: string }
+  | { ok: false; status: number; error: string }
+> {
+  const resolvido = await resolverArquivoTreinamentoParaEntrega(params);
+  if (!resolvido.ok) return resolvido;
+  const { data: arquivo, error } = await resolvido.admin.storage
+    .from(BUCKET)
+    .download(resolvido.path);
+  if (error || !arquivo) {
+    return { ok: false, status: 500, error: "Não foi possível baixar o arquivo." };
+  }
+  const bytes = new Uint8Array(await arquivo.arrayBuffer());
+  return {
+    ok: true,
+    bytes,
+    nomeArquivo: resolvido.nomeArquivo,
+    contentType: resolvido.contentType,
+  };
 }
 
 /**
