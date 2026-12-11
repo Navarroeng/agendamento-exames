@@ -187,6 +187,8 @@ export function faturaItensToInsert(
 ): FaturaItemInsert[] {
   return (itens ?? []).map((i) => ({
     agendamento_id: i.agendamento_id,
+    treinamento_id: i.treinamento_id ?? null,
+    tipo_item: i.tipo_item ?? (i.treinamento_id ? "treinamento" : "exame"),
     data_agendamento: i.data_agendamento,
     colaborador: i.colaborador,
     cliente_nome: i.cliente_nome,
@@ -205,6 +207,8 @@ export function faturaComItensToPreview(
 ): FaturaPreviewState {
   const itens = (fatura.fatura_itens ?? []).map((i) => ({
     agendamento_id: i.agendamento_id,
+    treinamento_id: i.treinamento_id ?? null,
+    tipo_item: i.tipo_item ?? (i.treinamento_id ? "treinamento" : "exame"),
     data_agendamento: i.data_agendamento,
     colaborador: i.colaborador,
     cliente_nome: i.cliente_nome,

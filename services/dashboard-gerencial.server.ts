@@ -35,6 +35,7 @@ import {
 } from "@/lib/clinica-fechamento";
 import { lerTodosOsLotes } from "@/lib/consulta-lotes";
 import { competenciaIsoFromTexto } from "@/lib/fatura-competencia";
+import { receitaTreinamentosCentavos } from "@/lib/treinamento-financeiro";
 import {
   FATURA_STATUS_ELEGIVEIS,
   filterAgendamentosElegiveisFatura,
@@ -336,6 +337,10 @@ export async function carregarDashboardGerencial(
       cnpj: cliente.cnpj ?? "",
     })),
   });
+  const receberTreinamentos = await receitaTreinamentosDoMes(
+    supabase,
+    rangeExames
+  );
   const receberMensalidades = resumirMensalidadesCobrancas({
     parcelas: parcelasMensalidade,
     ano,
@@ -368,6 +373,7 @@ export async function carregarDashboardGerencial(
       ano,
       mes,
       exames: receber.valor,
+      treinamentos: receberTreinamentos,
       mensalidades: receberMensalidades.valor,
       custos: pagar.valor,
       avista: resumirPagamentosAvista({
@@ -773,6 +779,64 @@ async function nomesPorCliente(
     }
   }
   return nomes;
+}
+
+async function receitaTreinamentosDoMes(
+  supabase: { from: (table: string) => any },
+  range: { inicio: string; fim: string } | null
+): Promise<number> {
+  if (!range) return 0;
+  try {
+    const pendentesQuery = supabase
+      .from("gestao_plataforma_treinamentos")
+      .select("id, valor_cobrado_centavos")
+      .eq("vigente", true)
+      .eq("situacao_financeira", "pendente")
+      .is("fatura_ativa_id", null)
+      .gte("data_inicio", range.inicio)
+      .lte("data_inicio", range.fim);
+    const pendentesRes = (await pendentesQuery) as {
+      data: { id: string; valor_cobrado_centavos: number | null }[] | null;
+      error: { message?: string } | null;
+    };
+    if (pendentesRes.error) {
+      const msg = pendentesRes.error.message ?? "";
+      if (/situacao_financeira|valor_cobrado_centavos|fatura_ativa_id/.test(msg)) return 0;
+      throw new Error(msg);
+    }
+    const itensQuery = supabase
+      .from("fatura_itens")
+      .select("treinamento_id, valor_total, faturas!inner(status, periodo_inicio, tipo)")
+      .eq("tipo_item", "treinamento")
+      .eq("faturas.tipo", "cliente")
+      .in("faturas.status", ["emitida", "vencida", "necessita_reemissao"])
+      .gte("faturas.periodo_inicio", range.inicio)
+      .lte("faturas.periodo_inicio", range.fim);
+    const itensRes = (await itensQuery) as {
+      data: { treinamento_id: string | null; valor_total: number | null }[] | null;
+      error: { message?: string } | null;
+    };
+    if (itensRes.error) {
+      const msg = itensRes.error.message ?? "";
+      if (/tipo_item|treinamento_id/.test(msg)) return 0;
+      throw new Error(msg);
+    }
+    const cents = receitaTreinamentosCentavos({
+      pendentes: (pendentesRes.data ?? []).map((row) => ({
+        id: row.id,
+        valorCentavos: Number(row.valor_cobrado_centavos) || 0,
+      })),
+      faturados: (itensRes.data ?? []).map((row) => ({
+        treinamentoId: row.treinamento_id ?? "",
+        valorCentavos: Math.round(Number(row.valor_total) * 100),
+      })),
+    });
+    return cents / 100;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/situacao_financeira|tipo_item|treinamento_id|valor_cobrado/.test(msg)) return 0;
+    throw err;
+  }
 }
 
 function relacionadosRenovacao(

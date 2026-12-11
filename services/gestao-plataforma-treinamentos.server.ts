@@ -35,6 +35,7 @@ import {
   NR06_HORARIO_INICIO_SUGERIDO,
   qualificacaoResponsavelNavarro,
 } from "@/lib/certificado-nr-modelo-navarro";
+import { decidirFinanceiroNovoTreinamento } from "@/lib/treinamento-financeiro";
 import { resolverEscopoGestaoPlataformas } from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 
@@ -91,7 +92,7 @@ type EntradaTreinamento = {
   cursoId?: string | null;
   situacao: SituacaoTreinamentoNr;
   codigoNr?: string | null;
-  nomeTreinamento: string;
+  nomeTreinamento?: string | null;
   conteudoProgramatico?: string | null;
   dataInicio?: string | null;
   dataConclusao?: string | null;
@@ -108,6 +109,15 @@ type EntradaTreinamento = {
   proximoTreinamentoEm?: string | null;
   confirmarConclusao?: boolean;
   requestId?: string | null;
+  /** Empresa do treinamento. Sem valor, permanece o cliente da Gestão de Plataformas. */
+  clienteId?: string | null;
+  colaboradorNome?: string | null;
+  semCobranca?: boolean;
+  motivoSemCobranca?: string | null;
+  valorCobradoCentavos?: number | null;
+  podeAjustarValor?: boolean;
+  usuarioNome?: string | null;
+  observacao?: string | null;
 };
 
 function horarioOuNull(valor: unknown): string | null {
@@ -123,29 +133,42 @@ export async function salvarTreinamentoGestao(
 > {
   const escopo = await resolverEscopoGestaoPlataformas();
   if (!escopo.ok) return escopo;
-  const clienteId = escopo.escopo.clienteId;
+  const catalogoClienteId = escopo.escopo.clienteId;
+  const clienteId = entrada.clienteId?.trim() || catalogoClienteId;
   const colaboradorId = entrada.colaboradorId.trim();
   if (!colaboradorId) {
     return { ok: false, status: 400, error: "Informe o colaborador." };
   }
 
+  const admin = createAdminClient();
+  if (clienteId !== catalogoClienteId) {
+    const { data: empresa } = await admin
+      .from("clientes")
+      .select("id")
+      .eq("id", clienteId)
+      .maybeSingle();
+    if (!empresa) {
+      return { ok: false, status: 400, error: "Selecione uma empresa cadastrada." };
+    }
+  }
+
   const { colaboradores } = await listarColaboradoresPortal(clienteId);
-  if (!colaboradores.some((linha) => linha.id === colaboradorId)) {
+  const colaborador = colaboradores.find((linha) => linha.id === colaboradorId);
+  if (!colaborador) {
     return {
       ok: false,
       status: 400,
-      error: "Colaborador não encontrado no cadastro da AGROVIAS.",
+      error: "Colaborador não encontrado no cadastro desta empresa.",
     };
   }
 
-  const admin = createAdminClient();
   let curso: Record<string, unknown> | null = null;
   if (entrada.cursoId) {
     const { data } = await admin
       .from("gestao_plataforma_cursos")
       .select("*")
       .eq("id", entrada.cursoId)
-      .eq("cliente_id", clienteId)
+      .eq("cliente_id", catalogoClienteId)
       .maybeSingle();
     curso = (data as Record<string, unknown> | null) ?? null;
     if (!curso) {
@@ -299,13 +322,51 @@ export async function salvarTreinamentoGestao(
 
   let dados: Record<string, unknown> = requestId
     ? { ...payload, registro_request_id: requestId }
-    : payload;
+    : { ...payload };
+
+  if (!entrada.id) {
+    if (curso?.inativado_em) {
+      return { ok: false, status: 400, error: "Esta NR está inativa no catálogo." };
+    }
+    const precoCatalogo =
+      curso?.valor_centavos == null ? null : Number(curso.valor_centavos);
+    const financeiro = decidirFinanceiroNovoTreinamento({
+      precoCatalogoCentavos: Number.isFinite(precoCatalogo) ? precoCatalogo : null,
+      semCobranca: entrada.semCobranca === true,
+      motivoSemCobranca: entrada.motivoSemCobranca,
+      valorInformadoCentavos:
+        entrada.valorCobradoCentavos == null ? null : entrada.valorCobradoCentavos,
+      podeAjustarValor: entrada.podeAjustarValor === true,
+      usuarioNome: entrada.usuarioNome?.trim() || "Equipe Navarro",
+    });
+    if (!financeiro.ok) {
+      return { ok: false, status: 400, error: financeiro.error };
+    }
+    Object.assign(dados, financeiro.patch, {
+      colaborador_nome: texto(entrada.colaboradorNome) || colaborador.nome,
+      observacao: texto(entrada.observacao) || null,
+    });
+  }
+
   let { data, error } = await gravar(dados);
   // Banco sem a migration 180: grava sem o identificador (sem idempotência).
   if (error && /registro_request_id/i.test(error.message ?? "")) {
     const { registro_request_id: _rid, ...semRid } = dados;
     dados = semRid;
     ({ data, error } = await gravar(dados));
+  }
+  if (
+    error &&
+    /situacao_financeira|valor_cobrado_centavos|colaborador_nome|fatura_ativa_id/i.test(
+      error.message ?? ""
+    )
+  ) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        "A cobrança de treinamentos ainda não está disponível neste banco. Aplique a migration 181 antes de registrar.",
+    };
   }
   // Banco sem as colunas de horário: grava sem elas.
   if (error && /horario_inicio|horario_fim|schema cache|column/i.test(error.message ?? "")) {
@@ -693,6 +754,7 @@ async function reemitirCertificado(params: {
 export async function emitirCertificadoTreinamento(params: {
   id: string;
   forcarNovaVersao?: boolean;
+  clienteId?: string | null;
 }): Promise<
   | {
       ok: true;
@@ -703,9 +765,13 @@ export async function emitirCertificadoTreinamento(params: {
     }
   | { ok: false; status: number; error: string; codigo?: CodigoErroTreinamentoNr }
 > {
-  const escopo = await resolverEscopoGestaoPlataformas();
-  if (!escopo.ok) return escopo;
-  const clienteId = escopo.escopo.clienteId;
+  const clienteInformado = params.clienteId?.trim() || "";
+  const escopo = clienteInformado ? null : await resolverEscopoGestaoPlataformas();
+  if (!clienteInformado && escopo && !escopo.ok) return escopo;
+  const clienteId = clienteInformado || (escopo && escopo.ok ? escopo.escopo.clienteId : "");
+  if (!clienteId) {
+    return falhaTreinamento(400, "VALIDACAO", "Informe o treinamento.");
+  }
   const admin = createAdminClient();
 
   const { data: atual, error } = await admin
@@ -722,6 +788,15 @@ export async function emitirCertificadoTreinamento(params: {
     return falhaTreinamento(404, "NAO_ENCONTRADO", "Treinamento não encontrado.");
   }
   const registro = mapTreinamentoNrRow(atual as Record<string, unknown>);
+  let clienteNome = escopo && escopo.ok ? escopo.escopo.clienteNome : "";
+  if (!clienteNome) {
+    const { data: cliente } = await admin
+      .from("clientes")
+      .select("nome")
+      .eq("id", clienteId)
+      .maybeSingle();
+    clienteNome = texto((cliente as { nome?: string } | null)?.nome);
+  }
   if (!registro.vigente) {
     return falhaTreinamento(
       409,
@@ -795,7 +870,7 @@ export async function emitirCertificadoTreinamento(params: {
     return reemitirCertificado({
       admin,
       clienteId,
-      clienteNome: escopo.escopo.clienteNome,
+      clienteNome,
       registro,
       snapshotAtual: snapshotGuardado(atual as Record<string, unknown>),
       colaboradorNome: pessoa.nome,
@@ -821,7 +896,7 @@ export async function emitirCertificadoTreinamento(params: {
     colaboradorNome: pessoa.nome,
     colaboradorCargo: pessoa.cargo || "",
     colaboradorCpf: cpfCertificado,
-    empresaNome: escopo.escopo.clienteNome,
+    empresaNome: clienteNome,
     numero,
     codigoValidacao,
     emitidoEm,
@@ -888,18 +963,22 @@ export async function anexarArquivoTreinamento(params: {
   id: string;
   tipo: "externo" | "assinado";
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
+  clienteId?: string | null;
 }): Promise<
   | { ok: true; treinamento: TreinamentoNrRegistro }
   | { ok: false; status: number; error: string }
 > {
-  const escopo = await resolverEscopoGestaoPlataformas();
-  if (!escopo.ok) return escopo;
+  const clienteInformado = params.clienteId?.trim() || "";
+  const escopo = clienteInformado ? null : await resolverEscopoGestaoPlataformas();
+  if (!clienteInformado && escopo && !escopo.ok) return escopo;
+  const clienteId = clienteInformado || (escopo && escopo.ok ? escopo.escopo.clienteId : "");
+  if (!clienteId) return { ok: false, status: 400, error: "Treinamento não encontrado." };
   const admin = createAdminClient();
   const { data: atual } = await admin
     .from("gestao_plataforma_treinamentos")
     .select("*")
     .eq("id", params.id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .maybeSingle();
   if (!atual) return { ok: false, status: 404, error: "Treinamento não encontrado." };
   if (atual.vigente === false) {
@@ -910,7 +989,7 @@ export async function anexarArquivoTreinamento(params: {
     };
   }
 
-  const path = `${escopo.escopo.clienteId}/treinamentos/${params.id}/${params.tipo}-${Date.now()}-${params.arquivo.nome}`;
+  const path = `${clienteId}/treinamentos/${params.id}/${params.tipo}-${Date.now()}-${params.arquivo.nome}`;
   const upload = await admin.storage.from(BUCKET).upload(path, params.arquivo.bytes, {
     contentType: params.arquivo.tipo || "application/pdf",
     upsert: false,
@@ -942,7 +1021,7 @@ export async function anexarArquivoTreinamento(params: {
     .from("gestao_plataforma_treinamentos")
     .update(patch)
     .eq("id", params.id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .select("*")
     .maybeSingle();
   if (error || !data) {
@@ -955,6 +1034,7 @@ async function resolverArquivoTreinamentoParaEntrega(params: {
   id: string;
   kind: "gerado" | "assinado" | "externo";
   versao?: number | null;
+  clienteId?: string | null;
 }): Promise<
   | {
       ok: true;
@@ -965,9 +1045,11 @@ async function resolverArquivoTreinamentoParaEntrega(params: {
     }
   | { ok: false; status: number; error: string }
 > {
-  const escopo = await resolverEscopoGestaoPlataformas();
-  if (!escopo.ok) return escopo;
-  const clienteId = escopo.escopo.clienteId;
+  const clienteInformado = params.clienteId?.trim() || "";
+  const escopo = clienteInformado ? null : await resolverEscopoGestaoPlataformas();
+  if (!clienteInformado && escopo && !escopo.ok) return escopo;
+  const clienteId = clienteInformado || (escopo && escopo.ok ? escopo.escopo.clienteId : "");
+  if (!clienteId) return { ok: false, status: 400, error: "Treinamento não encontrado." };
   const admin = createAdminClient();
   const { data } = await admin
     .from("gestao_plataforma_treinamentos")
@@ -1049,6 +1131,7 @@ export async function urlArquivoTreinamento(params: {
   kind: "gerado" | "assinado" | "externo";
   baixar?: boolean;
   versao?: number | null;
+  clienteId?: string | null;
 }): Promise<
   { ok: true; url: string; nomeArquivo: string } | { ok: false; status: number; error: string }
 > {
@@ -1069,6 +1152,7 @@ export async function baixarArquivoTreinamento(params: {
   id: string;
   kind: "gerado" | "assinado" | "externo";
   versao?: number | null;
+  clienteId?: string | null;
 }): Promise<
   | { ok: true; bytes: Uint8Array; nomeArquivo: string; contentType: string }
   | { ok: false; status: number; error: string }
@@ -1098,21 +1182,24 @@ export async function baixarArquivoTreinamento(params: {
 export async function removerTreinamentoGestao(params: {
   id: string;
   responsavel: string;
+  clienteId?: string | null;
 }): Promise<
   | { ok: true; treinamento: TreinamentoNrRegistro }
   | { ok: false; status: number; error: string }
 > {
-  const escopo = await resolverEscopoGestaoPlataformas();
-  if (!escopo.ok) return escopo;
+  const clienteInformado = params.clienteId?.trim() || "";
+  const escopo = clienteInformado ? null : await resolverEscopoGestaoPlataformas();
+  if (!clienteInformado && escopo && !escopo.ok) return escopo;
+  const clienteId = clienteInformado || (escopo && escopo.ok ? escopo.escopo.clienteId : "");
   const id = params.id.trim();
-  if (!id) return { ok: false, status: 400, error: "Informe o treinamento." };
+  if (!id || !clienteId) return { ok: false, status: 400, error: "Informe o treinamento." };
 
   const admin = createAdminClient();
   const { data: atual, error } = await admin
     .from("gestao_plataforma_treinamentos")
     .select("*")
     .eq("id", id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .maybeSingle();
   if (error || !atual) {
     return { ok: false, status: 404, error: "Treinamento não encontrado." };
@@ -1120,13 +1207,26 @@ export async function removerTreinamentoGestao(params: {
   if (atual.vigente === false) {
     return { ok: false, status: 409, error: "Este treinamento já foi removido da ficha." };
   }
+  if (atual.fatura_ativa_id) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Este treinamento está vinculado a uma fatura. Cancele ou reabra a emissão da fatura antes de remover. A fatura e o histórico não são apagados.",
+    };
+  }
 
-  const patch = patchRemocaoTreinamentoNr(params.responsavel);
+  const patch = {
+    ...patchRemocaoTreinamentoNr(params.responsavel),
+    ...(atual.situacao_financeira === "pendente" || atual.situacao_financeira === "a_revisar"
+      ? { situacao_financeira: "cancelado" }
+      : {}),
+  };
   let resultado = await admin
     .from("gestao_plataforma_treinamentos")
     .update(patch)
     .eq("id", id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .eq("vigente", true)
     .select("*")
     .maybeSingle();
@@ -1143,7 +1243,7 @@ export async function removerTreinamentoGestao(params: {
         atualizado_em: patch.atualizado_em,
       })
       .eq("id", id)
-      .eq("cliente_id", escopo.escopo.clienteId)
+      .eq("cliente_id", clienteId)
       .eq("vigente", true)
       .select("*")
       .maybeSingle();

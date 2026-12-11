@@ -76,6 +76,11 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         label: "Gestão de Plataformas",
         href: "/gestao-plataformas",
       },
+      {
+        iconKey: "checklist",
+        label: "Treinamentos",
+        href: "/treinamentos",
+      },
     ],
   },
   {
