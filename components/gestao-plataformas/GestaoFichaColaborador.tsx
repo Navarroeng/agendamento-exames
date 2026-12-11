@@ -12,7 +12,10 @@ import {
   FichaSecaoObrasVinculadas,
   type PeriodoFichaVisao,
 } from "@/components/ficha-colaborador/FichaObrasPeriodos";
-import { GestaoFichaTreinamentos } from "@/components/gestao-plataformas/GestaoFichaTreinamentos";
+import {
+  confirmacaoRemocaoTreinamentoAberta,
+  GestaoFichaTreinamentos,
+} from "@/components/gestao-plataformas/GestaoFichaTreinamentos";
 import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
 import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
@@ -230,7 +233,15 @@ export function GestaoFichaColaborador({
 
   useEffect(() => {
     function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape" || escBloqueado || previaDocumentoRhAberta() || confirmacaoDocumentoRhAberta()) return;
+      if (
+        event.key !== "Escape" ||
+        escBloqueado ||
+        previaDocumentoRhAberta() ||
+        confirmacaoDocumentoRhAberta() ||
+        confirmacaoRemocaoTreinamentoAberta()
+      ) {
+        return;
+      }
       event.preventDefault();
       onFechar();
     }

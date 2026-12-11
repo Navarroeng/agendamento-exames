@@ -13,9 +13,12 @@ import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
   calcularVencimentoCertificado12Meses,
+  mapTreinamentoNrRow,
+  patchRemocaoTreinamentoNr,
   pendenciasEmissaoCertificado,
   rotuloCargaHorariaMinutos,
   rotuloCatalogoNr,
+  treinamentosVigentesNaFicha,
 } from "../lib/gestao-plataforma-treinamentos";
 import { gerarPdfCertificadoNr } from "../lib/certificado-nr-pdf";
 
@@ -192,13 +195,90 @@ async function main() {
   assert.match(ficha, /Registrar treinamento/);
   assert.match(ficha, /Detalhes do treinamento/);
   assert.match(ficha, /Data de realização/);
+  assert.match(ficha, /Remover treinamento/);
+  assert.match(ficha, /Remover treinamento\?/);
+  assert.match(
+    ficha,
+    /O treinamento será removido da ficha deste colaborador e os certificados vinculados/
+  );
+  assert.match(ficha, /deixarão de estar disponíveis no sistema/);
+  assert.match(ficha, /acao: "remover"/);
   assert.doesNotMatch(ficha, /Salvar rascunho/);
   assert.doesNotMatch(ficha, /Anexar certificado existente/);
+  assert.doesNotMatch(ficha, /apagad[oa]s? do computador/);
   assert.match(ficha, /Vencimento do certificado/);
   assert.match(ficha, /Próximo treinamento previsto/);
   assert.match(ficha, /todayIsoSaoPaulo/);
   assert.doesNotMatch(ficha, /Rafael/);
   assert.doesNotMatch(ficha, /Ferreira/);
+
+  const apiFonte = readFileSync(
+    join(process.cwd(), "app/api/gestao-plataformas/treinamentos/route.ts"),
+    "utf8"
+  );
+  assert.match(apiFonte, /removerTreinamentoGestao/);
+  assert.match(apiFonte, /acao === "remover"/);
+  assert.match(apiFonte, /requireClientesStaffActor/);
+  assert.doesNotMatch(apiFonte, /portal-agrovias/);
+
+  const servicoFonte = readFileSync(
+    join(process.cwd(), "services/gestao-plataforma-treinamentos.server.ts"),
+    "utf8"
+  );
+  assert.match(servicoFonte, /export async function removerTreinamentoGestao/);
+  assert.match(servicoFonte, /patchRemocaoTreinamentoNr/);
+  assert.match(servicoFonte, /vigente: false/);
+  assert.match(servicoFonte, /não permite nova emissão/);
+  assert.match(servicoFonte, /não permite anexos/);
+  assert.match(servicoFonte, /\.eq\("vigente", true\)/);
+
+  const migration179 = readFileSync(
+    join(
+      process.cwd(),
+      "supabase/migrations/179_gestao_plataforma_treinamentos_remocao.sql"
+    ),
+    "utf8"
+  );
+  assert.match(migration179, /removido_em/);
+  assert.match(migration179, /removido_por/);
+  assert.match(migration179, /exclusão lógica/);
+
+  const patch = patchRemocaoTreinamentoNr("Maria Silva", "2026-12-11T12:00:00.000Z");
+  assert.equal(patch.vigente, false);
+  assert.equal(patch.removido_por, "Maria Silva");
+  assert.equal(patch.removido_em, "2026-12-11T12:00:00.000Z");
+
+  const baseRow = {
+    id: "t1",
+    colaborador_id: "c1",
+    situacao: "assinado",
+    nome_treinamento: "EPI",
+    codigo_nr: "NR06",
+    vigente: true,
+    versao: 1,
+  };
+  const vigente = mapTreinamentoNrRow(baseRow);
+  const removido = mapTreinamentoNrRow({
+    ...baseRow,
+    id: "t2",
+    vigente: false,
+    removido_em: "2026-12-11T12:00:00.000Z",
+    removido_por: "Maria Silva",
+  });
+  const semCert = mapTreinamentoNrRow({
+    ...baseRow,
+    id: "t3",
+    situacao: "concluido",
+    vigente: true,
+  });
+  assert.equal(vigente.vigente, true);
+  assert.equal(removido.vigente, false);
+  assert.equal(removido.removidoPor, "Maria Silva");
+  assert.deepEqual(
+    treinamentosVigentesNaFicha([vigente, removido, semCert], "c1").map((i) => i.id),
+    ["t1", "t3"]
+  );
+  assert.deepEqual(treinamentosVigentesNaFicha([vigente, removido], "outro"), []);
 
   const migration177 = readFileSync(
     join(process.cwd(), "supabase/migrations/177_gestao_plataforma_treinamentos_nr.sql"),

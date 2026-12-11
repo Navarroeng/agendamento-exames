@@ -81,6 +81,9 @@ export type TreinamentoNrRegistro = {
   vencimentoEm: string | null;
   versao: number;
   vigente: boolean;
+  /** Preenchido na exclusão lógica da ficha. */
+  removidoEm: string | null;
+  removidoPor: string | null;
   arquivoGeradoPath: string | null;
   arquivoGeradoNome: string | null;
   arquivoAssinadoPath: string | null;
@@ -323,6 +326,8 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     vencimentoEm: dataLinha(row.vencimento_em),
     versao: Number(row.versao) || 1,
     vigente: row.vigente !== false,
+    removidoEm: row.removido_em ? String(row.removido_em) : null,
+    removidoPor: row.removido_por ? textoLinha(row.removido_por) : null,
     arquivoGeradoPath: row.arquivo_gerado_path ? textoLinha(row.arquivo_gerado_path) : null,
     arquivoGeradoNome: row.arquivo_gerado_nome ? textoLinha(row.arquivo_gerado_nome) : null,
     arquivoAssinadoPath: row.arquivo_assinado_path ? textoLinha(row.arquivo_assinado_path) : null,
@@ -330,4 +335,24 @@ export function mapTreinamentoNrRow(row: Record<string, unknown>): TreinamentoNr
     arquivoExternoPath: row.arquivo_externo_path ? textoLinha(row.arquivo_externo_path) : null,
     arquivoExternoNome: row.arquivo_externo_nome ? textoLinha(row.arquivo_externo_nome) : null,
   };
+}
+
+/** Patch de exclusão lógica (sem apagar arquivos nem certificados baixados). */
+export function patchRemocaoTreinamentoNr(responsavel: string, agora = new Date().toISOString()) {
+  return {
+    vigente: false as const,
+    removido_em: agora,
+    removido_por: responsavel.trim() || "Não informado",
+    atualizado_em: agora,
+  };
+}
+
+/** Treinamentos ativos da ficha (exclui removidos). */
+export function treinamentosVigentesNaFicha(
+  itens: TreinamentoNrRegistro[],
+  colaboradorId: string
+): TreinamentoNrRegistro[] {
+  return itens.filter(
+    (item) => item.colaboradorId === colaboradorId && item.vigente !== false
+  );
 }

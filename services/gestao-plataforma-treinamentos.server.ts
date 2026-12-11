@@ -7,6 +7,7 @@ import {
   calcularVencimentoCertificado12Meses,
   mapTreinamentoNrRow,
   parseInstrutoresNr,
+  patchRemocaoTreinamentoNr,
   pendenciasEmissaoCertificado,
   pendenciasRascunhoTreinamento,
   type SituacaoTreinamentoNr,
@@ -234,6 +235,25 @@ export async function salvarTreinamentoGestao(
     }
   }
 
+  if (entrada.id) {
+    const { data: existente } = await admin
+      .from("gestao_plataforma_treinamentos")
+      .select("id, vigente")
+      .eq("id", entrada.id)
+      .eq("cliente_id", clienteId)
+      .maybeSingle();
+    if (!existente) {
+      return { ok: false, status: 404, error: "Treinamento não encontrado." };
+    }
+    if (existente.vigente === false) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Este treinamento foi removido da ficha e não pode ser alterado.",
+      };
+    }
+  }
+
   async function gravar(dados: Record<string, unknown>) {
     return entrada.id
       ? await admin
@@ -241,6 +261,7 @@ export async function salvarTreinamentoGestao(
           .update(dados)
           .eq("id", entrada.id)
           .eq("cliente_id", clienteId)
+          .eq("vigente", true)
           .select("*")
           .maybeSingle()
       : await admin
@@ -317,6 +338,13 @@ export async function emitirCertificadoTreinamento(params: {
     return { ok: false, status: 404, error: "Treinamento não encontrado." };
   }
   const registro = mapTreinamentoNrRow(atual as Record<string, unknown>);
+  if (!registro.vigente) {
+    return {
+      ok: false,
+      status: 409,
+      error: "Este treinamento foi removido da ficha e não permite nova emissão.",
+    };
+  }
   if (!aptoParaEmitirCertificado(registro)) {
     const faltas = pendenciasEmissaoCertificado(registro);
     return {
@@ -471,6 +499,13 @@ export async function anexarArquivoTreinamento(params: {
     .eq("cliente_id", escopo.escopo.clienteId)
     .maybeSingle();
   if (!atual) return { ok: false, status: 404, error: "Treinamento não encontrado." };
+  if (atual.vigente === false) {
+    return {
+      ok: false,
+      status: 409,
+      error: "Este treinamento foi removido da ficha e não permite anexos.",
+    };
+  }
 
   const path = `${escopo.escopo.clienteId}/treinamentos/${params.id}/${params.tipo}-${Date.now()}-${params.arquivo.nome}`;
   const upload = await admin.storage.from(BUCKET).upload(path, params.arquivo.bytes, {
@@ -523,11 +558,15 @@ export async function urlArquivoTreinamento(params: {
   const admin = createAdminClient();
   const { data } = await admin
     .from("gestao_plataforma_treinamentos")
-    .select("arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, arquivo_gerado_nome, arquivo_assinado_nome, arquivo_externo_nome")
+    .select(
+      "arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, arquivo_gerado_nome, arquivo_assinado_nome, arquivo_externo_nome, vigente"
+    )
     .eq("id", params.id)
     .eq("cliente_id", escopo.escopo.clienteId)
     .maybeSingle();
-  if (!data) return { ok: false, status: 404, error: "Arquivo não encontrado." };
+  if (!data || data.vigente === false) {
+    return { ok: false, status: 404, error: "Arquivo não encontrado." };
+  }
   const path =
     params.kind === "gerado"
       ? data.arquivo_gerado_path
@@ -550,4 +589,77 @@ export async function urlArquivoTreinamento(params: {
     return { ok: false, status: 500, error: "Não foi possível abrir o arquivo." };
   }
   return { ok: true, url: assinado.signedUrl };
+}
+
+/**
+ * Exclusão lógica do treinamento na ficha.
+ * Funciona com ou sem certificado emitido / versão assinada.
+ * Não apaga arquivos do storage nem PDFs já baixados pelo usuário.
+ */
+export async function removerTreinamentoGestao(params: {
+  id: string;
+  responsavel: string;
+}): Promise<
+  | { ok: true; treinamento: TreinamentoNrRegistro }
+  | { ok: false; status: number; error: string }
+> {
+  const escopo = await resolverEscopoGestaoPlataformas();
+  if (!escopo.ok) return escopo;
+  const id = params.id.trim();
+  if (!id) return { ok: false, status: 400, error: "Informe o treinamento." };
+
+  const admin = createAdminClient();
+  const { data: atual, error } = await admin
+    .from("gestao_plataforma_treinamentos")
+    .select("*")
+    .eq("id", id)
+    .eq("cliente_id", escopo.escopo.clienteId)
+    .maybeSingle();
+  if (error || !atual) {
+    return { ok: false, status: 404, error: "Treinamento não encontrado." };
+  }
+  if (atual.vigente === false) {
+    return { ok: false, status: 409, error: "Este treinamento já foi removido da ficha." };
+  }
+
+  const patch = patchRemocaoTreinamentoNr(params.responsavel);
+  let resultado = await admin
+    .from("gestao_plataforma_treinamentos")
+    .update(patch)
+    .eq("id", id)
+    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("vigente", true)
+    .select("*")
+    .maybeSingle();
+
+  // Fallback se a migration 179 ainda não adicionou as colunas de auditoria.
+  if (
+    resultado.error &&
+    /removido_em|removido_por|schema cache|column/i.test(resultado.error.message ?? "")
+  ) {
+    resultado = await admin
+      .from("gestao_plataforma_treinamentos")
+      .update({
+        vigente: false,
+        atualizado_em: patch.atualizado_em,
+      })
+      .eq("id", id)
+      .eq("cliente_id", escopo.escopo.clienteId)
+      .eq("vigente", true)
+      .select("*")
+      .maybeSingle();
+  }
+
+  if (resultado.error || !resultado.data) {
+    return {
+      ok: false,
+      status: 500,
+      error: resultado.error?.message || "Não foi possível remover o treinamento.",
+    };
+  }
+
+  return {
+    ok: true,
+    treinamento: mapTreinamentoNrRow(resultado.data as Record<string, unknown>),
+  };
 }
