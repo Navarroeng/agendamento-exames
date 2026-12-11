@@ -753,8 +753,34 @@ export async function fichaPortalAgrovias(
             .eq("colaborador_id", colaborador.id)
             .eq("vigente", true)
         : Promise.resolve({ data: [], error: null }),
-      precisaRh ? consultarDocumentosRhPortal(admin, clienteId, colaborador.id) : Promise.resolve({ data: [], error: null }),
+      consultarDocumentosRhPortal(admin, clienteId, colaborador.id),
     ]);
+
+  let fotoUrl: string | null = null;
+  if (!documentosRes.error && Array.isArray(documentosRes.data) && documentosRes.data.length > 0) {
+    const { encontrarFoto3x4Vigente } = await import("@/lib/documentos-rh");
+    const linhasFoto = (documentosRes.data as unknown as Record<string, unknown>[]).map((row) => ({
+      id: String(row.id ?? ""),
+      colaboradorId: String(row.colaborador_id ?? colaborador.id),
+      categoria: row.categoria ? String(row.categoria) : null,
+      identificacao: row.identificacao ? String(row.identificacao) : null,
+      vigente: row.vigente !== false && String(row.situacao ?? "") !== "removido",
+      arquivoPath: row.arquivo_path ? String(row.arquivo_path) : null,
+      arquivoNome: row.arquivo_nome ? String(row.arquivo_nome) : null,
+      arquivoTipo: row.arquivo_tipo ? String(row.arquivo_tipo) : null,
+      enviadoEm: row.enviado_em ? String(row.enviado_em) : null,
+      incluidoEm: row.incluido_em ? String(row.incluido_em) : null,
+    }));
+    const fotoDoc = encontrarFoto3x4Vigente(linhasFoto, colaborador.id);
+    if (fotoDoc?.arquivoPath && fotoDoc.arquivoPath.startsWith(`${clienteId}/`)) {
+      const { data: assinado } = await admin.storage
+        .from(BUCKET)
+        .createSignedUrl(fotoDoc.arquivoPath, 300);
+      if (assinado?.signedUrl) {
+        fotoUrl = assinado.signedUrl;
+      }
+    }
+  }
 
   const identidade = {
     id: colaborador.id,
@@ -762,6 +788,7 @@ export async function fichaPortalAgrovias(
     cargo: colaborador.cargo,
     cpfMascarado: colaborador.cpfMascarado,
     dataNascimento: colaborador.dataNascimento ?? null,
+    fotoUrl,
   };
 
   const base = {

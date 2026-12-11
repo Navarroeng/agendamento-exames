@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { formatDataNascimentoBr } from "@/lib/date-br";
 
 export function textoOuNaoInformado(valor: string | null | undefined): string {
@@ -44,6 +45,7 @@ export type FichaIdentificacaoDados = {
   cpfMascarado?: string | null;
   dataNascimento?: string | null;
   cargo?: string | null;
+  fotoUrl?: string | null;
 };
 
 export function FichaIdentificacaoCard({
@@ -53,12 +55,27 @@ export function FichaIdentificacaoCard({
   colaborador: FichaIdentificacaoDados;
   onEditarCadastro?: () => void;
 }) {
+  const [urlComFalha, setUrlComFalha] = useState<string | null>(null);
+  const fotoUrl = colaborador.fotoUrl || null;
+  const exibirFoto = Boolean(fotoUrl) && urlComFalha !== fotoUrl;
+
   return (
     <section className="overflow-hidden rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white shadow-sm">
       <div className="flex flex-col items-center sidebar:flex-row sidebar:items-stretch">
         <div className="flex w-full items-center justify-center px-4 py-5 sidebar:w-1/4 sidebar:border-r sidebar:border-[#DCE5F4]">
-          <div className="h-28 w-28 overflow-hidden rounded-full sidebar:h-36 sidebar:w-36">
-            <RostoPadraoFicha />
+          <div className="h-28 w-28 overflow-hidden rounded-full bg-[#E7EEFF] sidebar:h-36 sidebar:w-36">
+            {exibirFoto && fotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={fotoUrl}
+                src={fotoUrl}
+                alt={`Foto 3×4 de ${textoOuNaoInformado(colaborador.nome)}`}
+                className="h-full w-full object-cover object-center"
+                onError={() => setUrlComFalha(fotoUrl)}
+              />
+            ) : (
+              <RostoPadraoFicha />
+            )}
           </div>
         </div>
         <div className="w-full min-w-0 flex-1 px-4 pb-4 sidebar:px-6 sidebar:py-5">

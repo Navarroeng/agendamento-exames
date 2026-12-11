@@ -18,7 +18,7 @@ import {
 } from "@/components/gestao-plataformas/GestaoFichaTreinamentos";
 import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
 import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
-import { visaoDocumentoRh } from "@/lib/documentos-rh";
+import { encontrarFoto3x4Vigente, visaoDocumentoRh } from "@/lib/documentos-rh";
 import type { TreinamentoNrRegistro } from "@/lib/gestao-plataforma-treinamentos";
 import {
   alocacaoEmAndamento,
@@ -331,6 +331,24 @@ export function GestaoFichaColaborador({
   const documentosPessoa = documentosRh.filter(
     (item) => item.colaboradorId === colaborador.id
   );
+  const foto3x4Doc = encontrarFoto3x4Vigente(documentosPessoa, colaborador.id);
+  const foto3x4Id = foto3x4Doc?.id ?? null;
+  const [foto3x4Url, setFoto3x4Url] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    // Limpa imediatamente ao trocar de colaborador, remover o anexo ou substituir por outro.
+    setFoto3x4Url(null);
+    if (!foto3x4Id) return () => { cancelado = true; };
+    void abrirDocumentoRhGestao(foto3x4Id, false).then((res) => {
+      if (!cancelado && res.url) {
+        setFoto3x4Url(res.url);
+      }
+    });
+    return () => {
+      cancelado = true;
+    };
+  }, [colaborador.id, foto3x4Id]);
   const agendamentosAso = [...proximos, ...realizados].map((item) => ({
     id: item.id,
     tipoExame: item.tipoExame,
@@ -388,7 +406,10 @@ export function GestaoFichaColaborador({
         </header>
 
         <div className="shrink-0 space-y-4 px-4 sm:px-5">
-          <FichaIdentificacaoCard colaborador={colaborador} onEditarCadastro={onEditarCadastro} />
+          <FichaIdentificacaoCard
+            colaborador={{ ...colaborador, fotoUrl: foto3x4Url }}
+            onEditarCadastro={onEditarCadastro}
+          />
 
           <div role="tablist" aria-label="Seções da ficha" className="flex gap-2 overflow-x-auto pb-1">
             {ABAS.map((item) => {

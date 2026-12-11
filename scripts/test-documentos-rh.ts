@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANEXO_GESTAO_MAX_BYTES } from "../lib/gestao-plataformas";
 import {
+  arquivoEhImagemFoto3x4,
   CATEGORIAS_DOCUMENTO_RH,
+  encontrarFoto3x4Vigente,
   categoriaClaraDocumentoRh,
   acoesArquivoDocumentoRh,
   acoesCategoriaDocumentoRh,
@@ -359,5 +361,71 @@ assert.match(anexos, /createSignedUrl\(path, 120/);
 assert.match(portalServidor, /colaboradorDoEscopo/);
 assert.match(portalServidor, /arquivoRhLiberado/);
 assert.match(portalServidor, /createSignedUrl\(path, 120/);
+
+// --- Foto 3×4 no cabeçalho da Ficha do colaborador ---
+assert.equal(arquivoEhImagemFoto3x4("IMG_9821.JPG", "image/jpeg"), true);
+assert.equal(arquivoEhImagemFoto3x4("retrato.png", null), true);
+assert.equal(arquivoEhImagemFoto3x4("documento.pdf", "application/pdf"), false);
+assert.equal(arquivoEhImagemFoto3x4("foto.pdf", null), false);
+
+const listaFotos = [
+  {
+    id: "antiga",
+    colaboradorId: "col-1",
+    categoria: "foto_3x4",
+    identificacao: "Foto 3x4",
+    vigente: false,
+    arquivoPath: "cli/rh/antiga.jpg",
+    arquivoNome: "antiga.jpg",
+    arquivoTipo: "image/jpeg",
+    enviadoEm: "2026-12-01T10:00:00Z",
+  },
+  {
+    id: "nova",
+    colaboradorId: "col-1",
+    categoria: "foto_3x4",
+    identificacao: "Foto 3x4",
+    vigente: true,
+    arquivoPath: "cli/rh/IMG_4432.PNG",
+    arquivoNome: "IMG_4432.PNG",
+    arquivoTipo: "image/png",
+    enviadoEm: "2026-12-10T10:00:00Z",
+  },
+  {
+    id: "pdf-col-2",
+    colaboradorId: "col-2",
+    categoria: "foto_3x4",
+    identificacao: "Foto 3x4",
+    vigente: true,
+    arquivoPath: "cli/rh/foto.pdf",
+    arquivoNome: "foto.pdf",
+    arquivoTipo: "application/pdf",
+    enviadoEm: "2026-12-10T10:00:00Z",
+  },
+];
+
+assert.equal(encontrarFoto3x4Vigente(listaFotos, "col-1")?.id, "nova", "busca por categoria, independente do nome do arquivo");
+assert.equal(encontrarFoto3x4Vigente(listaFotos, "col-2"), null, "PDF em Foto 3x4 usa avatar padrão");
+assert.equal(encontrarFoto3x4Vigente(listaFotos, "col-3"), null, "colaborador sem foto usa avatar padrão");
+assert.equal(
+  encontrarFoto3x4Vigente(
+    listaFotos.map((d) => (d.id === "nova" ? { ...d, vigente: false } : d)),
+    "col-1"
+  ),
+  null,
+  "após remoção volta ao avatar padrão"
+);
+
+const cardIdentificacao = readFileSync(
+  join(raiz, "components/ficha-colaborador/FichaIdentificacao.tsx"),
+  "utf8"
+);
+assert.match(cardIdentificacao, /object-cover object-center/);
+assert.match(cardIdentificacao, /onError=/);
+assert.match(cardIdentificacao, /RostoPadraoFicha/);
+assert.match(ficha, /encontrarFoto3x4Vigente/);
+assert.match(ficha, /setFoto3x4Url\(null\)/);
+assert.match(portalServidor, /encontrarFoto3x4Vigente/);
+assert.match(portalServidor, /createSignedUrl\(fotoDoc\.arquivoPath, 300\)/);
 
 console.log("documentos de RH ok");

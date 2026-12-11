@@ -28,6 +28,8 @@ const ALIAS_CATEGORIA: Record<string, CategoriaDocumentoRh> = {
   "ficha de epi assinada": "ficha_epis",
   "foto 3x4": "foto_3x4",
   "foto 3 x 4": "foto_3x4",
+  "foto 3×4": "foto_3x4",
+  "foto 3 × 4": "foto_3x4",
   os: "os",
   rg: "rg",
   cpf: "cpf",
@@ -88,6 +90,66 @@ export function normalizarIdentificacaoRh(valor: string): string {
 
 export function categoriaDocumentoRhValida(id: string): id is CategoriaDocumentoRh {
   return CATEGORIAS_DOCUMENTO_RH.some((item) => item.id === id);
+}
+
+const EXTENSAO_IMAGEM_FOTO_3X4 = /\.(jpe?g|png|webp)$/i;
+
+/**
+ * Indica se o anexo de RH é uma imagem exibível no avatar do cabeçalho da ficha.
+ * PDFs e outros documentos permanecem disponíveis em Documentos de RH, mas usam o avatar padrão.
+ */
+export function arquivoEhImagemFoto3x4(
+  arquivoNome: string | null | undefined,
+  arquivoTipo?: string | null
+): boolean {
+  const tipo = String(arquivoTipo ?? "").trim().toLowerCase();
+  if (tipo.startsWith("image/")) return true;
+  if (tipo && !tipo.startsWith("image/")) return false;
+  return EXTENSAO_IMAGEM_FOTO_3X4.test(String(arquivoNome ?? "").trim());
+}
+
+export type DocumentoRhFotoCandidato = {
+  id: string;
+  colaboradorId: string;
+  categoria?: string | null;
+  identificacao?: string | null;
+  vigente?: boolean;
+  temArquivo?: boolean;
+  arquivoPath?: string | null;
+  arquivoNome?: string | null;
+  arquivoTipo?: string | null;
+  enviadoEm?: string | null;
+  incluidoEm?: string | null;
+};
+
+/**
+ * Encontra o anexo vigente de imagem da categoria "Foto 3×4" de um colaborador,
+ * independentemente do nome do arquivo. Retorna null se não houver foto ou se o anexo não for imagem.
+ */
+export function encontrarFoto3x4Vigente<T extends DocumentoRhFotoCandidato>(
+  documentos: T[],
+  colaboradorId: string
+): T | null {
+  const candidatos = documentos.filter((doc) => {
+    if (doc.colaboradorId !== colaboradorId) return false;
+    if (doc.vigente === false) return false;
+    const cat =
+      doc.categoria && categoriaDocumentoRhValida(doc.categoria)
+        ? doc.categoria
+        : ALIAS_CATEGORIA[normalizarIdentificacaoRh(doc.identificacao ?? "")] ?? null;
+    if (cat !== "foto_3x4") return false;
+    const temArquivo =
+      typeof doc.temArquivo === "boolean" ? doc.temArquivo : Boolean(doc.arquivoPath);
+    if (!temArquivo) return false;
+    return arquivoEhImagemFoto3x4(doc.arquivoNome, doc.arquivoTipo);
+  });
+  if (candidatos.length === 0) return null;
+  candidatos.sort((a, b) =>
+    String(b.enviadoEm || b.incluidoEm || "").localeCompare(
+      String(a.enviadoEm || a.incluidoEm || "")
+    )
+  );
+  return candidatos[0];
 }
 
 export function nomeCategoriaDocumentoRh(id: string | null | undefined): string | null {
