@@ -801,13 +801,13 @@ async function main() {
   });
   assert.ok(faltasNr35Ead.some((f) => /presencial obrigatória na NR-35/i.test(f)));
 
-  const migration181 = readFileSync(
-    join(process.cwd(), "supabase/migrations/181_certificados_nr_multinr_validade.sql"),
+  const migration182 = readFileSync(
+    join(process.cwd(), "supabase/migrations/182_certificados_nr_multinr_validade.sql"),
     "utf8"
   );
-  assert.match(migration181, /emitido_em is not null or vencimento_em is null/);
-  assert.match(migration181, /maquina_equipamento/);
-  assert.match(migration181, /classe_instalacao_nr20/);
+  assert.match(migration182, /emitido_em is not null or vencimento_em is null/);
+  assert.match(migration182, /maquina_equipamento/);
+  assert.match(migration182, /classe_instalacao_nr20/);
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);

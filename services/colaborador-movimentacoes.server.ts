@@ -26,7 +26,7 @@ import { registrarAuditoria } from "@/services/auditoria.service";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 
 export type StaffActorResult =
-  | { ok: true; actor: AuditoriaUsuarioContext }
+  | { ok: true; actor: AuditoriaUsuarioContext; perfil: string }
   | { ok: false; status: 401 | 403; error: string };
 
 export async function requireClientesStaffActor(): Promise<StaffActorResult> {
@@ -67,6 +67,7 @@ export async function requireClientesStaffActor(): Promise<StaffActorResult> {
 
   return {
     ok: true,
+    perfil: String(perfil.perfil ?? ""),
     actor: auditoriaActorFromSessionPerfil({ user, perfil }),
   };
 }

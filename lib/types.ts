@@ -683,6 +683,8 @@ export interface FaturaItemRecord {
   id: string;
   fatura_id: string;
   agendamento_id: string | null;
+  treinamento_id?: string | null;
+  tipo_item?: "exame" | "treinamento" | null;
   data_agendamento: string;
   colaborador: string;
   cliente_nome: string;
@@ -696,6 +698,8 @@ export interface FaturaItemRecord {
 
 export interface FaturaItemInsert {
   agendamento_id: string | null;
+  treinamento_id?: string | null;
+  tipo_item?: "exame" | "treinamento" | null;
   data_agendamento: string;
   colaborador: string;
   cliente_nome: string;
@@ -746,6 +750,10 @@ export interface FaturaPreviewState {
   fatura_enviada_por?: string | null;
   fatura_envio_reenvio_count?: number;
   pago?: boolean;
+  incluirExames?: boolean;
+  incluirTreinamentos?: boolean;
+  candidatosExames?: FaturaItemInsert[];
+  candidatosTreinamentos?: FaturaItemInsert[];
 }
 
 export interface AuditoriaRecord {

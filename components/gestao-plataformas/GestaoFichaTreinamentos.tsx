@@ -47,6 +47,11 @@ import {
   type CursoCatalogo,
 } from "@/lib/gestao-plataformas";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
+import { formatCurrency } from "@/lib/money";
+import {
+  precoCatalogoDefinido,
+  reaisTextoParaCentavos,
+} from "@/lib/treinamento-financeiro";
 
 const INPUT =
   "h-10 w-full rounded-xl border border-[#DCE5F4] bg-white px-3 text-sm text-[#101D4A] outline-none focus:border-[#4945FF]";
@@ -128,6 +133,9 @@ export function GestaoFichaTreinamentos({
     CERTIFICADO_NR_ORG_NAVARRO.nome
   );
   const [proximoTreinamentoEm, setProximoTreinamentoEm] = useState("");
+  const [semCobranca, setSemCobranca] = useState(false);
+  const [motivoSemCobranca, setMotivoSemCobranca] = useState("");
+  const [valorTexto, setValorTexto] = useState("");
   const [mensagem, setMensagem] = useState("");
   const [pendencias, setPendencias] = useState<string[]>([]);
   const [enviando, setEnviando] = useState(false);
@@ -287,6 +295,13 @@ export function GestaoFichaTreinamentos({
     );
     setOrganizacaoMinistrante(curso.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome);
     setLocalRealizacao(CERTIFICADO_NR_ORG_NAVARRO.endereco);
+    setSemCobranca(false);
+    setMotivoSemCobranca("");
+    setValorTexto(
+      precoCatalogoDefinido(curso.valorCentavos)
+        ? (curso.valorCentavos / 100).toFixed(2).replace(".", ",")
+        : ""
+    );
 
     // Preenchimento inteligente sem inventar escopo:
     // - NR20 genérica: NÃO seleciona "Básico" automaticamente. Só aplica se o título indicar o curso.
@@ -361,6 +376,19 @@ export function GestaoFichaTreinamentos({
       setMensagem("Informe a data de realização.");
       return;
     }
+    if (semCobranca && motivoSemCobranca.trim().length < 3) {
+      setMensagem("Informe a justificativa de Sem cobrança.");
+      return;
+    }
+    const cursoSelecionado = ativos.find((item) => item.id === cursoId);
+    const valorInformado = reaisTextoParaCentavos(valorTexto);
+    const catalogo = precoCatalogoDefinido(cursoSelecionado?.valorCentavos)
+      ? cursoSelecionado?.valorCentavos
+      : null;
+    if (!semCobranca && catalogo == null && valorInformado == null) {
+      setMensagem("O catálogo não tem preço. Informe o valor a cobrar ou marque Sem cobrança.");
+      return;
+    }
     if (!requestIdRegistroRef.current) requestIdRegistroRef.current = crypto.randomUUID();
     setEnviando(true);
     setMensagem("");
@@ -397,6 +425,12 @@ export function GestaoFichaTreinamentos({
           atividadeDesenvolvida: atividadeDesenvolvida || null,
           classeInstalacaoNr20: classeInstalacaoNr20 || null,
           cursoNr20: cursoNr20 || null,
+          semCobranca,
+          motivoSemCobranca: semCobranca ? motivoSemCobranca.trim() : null,
+          valorCobradoCentavos:
+            semCobranca || valorInformado == null || valorInformado === catalogo
+              ? null
+              : valorInformado,
         }),
       });
       const json = (await resposta.json()) as PainelParcial & {
@@ -726,6 +760,47 @@ export function GestaoFichaTreinamentos({
             {NR18_AVISO_ESCOPO_BASICO}
           </p>
         ) : null}
+
+        <div className="grid gap-3 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
+          <label className={LABEL}>
+            Valor a cobrar
+            <input
+              className={`${INPUT} mt-1`}
+              inputMode="decimal"
+              placeholder="0,00"
+              value={valorTexto}
+              disabled={semCobranca}
+              onChange={(event) => setValorTexto(event.target.value)}
+            />
+            <span className="mt-1 block text-[11px] text-slate-500">
+              {(() => {
+                const curso = ativos.find((item) => item.id === cursoId);
+                if (!curso) return "O valor do catálogo fica congelado neste registro.";
+                return precoCatalogoDefinido(curso.valorCentavos)
+                  ? `Catálogo: ${formatCurrency(curso.valorCentavos / 100)}. Só um administrador altera o valor.`
+                  : "Este curso não tem preço no catálogo. Informe o valor ou marque Sem cobrança.";
+              })()}
+            </span>
+          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm text-[#101D4A]">
+              <input
+                type="checkbox"
+                checked={semCobranca}
+                onChange={(event) => setSemCobranca(event.target.checked)}
+              />
+              Sem cobrança
+            </label>
+            {semCobranca ? (
+              <input
+                className={INPUT}
+                placeholder="Justificativa (cortesia, incluído em contrato…)"
+                value={motivoSemCobranca}
+                onChange={(event) => setMotivoSemCobranca(event.target.value)}
+              />
+            ) : null}
+          </div>
+        </div>
 
         <button
           type="button"

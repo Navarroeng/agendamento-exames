@@ -19,6 +19,12 @@ import {
 import type { FaturaLinhaCliente, FaturaLinhaClinica } from "@/lib/fatura-filters";
 import { NAVARRO_DADOS_BANCARIOS } from "@/lib/navarro-pagamento";
 import {
+  composicaoFatura,
+  observacoesFaturaCliente,
+  subtotaisFatura,
+  tituloFaturaCliente,
+} from "@/lib/treinamento-financeiro";
+import {
   gerarPdfCustosClinicasFromFatura,
   gerarPdfCustosClinicasPreview,
 } from "@/lib/custos-clinicas-pdf";
@@ -76,6 +82,7 @@ interface PdfSummaryStats {
   exames: number;
   valorTotal: string;
   vencimento: string;
+  rotuloQuantidade?: string;
 }
 
 interface PdfLayoutOptions {
@@ -94,6 +101,8 @@ interface PdfLayoutOptions {
   totalValue: string;
   resumoItens?: Pick<FaturaItemInsert, "exame_nome" | "valor_unitario">[];
   resumoTotalColumnLabel?: string;
+  linhasResumo?: { label: string; value: string }[];
+  observacoes?: readonly string[];
 }
 
 interface LogoAsset {
@@ -559,7 +568,7 @@ function drawSummaryCards(doc: JsPDF, y: number, stats: PdfSummaryStats): number
 
   const cards: { label: string; value: string }[] = [
     { label: "COLABORADORES", value: String(stats.colaboradores) },
-    { label: "EXAMES", value: String(stats.exames) },
+    { label: stats.rotuloQuantidade ?? "EXAMES", value: String(stats.exames) },
     { label: "VALOR TOTAL", value: stats.valorTotal },
     { label: "VENCIMENTO", value: stats.vencimento },
   ];
@@ -692,7 +701,9 @@ function drawBottomSection(
   doc: JsPDF,
   y: number,
   totalValue: string,
-  subtotalValue: string
+  subtotalValue: string,
+  linhasResumo?: { label: string; value: string }[],
+  observacoes: readonly string[] = OBSERVACOES
 ) {
   const gap = 4.8;
   const totalW = CONTENT_W;
@@ -705,7 +716,7 @@ function drawBottomSection(
   drawSectionTitle(doc, obsX, y + 5, "Observações", obsW * 0.55);
 
   let oy = y + 11;
-  OBSERVACOES.forEach((text) => {
+  observacoes.forEach((text) => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...NAVY);
@@ -749,11 +760,13 @@ function drawBottomSection(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...NAVY);
-  doc.text("Subtotal", labelX, dividerY - 10);
-  doc.text(subtotalValue, valueX, dividerY - 10, { align: "right" });
+  const linhaA = linhasResumo?.[0] ?? { label: "Subtotal", value: subtotalValue };
+  const linhaB = linhasResumo?.[1] ?? { label: "Desconto", value: formatCurrency(0) };
+  doc.text(linhaA.label, labelX, dividerY - 10);
+  doc.text(linhaA.value, valueX, dividerY - 10, { align: "right" });
 
-  doc.text("Desconto", labelX, dividerY - 4.5);
-  doc.text(formatCurrency(0), valueX, dividerY - 4.5, { align: "right" });
+  doc.text(linhaB.label, labelX, dividerY - 4.5);
+  doc.text(linhaB.value, valueX, dividerY - 4.5, { align: "right" });
 
   doc.setDrawColor(...GRAY_LINE);
   doc.setLineWidth(0.2);
@@ -1063,7 +1076,9 @@ async function createReferencePdfDocument(
         doc,
         layout.bottomY,
         options.totalValue,
-        options.totalValue
+        options.totalValue,
+        options.linhasResumo,
+        options.observacoes
       );
     }
   }
@@ -1156,11 +1171,13 @@ export async function buildFaturaClientePdfLayoutOptions(
     fatura.referencia_nome,
     fatura.periodo_inicio ?? fatura.periodo_fim
   );
+  const composicao = composicaoFatura(itens);
+  const partes = subtotaisFatura(itens as unknown as FaturaItemInsert[]);
 
   return {
     filename,
     options: {
-      titulo: "FATURA DE EXAMES OCUPACIONAIS",
+      titulo: tituloFaturaCliente(composicao),
       numeroFatura: fatura.numero,
       emissao,
       mesReferencia: mesRef,
@@ -1171,9 +1188,18 @@ export async function buildFaturaClientePdfLayoutOptions(
       summaryStats: {
         colaboradores: countColaboradoresItens(itens),
         exames: itens.length,
+        rotuloQuantidade: composicao === "exames" ? "EXAMES" : "ITENS",
         valorTotal: formatCurrency(Number(fatura.valor_total)),
         vencimento: vencLabel,
       },
+      linhasResumo:
+        composicao === "exames"
+          ? undefined
+          : [
+              { label: "Exames", value: formatCurrency(partes.exames) },
+              { label: "Treinamentos", value: formatCurrency(partes.treinamentos) },
+            ],
+      observacoes: observacoesFaturaCliente(composicao),
       tableHead: PDF_TABLE_HEAD,
       tableBody,
       tableColumnStyles: PDF_COLUMN_STYLES,

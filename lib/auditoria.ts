@@ -15,6 +15,7 @@ export const AUDITORIA_MODULOS = {
   riscos_psicossociais: "riscos_psicossociais",
   laudos_sst: "laudos_sst",
   implantacao_clientes: "implantacao_clientes",
+  treinamentos: "treinamentos",
 } as const;
 
 export type AuditoriaModulo =
@@ -200,6 +201,7 @@ export const AUDITORIA_MODULO_LABELS: Record<AuditoriaModulo, string> = {
   riscos_psicossociais: "Riscos Psicossociais",
   laudos_sst: "Laudos SST",
   implantacao_clientes: "Implantação de Clientes",
+  treinamentos: "Treinamentos",
 };
 
 export const AUDITORIA_ACAO_LABELS: Record<AuditoriaAcao, string> = {

@@ -1,0 +1,295 @@
+/**
+ * Regras puras da cobrança de treinamentos na fatura de clientes.
+ * Executar: npx tsx scripts/test-treinamento-financeiro.ts
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { montarResultadoPrevistoMes } from "../lib/dashboard-gerencial";
+import {
+  composicaoFatura,
+  decidirFinanceiroNovoTreinamento,
+  decidirRevisaoTreinamentoAntigo,
+  exibirSituacaoFinanceira,
+  itemFaturaDeTreinamento,
+  precoCatalogoDefinido,
+  reaisTextoParaCentavos,
+  receitaTreinamentosCentavos,
+  reservarTreinamentos,
+  rotuloServicoTreinamento,
+  subtotaisFatura,
+  tituloFaturaCliente,
+  treinoVoltaParaPendencia,
+} from "../lib/treinamento-financeiro";
+
+function run(nome: string, fn: () => void) {
+  fn();
+  console.log("ok", nome);
+}
+
+run("preço ausente ou zero não vira cobrança", () => {
+  assert.equal(precoCatalogoDefinido(null), false);
+  assert.equal(precoCatalogoDefinido(0), false);
+  assert.equal(precoCatalogoDefinido(99), false);
+  assert.equal(precoCatalogoDefinido(100), true);
+  assert.equal(reaisTextoParaCentavos(""), null);
+  assert.equal(reaisTextoParaCentavos("0"), null);
+  assert.equal(reaisTextoParaCentavos("200,00"), 20000);
+});
+
+run("novo treinamento congela o catálogo e exige valor quando não há preço", () => {
+  const catalogo = decidirFinanceiroNovoTreinamento({
+    precoCatalogoCentavos: 20000,
+    semCobranca: false,
+    podeAjustarValor: false,
+    usuarioNome: "Operacional",
+  });
+  assert.equal(catalogo.ok, true);
+  if (!catalogo.ok) return;
+  assert.equal(catalogo.patch.situacao_financeira, "pendente");
+  assert.equal(catalogo.patch.valor_cobrado_centavos, 20000);
+  assert.equal(catalogo.patch.valor_ajustado_por, null);
+
+  const semPreco = decidirFinanceiroNovoTreinamento({
+    precoCatalogoCentavos: 0,
+    semCobranca: false,
+    podeAjustarValor: false,
+    usuarioNome: "Operacional",
+  });
+  assert.equal(semPreco.ok, false);
+
+  const ajusteNegado = decidirFinanceiroNovoTreinamento({
+    precoCatalogoCentavos: 20000,
+    semCobranca: false,
+    valorInformadoCentavos: 15000,
+    podeAjustarValor: false,
+    usuarioNome: "Operacional",
+  });
+  assert.equal(ajusteNegado.ok, false);
+
+  const ajuste = decidirFinanceiroNovoTreinamento({
+    precoCatalogoCentavos: 20000,
+    semCobranca: false,
+    valorInformadoCentavos: 15000,
+    podeAjustarValor: true,
+    usuarioNome: "Admin",
+  });
+  assert.equal(ajuste.ok, true);
+  if (!ajuste.ok) return;
+  assert.equal(ajuste.patch.valor_catalogo_centavos, 20000);
+  assert.equal(ajuste.patch.valor_cobrado_centavos, 15000);
+  assert.equal(ajuste.patch.valor_ajustado_por, "Admin");
+
+  const cortesia = decidirFinanceiroNovoTreinamento({
+    precoCatalogoCentavos: 20000,
+    semCobranca: true,
+    motivoSemCobranca: "Incluído em contrato",
+    podeAjustarValor: false,
+    usuarioNome: "Operacional",
+  });
+  assert.equal(cortesia.ok, true);
+  if (!cortesia.ok) return;
+  assert.equal(cortesia.patch.situacao_financeira, "sem_cobranca");
+  assert.equal(cortesia.patch.valor_cobrado_centavos, null);
+});
+
+run("registro antigo não herda o preço atual do catálogo", () => {
+  const liberar = decidirRevisaoTreinamentoAntigo({
+    situacaoAtual: "a_revisar",
+    faturaAtivaId: null,
+    acao: "liberar",
+    usuarioNome: "Admin",
+  });
+  assert.equal(liberar.ok, false);
+
+  const comValor = decidirRevisaoTreinamentoAntigo({
+    situacaoAtual: "a_revisar",
+    faturaAtivaId: null,
+    acao: "liberar",
+    valorCentavos: 18000,
+    usuarioNome: "Admin",
+  });
+  assert.equal(comValor.ok, true);
+  if (!comValor.ok) return;
+  assert.equal(comValor.patch.valor_catalogo_centavos, null);
+  assert.equal(comValor.patch.valor_cobrado_centavos, 18000);
+
+  const jaCobrado = decidirRevisaoTreinamentoAntigo({
+    situacaoAtual: "a_revisar",
+    faturaAtivaId: null,
+    acao: "ja_cobrado",
+    motivo: "Cobrado na fatura de março",
+    usuarioNome: "Admin",
+  });
+  assert.equal(jaCobrado.ok, true);
+  if (!jaCobrado.ok) return;
+  assert.equal(jaCobrado.patch.situacao_financeira, "cobrado_anteriormente");
+
+  const faturado = decidirRevisaoTreinamentoAntigo({
+    situacaoAtual: "pendente",
+    faturaAtivaId: "fatura-1",
+    acao: "liberar",
+    valorCentavos: 18000,
+    usuarioNome: "Admin",
+  });
+  assert.equal(faturado.ok, false);
+});
+
+run("situação de pagamento vem da fatura", () => {
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "pendente",
+      faturaAtivaId: null,
+      faturaStatus: null,
+      faturaPaga: false,
+    }),
+    "pendente"
+  );
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "pendente",
+      faturaAtivaId: "f1",
+      faturaStatus: "emitida",
+      faturaPaga: false,
+    }),
+    "faturado"
+  );
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "pendente",
+      faturaAtivaId: "f1",
+      faturaStatus: "emitida",
+      faturaPaga: true,
+    }),
+    "pago"
+  );
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "a_revisar",
+      faturaAtivaId: null,
+      faturaStatus: null,
+      faturaPaga: false,
+    }),
+    "a_revisar"
+  );
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "sem_cobranca",
+      faturaAtivaId: null,
+      faturaStatus: null,
+      faturaPaga: false,
+    }),
+    "sem_cobranca"
+  );
+  assert.equal(
+    exibirSituacaoFinanceira({
+      situacao: "cancelado",
+      faturaAtivaId: null,
+      faturaStatus: null,
+      faturaPaga: false,
+    }),
+    "cancelado"
+  );
+});
+
+run("fatura mista soma cada serviço uma vez", () => {
+  const exame = {
+    agendamento_id: null,
+    tipo_item: "exame" as const,
+    data_agendamento: "2026-12-11",
+    colaborador: "Francisco Oliveira",
+    cliente_nome: "Empresa Exemplo",
+    clinica_nome: "Clínica Exemplo",
+    tipo_aso: "Periódico",
+    exame_nome: "Exame clínico",
+    valor_unitario: 50,
+    quantidade: 1,
+    valor_total: 50,
+  };
+  const treinamento = itemFaturaDeTreinamento({
+    treinamentoId: "t1",
+    dataRealizacao: "2026-12-11",
+    colaboradorNome: "Francisco Oliveira",
+    clienteNome: "Empresa Exemplo",
+    codigoNr: "NR06",
+    nomeTreinamento: "Equipamento de Proteção Individual (EPI)",
+    valorCentavos: 20000,
+  });
+  assert.equal(
+    treinamento.exame_nome,
+    "NR06 — Equipamento de Proteção Individual (EPI)"
+  );
+  assert.equal(treinamento.agendamento_id, null);
+  const partes = subtotaisFatura([exame, treinamento]);
+  assert.equal(partes.exames, 50);
+  assert.equal(partes.treinamentos, 200);
+  assert.equal(partes.total, 250);
+  assert.equal(composicaoFatura([exame, treinamento]), "mista");
+  assert.equal(tituloFaturaCliente("mista"), "FATURA DE EXAMES E TREINAMENTOS");
+  assert.equal(rotuloServicoTreinamento({ codigoNr: "NR06", nomeTreinamento: "EPI" }), "NR06 — EPI");
+});
+
+run("reserva concorrente não fatura o mesmo treinamento duas vezes", () => {
+  const estado = [{ id: "t1", situacao: "pendente" as const, faturaAtivaId: null }];
+  const primeira = reservarTreinamentos({ solicitados: ["t1"], estado });
+  assert.equal(primeira.ok, true);
+  const segunda = reservarTreinamentos({ solicitados: ["t1"], estado });
+  assert.equal(segunda.ok, false);
+  const repetido = reservarTreinamentos({
+    solicitados: ["t2", "t2"],
+    estado: [{ id: "t2", situacao: "pendente", faturaAtivaId: null }],
+  });
+  assert.equal(repetido.ok, false);
+});
+
+run("cancelamento devolve só treinamento vigente e pendente", () => {
+  assert.equal(treinoVoltaParaPendencia({ situacao: "pendente", vigente: true }), true);
+  assert.equal(treinoVoltaParaPendencia({ situacao: "sem_cobranca", vigente: true }), false);
+  assert.equal(treinoVoltaParaPendencia({ situacao: "cancelado", vigente: true }), false);
+  assert.equal(treinoVoltaParaPendencia({ situacao: "pendente", vigente: false }), false);
+});
+
+run("receita de treinamentos entra no resultado e não no lucro de exames", () => {
+  const sem = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 100,
+    mensalidades: 0,
+    custos: 40,
+    avista: 0,
+  });
+  const com = montarResultadoPrevistoMes({
+    ano: 2026,
+    mes: 12,
+    exames: 100,
+    treinamentos: 200,
+    mensalidades: 0,
+    custos: 40,
+    avista: 0,
+  });
+  assert.equal(com.resultadoExames, sem.resultadoExames);
+  assert.equal(com.exames, 100);
+  assert.equal(com.treinamentos, 200);
+  assert.equal(com.entradas, sem.entradas + 200);
+  assert.equal(com.resultado, sem.resultado + 200);
+  assert.equal(
+    receitaTreinamentosCentavos({
+      pendentes: [{ id: "t1", valorCentavos: 20000 }],
+      faturados: [{ treinamentoId: "t1", valorCentavos: 20000 }],
+    }),
+    20000
+  );
+});
+
+run("migration reserva o treinamento na mesma transação da fatura", () => {
+  const sql = readFileSync(
+    "supabase/migrations/181_treinamentos_faturamento.sql",
+    "utf8"
+  );
+  assert.match(sql, /fatura_ativa_id is null/);
+  assert.match(sql, /v_claimed <> cardinality\(v_ids\)/);
+  assert.match(sql, /situacao_financeira = 'pendente'/);
+  assert.match(sql, /a_revisar/);
+  assert.match(sql, /on delete restrict/i);
+});
+
+console.log("test-treinamento-financeiro: ok");

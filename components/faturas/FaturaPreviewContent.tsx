@@ -7,6 +7,11 @@ import {
 } from "@/lib/fatura-mappers";
 import { formatDateBR } from "@/lib/format";
 import { formatCurrency } from "@/lib/money";
+import {
+  composicaoFatura,
+  subtotaisFatura,
+  tituloFaturaCliente,
+} from "@/lib/treinamento-financeiro";
 import { FATURA_MES_STATUS_LABELS_CLINICA } from "@/lib/custos-clinicas-conferencia";
 import { FATURA_MES_STATUS_LABELS } from "@/lib/fatura-mes-resumo";
 import type { FaturaPreviewState, FaturaStatus } from "@/lib/types";
@@ -60,6 +65,7 @@ interface FaturaPreviewContentProps {
   showClinica?: boolean;
   auditOptions?: { auditContext?: AuditoriaUsuarioContext };
   onFaturaAtualizada?: (preview: FaturaPreviewState) => void;
+  onComposicao?: (incluirExames: boolean, incluirTreinamentos: boolean) => void;
   onAbrirFaturaRelacionada?: (faturaId: string) => void;
   onVerFaturaClinica?: (faturaId: string) => void;
 }
@@ -75,12 +81,20 @@ export function FaturaPreviewContent({
   showClinica = false,
   auditOptions,
   onFaturaAtualizada,
+  onComposicao,
   onAbrirFaturaRelacionada,
   onVerFaturaClinica,
 }: FaturaPreviewContentProps) {
   const total = calcTotalFaturaItens(preview.itens);
   const colaboradores = countColaboradoresItens(preview.itens);
   const isCliente = preview.tipo === "cliente";
+  const partes = subtotaisFatura(preview.itens);
+  const composicao = composicaoFatura(preview.itens);
+  const podeEscolher =
+    isCliente &&
+    !preview.readonly &&
+    ((preview.candidatosExames?.length ?? 0) > 0 ||
+      (preview.candidatosTreinamentos?.length ?? 0) > 0);
   /** Clínica: exclusiva do modal de fatura do cliente (nunca no PDF). */
   const withClinica = isCliente && showClinica;
 
@@ -161,7 +175,7 @@ export function FaturaPreviewContent({
           <div className="text-right">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-white/70">
               {isCliente
-                ? "Fatura de exames ocupacionais"
+                ? tituloFaturaCliente(composicao)
                 : "Relatório de pagamento da clínica"}
             </p>
             <p className="mt-1 text-sm font-bold text-[#f5d77a]">
@@ -208,7 +222,10 @@ export function FaturaPreviewContent({
         {(isCliente
           ? [
               { l: "Colaboradores", v: String(colaboradores) },
-              { l: "Exames", v: String(preview.itens.length) },
+              {
+                l: composicao === "exames" ? "Exames" : "Itens",
+                v: String(preview.itens.length),
+              },
               { l: "Valor total", v: formatCurrency(total) },
               { l: "Vencimento", v: preview.data_vencimento_label },
             ]
@@ -229,6 +246,33 @@ export function FaturaPreviewContent({
           </div>
         ))}
       </div>
+
+      {podeEscolher ? (
+        <div className="flex flex-wrap gap-4 border-b border-[#eef2f7] px-5 py-3 text-sm text-[#0b1f4d]">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={preview.incluirExames !== false && (preview.candidatosExames?.length ?? 0) > 0}
+              disabled={!preview.candidatosExames?.length || saving}
+              onChange={(event) =>
+                onComposicao?.(event.target.checked, preview.incluirTreinamentos !== false)
+              }
+            />
+            Exames ({preview.candidatosExames?.length ?? 0})
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={preview.incluirTreinamentos !== false && (preview.candidatosTreinamentos?.length ?? 0) > 0}
+              disabled={!preview.candidatosTreinamentos?.length || saving}
+              onChange={(event) =>
+                onComposicao?.(preview.incluirExames !== false, event.target.checked)
+              }
+            />
+            Treinamentos ({preview.candidatosTreinamentos?.length ?? 0})
+          </label>
+        </div>
+      ) : null}
 
       <div className="overflow-x-auto px-5 py-4">
         <table
@@ -377,6 +421,13 @@ export function FaturaPreviewContent({
           </div>
         )}
 
+      {isCliente && partes.qtdTreinamentos > 0 ? (
+        <div className="space-y-1 px-5 pb-2 text-right text-sm text-[#0b1f4d]">
+          <p>Subtotal de exames: {formatCurrency(partes.exames)}</p>
+          <p>Subtotal de treinamentos: {formatCurrency(partes.treinamentos)}</p>
+        </div>
+      ) : null}
+
       <div className="flex justify-end border-t border-[#eef2f7] bg-[#f8fafc] px-5 py-3">
         <div className="flex overflow-hidden rounded-lg border border-[#dbeafe]">
           <div className="bg-[#dbeafe] px-4 py-2 text-xs font-bold text-navy">
@@ -395,7 +446,13 @@ export function FaturaPreviewContent({
               Observações
             </p>
             <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-[#64748b]">
-              <li>Valores referentes a exames ocupacionais no período.</li>
+              <li>
+                {composicao === "mista"
+                  ? "Valores referentes a exames ocupacionais e treinamentos no período."
+                  : composicao === "treinamentos"
+                    ? "Valores referentes a treinamentos no período."
+                    : "Valores referentes a exames ocupacionais no período."}
+              </li>
               <li>Pagamento conforme condições comerciais acordadas.</li>
               <li>Documento gerado pelo sistema Navarro Engenharia.</li>
             </ul>

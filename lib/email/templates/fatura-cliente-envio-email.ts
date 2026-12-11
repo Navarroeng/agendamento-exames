@@ -10,6 +10,11 @@ import {
 import { formatCurrency } from "@/lib/money";
 import { NAVARRO_DADOS_BANCARIOS } from "@/lib/navarro-pagamento";
 import type { FaturaComItens } from "@/lib/types";
+import {
+  assuntoFaturaCliente,
+  composicaoFatura,
+  textoEmailFatura,
+} from "@/lib/treinamento-financeiro";
 
 function escapeHtml(value: string): string {
   return value
@@ -20,19 +25,20 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** Assunto: Fatura de Exames Ocupacionais – [EMPRESA] – [COMPETÊNCIA] */
+/** Assunto acompanha o conteúdo: exames, treinamentos ou os dois. */
 export function buildAssuntoFaturaClienteEmail(
   fatura: Pick<
     FaturaComItens,
     "numero" | "referencia_nome" | "mes_referencia" | "periodo_inicio"
-  >
+  > & { fatura_itens?: FaturaComItens["fatura_itens"] }
 ): string {
   const empresa = String(fatura.referencia_nome ?? "").trim() || "Empresa";
   const competencia =
     competenciaLabelBRUpperFromFatura(fatura) ??
     mesReferenciaBRFromFatura(fatura) ??
     "—";
-  return `Fatura de Exames Ocupacionais – ${empresa} – ${competencia}`;
+  const assunto = assuntoFaturaCliente(composicaoFatura(fatura.fatura_itens ?? []));
+  return `${assunto} – ${empresa} – ${competencia}`;
 }
 
 export type FaturaClienteEnvioEmailParams = {
@@ -44,7 +50,7 @@ export type FaturaClienteEnvioEmailParams = {
     | "valor_total"
     | "mes_referencia"
     | "periodo_inicio"
-  >;
+  > & { fatura_itens?: FaturaComItens["fatura_itens"] };
   assetsBaseUrl?: string;
 };
 
@@ -92,6 +98,7 @@ export function buildFaturaClienteEnvioEmailHtml(
     formatDateIsoToBR(params.fatura.data_vencimento)
   );
   const valor = escapeHtml(formatCurrency(Number(params.fatura.valor_total)));
+  const servicos = textoEmailFatura(composicaoFatura(params.fatura.fatura_itens ?? []));
 
   const assetsBaseUrl =
     params.assetsBaseUrl?.trim() ||
@@ -159,7 +166,7 @@ export function buildFaturaClienteEnvioEmailHtml(
             <td class="email-padding" style="padding:28px 32px 8px;font-family:Arial,Helvetica,sans-serif;">
               <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:${BODY};">Olá,</p>
               <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:${BODY};">
-                Encaminhamos em anexo a fatura referente aos exames realizados no mês de <strong style="color:${NAVY};">${competencia}</strong>.
+                Encaminhamos em anexo a fatura referente aos ${servicos} no mês de <strong style="color:${NAVY};">${competencia}</strong>.
               </p>
               <p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:${BODY};">
                 O documento completo encontra-se anexado a este e-mail em formato PDF para sua conferência.

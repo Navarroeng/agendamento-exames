@@ -17,6 +17,10 @@ import {
   type CodigoErroTreinamentoNr,
   type SituacaoTreinamentoNr,
 } from "@/lib/gestao-plataforma-treinamentos";
+import {
+  podeAjustarValorTreinamento,
+  reaisTextoParaCentavos,
+} from "@/lib/treinamento-financeiro";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -232,6 +236,17 @@ export async function POST(request: Request) {
           : null,
       confirmarConclusao: Boolean(body.confirmarConclusao),
       requestId: body.requestId ? String(body.requestId) : null,
+      semCobranca: body.semCobranca === true,
+      motivoSemCobranca: body.motivoSemCobranca ? String(body.motivoSemCobranca) : null,
+      valorCobradoCentavos:
+        body.valorCobradoCentavos == null
+          ? null
+          : typeof body.valorCobradoCentavos === "number"
+            ? Math.round(body.valorCobradoCentavos)
+            : reaisTextoParaCentavos(String(body.valorCobradoCentavos)),
+      podeAjustarValor: podeAjustarValorTreinamento(staff.perfil),
+      usuarioNome: staff.actor.usuarioNome,
+      observacao: body.observacao ? String(body.observacao) : null,
     });
     if (!resultado.ok) {
       return erroJson(resultado.status, resultado.error, resultado.codigo);

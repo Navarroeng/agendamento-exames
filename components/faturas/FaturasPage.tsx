@@ -27,7 +27,7 @@ const PAGE_META: Record<
   cliente: {
     title: "Faturas Clientes",
     subtitle:
-      "Visualize o faturamento mensal por cliente, com valores em tempo real e status das faturas.",
+      "Faturamento mensal por cliente, com exames e treinamentos na mesma fatura.",
     icon: <IconReceipt size={20} />,
   },
   clinica: {
@@ -61,6 +61,7 @@ export function FaturasPage({ tipo }: FaturasPageProps) {
     abaSemVencimento,
     handleSemVencimento,
     handleClosePreview,
+    handleComposicaoFatura,
     handleSaveDraft,
     handleEmit,
     handleGeneratePdf,
@@ -208,6 +209,7 @@ export function FaturasPage({ tipo }: FaturasPageProps) {
         preview={preview}
         saving={saving}
         onClose={handleClosePreview}
+        onComposicao={handleComposicaoFatura}
         onSaveDraft={handleSaveDraft}
         onEmit={handleEmit}
         onGeneratePdf={handleGeneratePdf}

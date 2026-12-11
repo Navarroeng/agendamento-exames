@@ -25,6 +25,7 @@ import {
 } from "@/lib/clinica-fechamento";
 import { useClinicasList } from "@/hooks/useClinicasList";
 import { canReemitirFaturaCliente, faturaStatusPermitePagamento, mesReferenciaBRFromFatura } from "@/lib/fatura-reemissao";
+import { ehItemTreinamento } from "@/lib/treinamento-financeiro";
 import {
   EMPTY_FATURA_FILTERS,
   emptyHistoricoFiltersForTipo,
@@ -337,6 +338,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [preview, setPreview] = useState<FaturaPreviewState | null>(null);
   const previewRef = useRef<FaturaPreviewState | null>(null);
+  const faturaQueryAbertaRef = useRef(false);
   const [pagamentoOpen, setPagamentoOpen] = useState(false);
   const [pagamentoMode, setPagamentoMode] =
     useState<FaturaPagamentoModalMode>("registrar");
@@ -1081,17 +1083,27 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
 
       if (await bloquearFaturaDuplicada(tipo, referencia)) return;
 
+      const referenciaIdCliente =
+        tipo === "cliente"
+          ? resolveClienteFromCatalog(clientesCatalog, referencia)?.id ?? null
+          : null;
       const agsReferencia = filterAgendamentosDaReferenciaFatura(agendamentos, {
         mesReferencia: filters.mesReferencia,
         tipo,
         referenciaNome: referencia,
-        referenciaId:
-          tipo === "cliente"
-            ? resolveClienteFromCatalog(clientesCatalog, referencia)?.id
-            : null,
+        referenciaId: referenciaIdCliente,
         clientesCatalog,
       });
-      const itens = buildFaturaItensFromAgendamentos(agsReferencia, tipo);
+      const periodoCliente = parseMonthYearBRToIsoRange(filters.mesReferencia);
+      const itens =
+        tipo === "cliente" && referenciaIdCliente && periodoCliente
+          ? await obterItensFaturaClienteAtualizados({
+              referencia_nome: referencia,
+              referencia_id: referenciaIdCliente,
+              mes_referencia: null,
+              periodo_inicio: periodoCliente.inicio,
+            })
+          : buildFaturaItensFromAgendamentos(agsReferencia, tipo);
       if (itens.length === 0) {
         toast.error(NO_RECORDS_TOAST);
         return;
@@ -1109,6 +1121,16 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
               : null,
         }
       );
+      const exames = itens.filter((item) => !ehItemTreinamento(item));
+      const treinamentos = itens.filter((item) => ehItemTreinamento(item));
+      nextPreview.itens = itens;
+      nextPreview.referencia_id = nextPreview.referencia_id ?? referenciaIdCliente;
+      nextPreview.periodo_inicio = nextPreview.periodo_inicio ?? periodoCliente?.inicio ?? null;
+      nextPreview.periodo_fim = nextPreview.periodo_fim ?? periodoCliente?.fim ?? null;
+      nextPreview.candidatosExames = exames;
+      nextPreview.candidatosTreinamentos = treinamentos;
+      nextPreview.incluirExames = exames.length > 0;
+      nextPreview.incluirTreinamentos = treinamentos.length > 0;
       previewRef.current = nextPreview;
       setPreview(nextPreview);
       setPreviewOpen(true);
@@ -1197,6 +1219,8 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         status,
         gerado_por: geradoPor,
         itens: current.itens,
+        incluirExames: current.incluirExames,
+        incluirTreinamentos: current.incluirTreinamentos,
       }, auditOptions);
 
       const nextPreview = faturaComItensToPreview(saved, current.readonly);
@@ -1414,6 +1438,21 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
     setPreview(null);
   }, []);
 
+  const handleComposicaoFatura = useCallback((incluirExames: boolean, incluirTreinamentos: boolean) => {
+    const current = previewRef.current;
+    if (!current || current.readonly) return;
+    const exames = incluirExames ? current.candidatosExames ?? [] : [];
+    const treinamentos = incluirTreinamentos ? current.candidatosTreinamentos ?? [] : [];
+    const next = {
+      ...current,
+      incluirExames,
+      incluirTreinamentos,
+      itens: [...exames, ...treinamentos],
+    };
+    previewRef.current = next;
+    setPreview(next);
+  }, []);
+
   const handleSaveDraft = useCallback(async () => {
     const current = previewRef.current;
     if (!current || current.readonly) return;
@@ -1575,7 +1614,14 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         const itensAtualizados = await obterItensFaturaClienteAtualizados(
           fatura
         );
+        const exames = itensAtualizados.filter((item) => !ehItemTreinamento(item));
+        const treinamentos = itensAtualizados.filter((item) => ehItemTreinamento(item));
         nextPreview.itens = itensAtualizados;
+        nextPreview.candidatosExames = exames;
+        nextPreview.candidatosTreinamentos = treinamentos;
+        nextPreview.incluirExames = exames.length > 0;
+        nextPreview.incluirTreinamentos = treinamentos.length > 0;
+        nextPreview.readonly = false;
       }
 
       previewRef.current = nextPreview;
@@ -1588,6 +1634,14 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
       setSaving(false);
     }
   }, [faturas]);
+
+  useEffect(() => {
+    const id = searchParams.get("fatura")?.trim() ?? "";
+    if (!id || faturaQueryAbertaRef.current || loading || historicoLoading) return;
+    if (!faturas.some((fatura) => fatura.id === id)) return;
+    faturaQueryAbertaRef.current = true;
+    void handleVisualizar(id);
+  }, [faturas, handleVisualizar, historicoLoading, loading, searchParams]);
 
   const handleFaturaAtualizada = useCallback((updated: FaturaPreviewState) => {
     previewRef.current = updated;
@@ -2375,6 +2429,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
     handleHistoricoPageChange,
     handlePrevia,
     handleClosePreview,
+    handleComposicaoFatura,
     handleSaveDraft,
     handleEmit,
     handleGeneratePdf,

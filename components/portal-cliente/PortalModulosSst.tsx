@@ -129,7 +129,7 @@ export function PortalModulosSst({
 
         <ModuloShell
           id="faturas"
-          titulo="Faturas de Exames Ocupacionais"
+          titulo="Faturas"
           className="xl:col-span-2"
           iconeVariante={faturasIcone}
           badge={faturaBadge(faturasResumo)}
@@ -209,7 +209,7 @@ function FaturasConteudo({ resumo }: { resumo: PortalFaturasResumo | null }) {
   if (!resumo) {
     return (
       <p className="text-sm leading-relaxed text-[#94a3b8]">
-        Acompanhe as faturas dos exames ocupacionais, vencimentos e pagamentos.
+        Acompanhe as faturas de exames e treinamentos, vencimentos e pagamentos.
       </p>
     );
   }
