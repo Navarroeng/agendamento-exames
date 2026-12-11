@@ -11,6 +11,7 @@ import {
   decidirRevisaoTreinamentoAntigo,
   exibirSituacaoFinanceira,
   nomeColaboradorTreinamento,
+  treinamentoVisivelNaListagem,
   podeAjustarValorTreinamento,
   podeRevisarTreinamentoAntigo,
   precoCatalogoDefinido,
@@ -200,7 +201,9 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
         faturaStatus: fatura?.status ?? null,
         faturaPaga: fatura?.pago === true,
       });
-      if (row.vigente === false && situacao !== "cancelado") return null;
+      if (!treinamentoVisivelNaListagem({ vigente: row.vigente !== false, situacao })) {
+        return null;
+      }
       const valorCentavos =
         row.valor_cobrado_centavos == null ? null : Number(row.valor_cobrado_centavos);
       const preco = precoCatalogo.get(texto(row.curso_id)) ?? null;
