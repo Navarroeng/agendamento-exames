@@ -18,6 +18,7 @@ import {
 import {
   CertificadoPdfError,
   gerarPdfCertificadoNr,
+  RECURSOS_PRIVADOS_CERTIFICADO_NR,
   RECURSOS_PUBLICOS_CERTIFICADO_NR,
 } from "../lib/certificado-nr-pdf";
 import type { SnapshotCertificadoNr } from "../lib/gestao-plataforma-treinamentos";
@@ -88,6 +89,12 @@ async function main() {
     const achado = rastreados.find((p) => normalizar(p) === normalizar(origem));
     if (!achado) ausentes.push(`public/${recurso}`);
     else copiar.push({ origem: achado, relativo: join("public", recurso) });
+  }
+  for (const recurso of RECURSOS_PRIVADOS_CERTIFICADO_NR) {
+    const origem = resolve(RAIZ, recurso);
+    const achado = rastreados.find((p) => normalizar(p) === normalizar(origem));
+    if (!achado) ausentes.push(recurso);
+    else copiar.push({ origem: achado, relativo: recurso });
   }
   console.log(`Rota rastreia ${rastreados.length} arquivos.`);
   for (const item of copiar) console.log(`  ok  ${item.relativo}`);

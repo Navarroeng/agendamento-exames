@@ -680,6 +680,22 @@ async function main() {
   assert.match(rotaTreinamentos, /"Content-Disposition":/);
   assert.match(rotaTreinamentos, /baixarArquivoTreinamento\(/);
 
+  const rotaArquivoAmigavel = readFileSync(
+    join(process.cwd(), "app/api/gestao-plataformas/treinamentos/[id]/[kind]/[arquivo]/route.ts"),
+    "utf8"
+  );
+  assert.match(rotaArquivoAmigavel, /requireClientesStaffActor\(/);
+  assert.match(rotaArquivoAmigavel, /baixarArquivoTreinamento\(/);
+  assert.match(rotaArquivoAmigavel, /contentDispositionCertificado\(/);
+
+  // Prévia no modal nunca deve usar blob: com UUID (senão o viewer nativo perde o nome amigável).
+  const fichaViewer = readFileSync(
+    join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
+    "utf8"
+  );
+  assert.doesNotMatch(fichaViewer, /URL\.createObjectURL\(/);
+  assert.match(fichaViewer, /urlEntregaArquivo\(/);
+
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
   console.log(`PDF de conferência (docs): ${caminhoDocs}`);
