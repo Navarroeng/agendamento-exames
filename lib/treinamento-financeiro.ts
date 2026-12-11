@@ -4,6 +4,7 @@
  * A situação de pagamento vem da fatura vinculada.
  */
 
+import { formatCurrency } from "@/lib/money";
 import { isPerfilAdmin, isPerfilStaffNavarro, type PerfilUsuarioTipo } from "@/lib/permissions";
 import type { FaturaItemInsert, FaturaStatus } from "@/lib/types";
 
@@ -36,6 +37,90 @@ export const ROTULO_SITUACAO_FINANCEIRA: Record<SituacaoFinanceiraExibicao, stri
   ja_cobrado: "Já cobrado",
   cancelado: "Cancelado",
 };
+
+export const COLABORADOR_NAO_IDENTIFICADO = "Colaborador não identificado";
+
+/**
+ * Nome da coluna e do filtro. Usa o nome gravado no registro.
+ * Sem ele, só o cadastro da mesma empresa com o mesmo ID. O snapshot do
+ * certificado entra por último, porque também foi gravado nesse registro.
+ */
+export function nomeColaboradorTreinamento(input: {
+  nomeGravado?: string | null;
+  colaboradorId?: string | null;
+  nomePorId?: ReadonlyMap<string, string> | null;
+  nomeNoSnapshot?: string | null;
+}): string {
+  const gravado = String(input.nomeGravado ?? "").trim();
+  if (gravado) return gravado;
+  const id = String(input.colaboradorId ?? "").trim();
+  const peloId = id ? String(input.nomePorId?.get(id) ?? "").trim() : "";
+  if (peloId) return peloId;
+  const noRegistro = String(input.nomeNoSnapshot ?? "").trim();
+  return noRegistro || COLABORADOR_NAO_IDENTIFICADO;
+}
+
+export function rotuloValorTreinamento(input: {
+  situacao: SituacaoFinanceiraExibicao;
+  valorCentavos: number | null;
+  sugestaoCentavos?: number | null;
+}): { texto: string; entraNoTotal: boolean } {
+  if (input.situacao === "sem_cobranca") {
+    return { texto: "Sem cobrança", entraNoTotal: false };
+  }
+  if (input.situacao === "a_revisar") {
+    if (precoCatalogoDefinido(input.sugestaoCentavos)) {
+      return {
+        texto: `Sugestão: ${formatCurrency((input.sugestaoCentavos as number) / 100)}`,
+        entraNoTotal: false,
+      };
+    }
+    return { texto: "A definir", entraNoTotal: false };
+  }
+  if (input.valorCentavos != null && Number.isFinite(input.valorCentavos) && input.valorCentavos > 0) {
+    return {
+      texto: formatCurrency(input.valorCentavos / 100),
+      entraNoTotal: input.situacao !== "cancelado",
+    };
+  }
+  return { texto: "—", entraNoTotal: false };
+}
+
+/** Mantém o menu de ⋯ dentro da tela, inclusive quando a coluna fica na borda direita. */
+export function posicaoMenuAcoes(input: {
+  top: number;
+  right: number;
+  bottom: number;
+  larguraViewport: number;
+  alturaViewport: number;
+  larguraMenu?: number;
+  alturaMenu?: number;
+}): { top: number; left: number } {
+  const largura = input.larguraMenu ?? 176;
+  const altura = input.alturaMenu ?? 148;
+  const left = Math.max(8, Math.min(input.right - largura, input.larguraViewport - largura - 8));
+  const abaixo = input.bottom + 4;
+  const top =
+    abaixo + altura > input.alturaViewport ? Math.max(8, input.top - altura - 4) : abaixo;
+  return { top, left };
+}
+
+export function resumirValoresListagem(
+  itens: { situacao: SituacaoFinanceiraExibicao; valorCentavos: number | null }[]
+): { valorCentavos: number; aRevisar: number } {
+  let valorCentavos = 0;
+  let aRevisar = 0;
+  for (const item of itens) {
+    if (item.situacao === "a_revisar") {
+      aRevisar += 1;
+      continue;
+    }
+    if (rotuloValorTreinamento(item).entraNoTotal && item.valorCentavos) {
+      valorCentavos += item.valorCentavos;
+    }
+  }
+  return { valorCentavos, aRevisar };
+}
 
 export const FATURA_TREINAMENTO_VINCULADA_MSG =
   "Este treinamento está vinculado a uma fatura. Cancele ou reabra a emissão da fatura antes de alterar o valor ou remover o treinamento. A fatura e o histórico não são apagados.";
@@ -450,6 +535,8 @@ export type TreinamentoListaItem = {
   nomeTreinamento: string;
   dataRealizacao: string | null;
   valorCentavos: number | null;
+  /** Preço do catálogo só para exibição e pré-preenchimento. Não é cobrança. */
+  sugestaoCentavos: number | null;
   situacao: SituacaoFinanceiraExibicao;
   faturaId: string | null;
   faturaNumero: string | null;

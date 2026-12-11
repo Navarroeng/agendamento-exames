@@ -7,9 +7,14 @@ import { readFileSync } from "node:fs";
 import { montarResultadoPrevistoMes } from "../lib/dashboard-gerencial";
 import {
   composicaoFatura,
+  COLABORADOR_NAO_IDENTIFICADO,
   decidirFinanceiroNovoTreinamento,
   decidirRevisaoTreinamentoAntigo,
   exibirSituacaoFinanceira,
+  nomeColaboradorTreinamento,
+  posicaoMenuAcoes,
+  resumirValoresListagem,
+  rotuloValorTreinamento,
   itemFaturaDeTreinamento,
   precoCatalogoDefinido,
   reaisTextoParaCentavos,
@@ -290,6 +295,98 @@ run("migration reserva o treinamento na mesma transação da fatura", () => {
   assert.match(sql, /situacao_financeira = 'pendente'/);
   assert.match(sql, /a_revisar/);
   assert.match(sql, /on delete restrict/i);
+});
+
+run("nome do colaborador usa o ID exato e o filtro enxerga o mesmo texto", () => {
+  const cadastro = new Map<string, string>([
+    ["52998224725", "Francisco Oliveira da Silva"],
+    ["111", "Ana"],
+  ]);
+  assert.equal(
+    nomeColaboradorTreinamento({
+      nomeGravado: "",
+      colaboradorId: "52998224725",
+      nomePorId: cadastro,
+    }),
+    "Francisco Oliveira da Silva"
+  );
+  assert.equal(
+    nomeColaboradorTreinamento({
+      nomeGravado: "Maria Souza",
+      colaboradorId: "52998224725",
+      nomePorId: cadastro,
+    }),
+    "Maria Souza"
+  );
+  assert.equal(
+    nomeColaboradorTreinamento({
+      nomeGravado: "",
+      colaboradorId: "5299822472",
+      nomePorId: cadastro,
+      nomeNoSnapshot: "",
+    }),
+    COLABORADOR_NAO_IDENTIFICADO
+  );
+  const exibido = nomeColaboradorTreinamento({
+    nomeGravado: null,
+    colaboradorId: "outro",
+    nomePorId: cadastro,
+    nomeNoSnapshot: "Pedro Alves",
+  });
+  assert.equal(exibido, "Pedro Alves");
+  assert.equal(exibido.toLocaleLowerCase("pt-BR").includes("pedro"), true);
+});
+
+run("sugestão de preço não entra no total nem vira cobrança", () => {
+  const antigo = rotuloValorTreinamento({
+    situacao: "a_revisar",
+    valorCentavos: null,
+    sugestaoCentavos: 20000,
+  });
+  assert.equal(antigo.texto, "Sugestão: R$ 200,00");
+  assert.equal(antigo.entraNoTotal, false);
+  assert.equal(
+    rotuloValorTreinamento({ situacao: "a_revisar", valorCentavos: null, sugestaoCentavos: 0 }).texto,
+    "A definir"
+  );
+  assert.equal(
+    rotuloValorTreinamento({ situacao: "sem_cobranca", valorCentavos: null }).texto,
+    "Sem cobrança"
+  );
+  const novo = rotuloValorTreinamento({
+    situacao: "pendente",
+    valorCentavos: 18000,
+    sugestaoCentavos: 20000,
+  });
+  assert.equal(novo.texto, "R$ 180,00");
+  assert.equal(novo.entraNoTotal, true);
+  const resumo = resumirValoresListagem([
+    { situacao: "a_revisar", valorCentavos: null },
+    { situacao: "pendente", valorCentavos: 18000 },
+    { situacao: "sem_cobranca", valorCentavos: null },
+  ]);
+  assert.equal(resumo.valorCentavos, 18000);
+  assert.equal(resumo.aRevisar, 1);
+});
+
+run("menu de ações cabe em tela estreita", () => {
+  const estreita = posicaoMenuAcoes({
+    top: 40,
+    right: 310,
+    bottom: 68,
+    larguraViewport: 320,
+    alturaViewport: 640,
+  });
+  assert.ok(estreita.left >= 8);
+  assert.ok(estreita.left + 176 <= 320 - 8);
+  const baixa = posicaoMenuAcoes({
+    top: 560,
+    right: 300,
+    bottom: 588,
+    larguraViewport: 320,
+    alturaViewport: 640,
+  });
+  assert.ok(baixa.top + 148 <= 640);
 });
 
 console.log("test-treinamento-financeiro: ok");

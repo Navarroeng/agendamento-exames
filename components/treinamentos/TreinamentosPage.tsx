@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { GestaoCursosAba } from "@/components/gestao-plataformas/GestaoCursosAba";
 import { AppShell } from "@/components/layout/AppShell";
@@ -9,6 +10,8 @@ import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { formatCurrency } from "@/lib/money";
 import {
   precoCatalogoDefinido,
+  posicaoMenuAcoes,
+  rotuloValorTreinamento,
   ROTULO_SITUACAO_FINANCEIRA,
   type SituacaoFinanceiraExibicao,
   type TreinamentoListaItem,
@@ -49,6 +52,10 @@ function centavosTexto(centavos: number | null): string {
   return formatCurrency(centavos / 100);
 }
 
+function reaisDoCatalogo(centavos: number): string {
+  return (centavos / 100).toFixed(2).replace(".", ",");
+}
+
 export function TreinamentosPage() {
   const [aba, setAba] = useState<"lista" | "catalogo">("lista");
   const [itens, setItens] = useState<TreinamentoListaItem[]>([]);
@@ -56,6 +63,7 @@ export function TreinamentosPage() {
   const [pagina, setPagina] = useState(1);
   const [paginas, setPaginas] = useState(1);
   const [valorCentavos, setValorCentavos] = useState(0);
+  const [aRevisar, setARevisar] = useState(0);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [empresas, setEmpresas] = useState<EmpresaOpcao[]>([]);
@@ -93,7 +101,7 @@ export function TreinamentosPage() {
         total?: number;
         pagina?: number;
         paginas?: number;
-        totais?: { valorCentavos: number };
+        totais?: { valorCentavos: number; aRevisar?: number };
       };
       if (!resposta.ok) {
         setErro(json.error || "Não foi possível carregar os treinamentos.");
@@ -105,6 +113,7 @@ export function TreinamentosPage() {
       setPagina(json.pagina ?? 1);
       setPaginas(json.paginas ?? 1);
       setValorCentavos(json.totais?.valorCentavos ?? 0);
+      setARevisar(json.totais?.aRevisar ?? 0);
     } catch {
       setErro("Não foi possível carregar os treinamentos.");
     } finally {
@@ -225,6 +234,9 @@ export function TreinamentosPage() {
 
           <p className="text-sm text-[#0b1f4d]">
             {total} treinamento(s) · {centavosTexto(valorCentavos)} nos resultados filtrados
+            {aRevisar > 0
+              ? ` · ${aRevisar} a revisar, fora deste total`
+              : ""}
           </p>
 
           <div className="overflow-x-auto rounded-2xl border border-[#e8edf5] bg-white">
@@ -248,7 +260,7 @@ export function TreinamentosPage() {
                     <td className="px-3 py-2">{item.empresaNome}</td>
                     <td className="px-3 py-2">{item.colaboradorNome}</td>
                     <td className="px-3 py-2">{item.codigoNr ? `${item.codigoNr} — ${item.nomeTreinamento}` : item.nomeTreinamento}</td>
-                    <td className="px-3 py-2">{centavosTexto(item.valorCentavos)}</td>
+                    <td className="px-3 py-2">{rotuloValorTreinamento(item).texto}</td>
                     <td className="px-3 py-2">{ROTULO_SITUACAO_FINANCEIRA[item.situacao]}</td>
                     <td className="px-3 py-2">
                       {item.faturaId && item.faturaNumero ? (
@@ -342,6 +354,10 @@ function AcoesLinha({
   }
 
   async function remover() {
+    const confirmou = window.confirm(
+      "Remover treinamento?\n\nO treinamento será removido da ficha deste colaborador e os certificados vinculados deixarão de estar disponíveis no sistema. Deseja continuar?"
+    );
+    if (!confirmou) return;
     const resposta = await fetch("/api/treinamentos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -355,23 +371,142 @@ function AcoesLinha({
     onMudou();
   }
 
+  const podeRemover = item.situacao !== "faturado" && item.situacao !== "pago";
+
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className="text-xs font-semibold text-[#1d4ed8]" onClick={() => void emitir(false)}>Certificado</button>
-        {item.numeroCertificado ? (
-          <button type="button" className="text-xs font-semibold text-[#1d4ed8]" onClick={() => void emitir(true)}>Reemitir</button>
-        ) : null}
-        <a className="text-xs font-semibold text-[#1d4ed8]" href={`/api/treinamentos?download=${item.id}&kind=gerado`}>PDF</a>
-        {item.situacao !== "faturado" && item.situacao !== "pago" ? (
-          <button type="button" className="text-xs font-semibold text-red-700" onClick={() => void remover()}>Remover</button>
-        ) : null}
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex items-center gap-2">
         {item.situacao === "a_revisar" && podeRevisar ? (
-          <button type="button" className="text-xs font-semibold text-[#92400e]" onClick={() => onRevisar(item)}>Revisar</button>
+          <button
+            type="button"
+            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-semibold text-[#92400e]"
+            onClick={() => onRevisar(item)}
+          >
+            Revisar
+          </button>
         ) : null}
+        <MenuAcoesTreinamento
+          podeRemover={podeRemover}
+          podeReemitir={Boolean(item.numeroCertificado)}
+          downloadHref={`/api/treinamentos?download=${item.id}&kind=gerado`}
+          onCertificado={() => void emitir(false)}
+          onReemitir={() => void emitir(true)}
+          onRemover={() => void remover()}
+        />
       </div>
       {mensagem ? <p className="max-w-[16rem] text-xs text-red-700">{mensagem}</p> : null}
     </div>
+  );
+}
+
+function MenuAcoesTreinamento({
+  podeRemover,
+  podeReemitir,
+  downloadHref,
+  onCertificado,
+  onReemitir,
+  onRemover,
+}: {
+  podeRemover: boolean;
+  podeReemitir: boolean;
+  downloadHref: string;
+  onCertificado: () => void;
+  onReemitir: () => void;
+  onRemover: () => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [posicao, setPosicao] = useState({ top: 0, left: 0 });
+  const botaoRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  function posicionar() {
+    const rect = botaoRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPosicao(
+      posicaoMenuAcoes({
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        larguraViewport: window.innerWidth,
+        alturaViewport: window.innerHeight,
+      })
+    );
+  }
+
+  useEffect(() => {
+    if (!aberto) return;
+    function fora(event: MouseEvent) {
+      const alvo = event.target as Node;
+      if (menuRef.current?.contains(alvo) || botaoRef.current?.contains(alvo)) return;
+      setAberto(false);
+    }
+    function fechar() {
+      setAberto(false);
+    }
+    document.addEventListener("mousedown", fora);
+    window.addEventListener("resize", fechar);
+    window.addEventListener("scroll", fechar, true);
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      window.removeEventListener("resize", fechar);
+      window.removeEventListener("scroll", fechar, true);
+    };
+  }, [aberto]);
+
+  function abrir() {
+    posicionar();
+    setAberto((atual) => !atual);
+  }
+
+  const menu = aberto ? (
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label="Ações do treinamento"
+      className="fixed z-[90] min-w-[176px] overflow-hidden rounded-[10px] border border-[#e8edf5] bg-white py-1 shadow-[0_10px_30px_rgba(15,23,42,0.12)]"
+      style={{ top: posicao.top, left: posicao.left }}
+    >
+      <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-left text-[11px] font-medium text-[#475569] hover:bg-[#f0f4ff] hover:text-brand-blue" onClick={() => { setAberto(false); onCertificado(); }}>
+        Certificado
+      </button>
+      {podeReemitir ? (
+        <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-left text-[11px] font-medium text-[#475569] hover:bg-[#f0f4ff] hover:text-brand-blue" onClick={() => { setAberto(false); onReemitir(); }}>
+          Reemitir PDF
+        </button>
+      ) : null}
+      <a role="menuitem" className="block w-full px-3 py-1.5 text-left text-[11px] font-medium text-[#475569] hover:bg-[#f0f4ff] hover:text-brand-blue" href={downloadHref} onClick={() => setAberto(false)}>
+        PDF
+      </a>
+      {podeRemover ? (
+        <>
+          <div className="my-1 border-t border-[#eef2f7]" />
+          <button type="button" role="menuitem" className="block w-full px-3 py-1.5 text-left text-[11px] font-medium text-brand-red hover:bg-brand-red-soft" onClick={() => { setAberto(false); onRemover(); }}>
+            Remover
+          </button>
+        </>
+      ) : null}
+    </div>
+  ) : null;
+
+  return (
+    <>
+      <button
+        ref={botaoRef}
+        type="button"
+        className={`grid h-7 w-7 place-items-center rounded-[8px] border text-base font-bold leading-none transition-all duration-150 ${
+          aberto
+            ? "border-brand-blue/30 bg-brand-blue-soft text-brand-blue"
+            : "border-[#e2e8f0] bg-white text-[#64748b] hover:border-[#cbd5e1] hover:bg-[#f8fafc] hover:text-navy"
+        }`}
+        aria-label="Ações do treinamento"
+        aria-expanded={aberto}
+        aria-haspopup="menu"
+        onClick={abrir}
+      >
+        ⋯
+      </button>
+      {menu && typeof document !== "undefined" ? createPortal(menu, document.body) : null}
+    </>
   );
 }
 
@@ -546,7 +681,9 @@ function ModalRevisao({
   onSalvo: () => void;
 }) {
   const [decisao, setDecisao] = useState<"liberar" | "sem_cobranca" | "ja_cobrado">("liberar");
-  const [valor, setValor] = useState("");
+  const [valor, setValor] = useState(
+    item.sugestaoCentavos != null ? reaisDoCatalogo(item.sugestaoCentavos) : ""
+  );
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -573,7 +710,11 @@ function ModalRevisao({
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" role="dialog" aria-modal="true">
         <h2 className="text-lg font-bold text-[#0b1f4d]">Revisar cobrança</h2>
         <p className="mt-1 text-sm text-slate-600">{item.colaboradorNome} · {item.nomeTreinamento}</p>
-        <p className="mt-2 text-xs text-slate-500">O preço atual do catálogo não é aplicado sozinho. Defina o valor da época, marque sem cobrança ou registre que já foi cobrado.</p>
+        <p className="mt-2 text-xs text-slate-500">
+          {item.sugestaoCentavos != null
+            ? `Sugestão do catálogo: ${formatCurrency(item.sugestaoCentavos / 100)}. Ela só vira cobrança quando você salvar a revisão.`
+            : "O catálogo não tem preço para este treinamento. Defina o valor da época, marque sem cobrança ou registre que já foi cobrado."}
+        </p>
         <div className="mt-4 grid gap-3">
           <select className="field-input" value={decisao} onChange={(event) => setDecisao(event.target.value as typeof decisao)}>
             <option value="liberar">Definir valor e liberar para faturamento</option>
