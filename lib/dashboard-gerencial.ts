@@ -159,6 +159,7 @@ export interface ResumoMensalidadesReceber {
 export interface ResultadoPrevistoMes {
   periodo: string;
   exames: number;
+  treinamentos: number;
   mensalidades: number;
   /** Null quando o pagamento à vista não pode ser apurado. Zero é ausência confirmada. */
   avista: number | null;
@@ -861,22 +862,26 @@ export function montarResultadoPrevistoMes(params: {
   ano: number;
   mes: number;
   exames: number;
+  treinamentos?: number;
   mensalidades: number;
   custos: number;
   avista: number | null;
   contratosAntigos?: number;
 }): ResultadoPrevistoMes {
   const exames = centavosDeReais(params.exames);
+  const treinamentos = centavosDeReais(params.treinamentos ?? 0);
   const mensalidades = centavosDeReais(params.mensalidades);
   const custos = centavosDeReais(params.custos);
   const avista =
     params.avista == null ? null : centavosDeReais(params.avista);
   const contratosAntigos = centavosDeReais(params.contratosAntigos ?? 0);
-  const entradas = exames + mensalidades + (avista ?? 0) + contratosAntigos;
+  const entradas =
+    exames + treinamentos + mensalidades + (avista ?? 0) + contratosAntigos;
   const parcial = avista == null;
   return {
     periodo: `${MESES_PT[params.mes - 1]}/${params.ano}`,
     exames: reaisDeCentavos(exames),
+    treinamentos: reaisDeCentavos(treinamentos),
     mensalidades: reaisDeCentavos(mensalidades),
     avista: avista == null ? null : reaisDeCentavos(avista),
     contratosAntigos: reaisDeCentavos(contratosAntigos),

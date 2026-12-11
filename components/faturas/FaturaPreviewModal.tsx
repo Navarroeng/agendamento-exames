@@ -12,6 +12,7 @@ interface FaturaPreviewModalProps {
   preview: FaturaPreviewState | null;
   saving: boolean;
   onClose: () => void;
+  onComposicao?: (incluirExames: boolean, incluirTreinamentos: boolean) => void;
   onSaveDraft: () => void | Promise<void>;
   onEmit: () => void | Promise<void>;
   onGeneratePdf: () => void | Promise<void>;
@@ -26,6 +27,7 @@ export function FaturaPreviewModal({
   preview,
   saving,
   onClose,
+  onComposicao,
   onSaveDraft,
   onEmit,
   onGeneratePdf,
@@ -112,6 +114,7 @@ export function FaturaPreviewModal({
         showClinica={preview.tipo === "cliente"}
         auditOptions={auditOptions}
         onFaturaAtualizada={onFaturaAtualizada}
+        onComposicao={onComposicao}
         onAbrirFaturaRelacionada={onAbrirFaturaRelacionada}
         onVerFaturaClinica={onVerFaturaClinica}
       />

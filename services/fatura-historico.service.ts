@@ -21,6 +21,10 @@ import {
   type AuditoriaUsuarioContext,
 } from "@/lib/auditoria";
 import { formatCurrency } from "@/lib/money";
+import {
+  ehItemTreinamento,
+  itemFaturaDeTreinamento,
+} from "@/lib/treinamento-financeiro";
 import { lerPorIdentificadores, lerTodosOsLotes } from "@/lib/consulta-lotes";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -146,6 +150,8 @@ interface SalvarFaturaInput {
   status: FaturaStatus;
   gerado_por: string;
   itens: FaturaItemInsert[];
+  incluirExames?: boolean;
+  incluirTreinamentos?: boolean;
   /** Reemissão: número da fatura substituída de origem. */
   reemitida_de_fatura_numero?: string | null;
   fatura_origem_id?: string | null;
@@ -192,11 +198,19 @@ async function validarItensFaturaElegiveis(
     throw new Error(FATURA_SEM_ELEGIVEIS_MSG);
   }
 
-  if (itens.some((item) => !item.agendamento_id)) {
+  const treinamentos = itens.filter((item) => ehItemTreinamento(item));
+  const exames = itens.filter((item) => !ehItemTreinamento(item));
+  if (exames.some((item) => !item.agendamento_id)) {
     throw new Error(FATURA_AGENDAMENTO_NAO_ELEGIVEL_MSG);
   }
+  if (treinamentos.some((item) => !item.treinamento_id || Number(item.valor_total) < 1)) {
+    throw new Error("Há treinamento pendente sem valor definido para esta fatura.");
+  }
+  if (exames.length === 0) {
+    return treinamentos;
+  }
 
-  const ids = Array.from(new Set(itens.map((item) => item.agendamento_id!)));
+  const ids = Array.from(new Set(exames.map((item) => item.agendamento_id!)));
   const supabase = createClient();
 
   const data = await lerPorIdentificadores(ids, async (grupo, from, to) => {
@@ -222,18 +236,18 @@ async function validarItensFaturaElegiveis(
     throw new Error(FATURA_AGENDAMENTO_NAO_ELEGIVEL_MSG);
   }
 
-  const itensFaturaveis = itens.filter((item) =>
+  const itensFaturaveis = exames.filter((item) =>
     isExameFaturavel({
       status: statusById.get(item.agendamento_id!),
       valor: Number(item.valor_unitario),
     })
   );
 
-  if (itensFaturaveis.length === 0) {
+  if (itensFaturaveis.length === 0 && treinamentos.length === 0) {
     throw new Error(FATURA_SEM_VALOR_COMPETENCIA_MSG);
   }
 
-  return itensFaturaveis;
+  return [...itensFaturaveis, ...treinamentos];
 }
 
 async function listarClientesCatalogFatura(): Promise<ClienteCatalogItem[]> {
@@ -250,9 +264,49 @@ async function listarClientesCatalogFatura(): Promise<ClienteCatalogItem[]> {
   });
 }
 
+async function listarItensTreinamentoPendentes(
+  clienteId: string,
+  inicio: string,
+  fim: string,
+  clienteNome: string
+): Promise<FaturaItemInsert[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("gestao_plataforma_treinamentos")
+    .select(
+      "id, colaborador_nome, codigo_nr, nome_treinamento, data_inicio, valor_cobrado_centavos, situacao_financeira, vigente, fatura_ativa_id"
+    )
+    .eq("cliente_id", clienteId)
+    .eq("situacao_financeira", "pendente")
+    .eq("vigente", true)
+    .is("fatura_ativa_id", null)
+    .gte("data_inicio", inicio)
+    .lte("data_inicio", fim);
+  if (error) {
+    if (/situacao_financeira|fatura_ativa_id|schema cache|column/i.test(error.message)) {
+      return [];
+    }
+    throw error;
+  }
+  return (data ?? [])
+    .filter((row) => row.data_inicio && Number(row.valor_cobrado_centavos) >= 100)
+    .map((row) =>
+      itemFaturaDeTreinamento({
+        treinamentoId: String(row.id),
+        dataRealizacao: String(row.data_inicio).slice(0, 10),
+        colaboradorNome: String(row.colaborador_nome ?? ""),
+        clienteNome,
+        codigoNr: row.codigo_nr ? String(row.codigo_nr) : null,
+        nomeTreinamento: String(row.nome_treinamento ?? "Treinamento"),
+        valorCentavos: Number(row.valor_cobrado_centavos),
+      })
+    );
+}
+
 /** Busca agendamentos atuais e reconstrói itens oficiais da fatura cliente. */
 export async function obterItensFaturaClienteAtualizados(
-  fatura: FaturaClienteItensSource
+  fatura: FaturaClienteItensSource,
+  opcoes?: { incluirExames?: boolean; incluirTreinamentos?: boolean }
 ): Promise<FaturaItemInsert[]> {
   const mesBR = mesReferenciaBRFromFatura(fatura);
   if (!mesBR) return [];
@@ -267,10 +321,86 @@ export async function obterItensFaturaClienteAtualizados(
     resolveClienteFromCatalog(catalog, fatura.referencia_nome)?.id ||
     null;
 
-  return rebuildItensFaturaClienteFromAgendamentos(
-    { ...fatura, referencia_id: referenciaId },
-    agendamentos,
-    catalog
+  const exames =
+    opcoes?.incluirExames === false
+      ? []
+      : rebuildItensFaturaClienteFromAgendamentos(
+          { ...fatura, referencia_id: referenciaId },
+          agendamentos,
+          catalog
+        );
+
+  const inicio = fatura.periodo_inicio?.slice(0, 10) ?? null;
+  const fimInformado = (fatura as { periodo_fim?: string | null }).periodo_fim?.slice(0, 10);
+  const fim = fimInformado || (inicio ? fimDoMes(inicio) : null);
+  const treinamentos =
+    opcoes?.incluirTreinamentos === false || !referenciaId || !inicio || !fim
+      ? []
+      : await listarItensTreinamentoPendentes(
+          referenciaId,
+          inicio,
+          fim,
+          fatura.referencia_nome
+        );
+
+  return [...exames, ...treinamentos].sort((a, b) => {
+    const data = a.data_agendamento.localeCompare(b.data_agendamento);
+    if (data !== 0) return data;
+    return a.colaborador.localeCompare(b.colaborador);
+  });
+}
+
+function fimDoMes(inicio: string): string {
+  const [ano, mes] = inicio.slice(0, 10).split("-").map(Number);
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}`;
+}
+
+async function tentarSalvarFaturaClienteAtomica(
+  supabase: ReturnType<typeof createClient>,
+  payload: {
+    faturaId: string | null;
+    numero: string | null;
+    referencia_nome: string;
+    referencia_id: string | null;
+    periodo_inicio: string | null;
+    periodo_fim: string | null;
+    mes_referencia: string | null;
+    data_vencimento: string;
+    status: string;
+    gerado_por: string;
+    itens: FaturaItemInsert[];
+    fatura_origem_id: string | null;
+  }
+): Promise<string | "FALLBACK"> {
+  const { data, error } = await supabase.rpc("salvar_fatura_cliente_atomica", {
+    p: {
+      fatura_id: payload.faturaId,
+      numero: payload.numero,
+      referencia_nome: payload.referencia_nome,
+      referencia_id: payload.referencia_id,
+      periodo_inicio: payload.periodo_inicio,
+      periodo_fim: payload.periodo_fim,
+      mes_referencia: payload.mes_referencia,
+      data_vencimento: payload.data_vencimento,
+      status: payload.status,
+      gerado_por: payload.gerado_por,
+      fatura_origem_id: payload.fatura_origem_id,
+      itens: payload.itens,
+    },
+  });
+  if (!error && data) return String(data);
+  const ausente =
+    Boolean(error) &&
+    /salvar_fatura_cliente_atomica|schema cache|PGRST202|Could not find the function/i.test(
+      error?.message ?? ""
+    );
+  if (ausente && !payload.itens.some((item) => ehItemTreinamento(item))) {
+    return "FALLBACK";
+  }
+  throw new Error(
+    error?.message ||
+      "Não foi possível emitir a fatura. Nada foi gravado de forma parcial."
   );
 }
 
@@ -324,13 +454,19 @@ export async function salvarFatura(
       existing
     )
   ) {
-    const source: FaturaClienteItensSource = existing ?? {
-      referencia_nome: input.referencia_nome,
-      referencia_id: input.referencia_id ?? null,
-      mes_referencia: mesReferencia,
-      periodo_inicio: input.periodo_inicio,
+    const source: FaturaClienteItensSource & { periodo_fim?: string | null } = {
+      ...(existing ?? {
+        referencia_nome: input.referencia_nome,
+        referencia_id: input.referencia_id ?? null,
+        mes_referencia: mesReferencia,
+        periodo_inicio: input.periodo_inicio,
+      }),
+      periodo_fim: existing?.periodo_fim ?? input.periodo_fim,
     };
-    itensInput = await obterItensFaturaClienteAtualizados(source);
+    itensInput = await obterItensFaturaClienteAtualizados(source, {
+      incluirExames: input.incluirExames,
+      incluirTreinamentos: input.incluirTreinamentos,
+    });
   }
 
   const itens = await validarItensFaturaElegiveis(itensInput);
@@ -354,6 +490,46 @@ export async function salvarFatura(
   }
 
   const supabase = createClient();
+
+  if (
+    input.tipo === "cliente" &&
+    (input.status === "rascunho" || input.status === "emitida")
+  ) {
+    const numero = input.faturaId ? null : await gerarNumeroFatura("cliente");
+    const atomica = await tentarSalvarFaturaClienteAtomica(supabase, {
+      faturaId: input.faturaId ?? null,
+      numero,
+      referencia_nome: input.referencia_nome,
+      referencia_id: input.referencia_id ?? null,
+      periodo_inicio: input.periodo_inicio,
+      periodo_fim: input.periodo_fim,
+      mes_referencia: mesReferencia,
+      data_vencimento: input.data_vencimento,
+      status: input.status,
+      gerado_por: input.gerado_por,
+      itens,
+      fatura_origem_id: input.fatura_origem_id ?? null,
+    });
+    if (atomica !== "FALLBACK") {
+      const saved = await buscarFaturaComItens(atomica);
+      if (!saved) throw new Error("Erro ao carregar fatura criada.");
+      const usuario =
+        auditOptions?.auditContext?.usuarioNome?.trim() || input.gerado_por;
+      const acao =
+        input.status === "emitida"
+          ? AUDITORIA_ACOES.fatura_emitida
+          : AUDITORIA_ACOES.fatura_criada;
+      await auditarFatura(auditOptions, {
+        tipo: "cliente",
+        acao,
+        registroId: saved.id,
+        registroNome: saved.numero,
+        descricao: `${usuario} ${input.status === "emitida" ? "emitiu" : "salvou"} a fatura ${saved.numero} da empresa ${saved.referencia_nome} (${formatCurrency(saved.valor_total)}).`,
+        dadosDepois: { valor_total: saved.valor_total, status: saved.status },
+      });
+      return saved;
+    }
+  }
 
   if (input.faturaId) {
     if (!existing) throw new Error("Fatura não encontrada.");
@@ -1200,40 +1376,61 @@ export async function reabrirEmissaoFaturaCliente(
     );
   }
 
-  const mesBR = mesReferenciaBRFromFatura(existing);
-  const itens = mesBR
+  const comprovantePath =
+    existing.comprovante_pagamento_path?.trim() || null;
+  const temTreinamento = (existing.fatura_itens ?? []).some((item) =>
+    ehItemTreinamento(item)
+  );
+
+  const supabase = createClient();
+  const { error: liberarErro } = await supabase.rpc("liberar_treinamentos_fatura", {
+    p_fatura_id: id,
+    p_motivo: "fatura_reaberta",
+  });
+  const rpcAusente =
+    Boolean(liberarErro) &&
+    /liberar_treinamentos_fatura|schema cache|PGRST202|Could not find the function/i.test(
+      liberarErro?.message ?? ""
+    );
+  if (liberarErro && (!rpcAusente || temTreinamento)) {
+    throw new Error(liberarErro.message);
+  }
+
+  const itens = mesReferenciaBRFromFatura(existing)
     ? await obterItensFaturaClienteAtualizados(existing)
     : [];
   const valorTotal = calcTotalFaturaItens(itens);
-  const comprovantePath =
-    existing.comprovante_pagamento_path?.trim() || null;
 
-  const supabase = createClient();
-  const { error } = await supabase
-    .from("faturas")
-    .update({
-      status: "rascunho",
-      data_emissao: null,
-      pago: false,
-      data_pagamento: null,
-      observacao_pagamento: null,
-      comprovante_pagamento_path: null,
-      comprovante_pagamento_nome: null,
-      valor_total: valorTotal,
-      total_exames: itens.length,
-    })
-    .eq("id", id)
-    .eq("tipo", "cliente")
-    .in("status", ["emitida", "vencida"]);
-
-  if (error) throw error;
-
-  const { error: deleteError } = await supabase
-    .from("fatura_itens")
-    .delete()
-    .eq("fatura_id", id);
-
-  if (deleteError) throw deleteError;
+  if (rpcAusente) {
+    const { error } = await supabase
+      .from("faturas")
+      .update({
+        status: "rascunho",
+        data_emissao: null,
+        pago: false,
+        data_pagamento: null,
+        observacao_pagamento: null,
+        comprovante_pagamento_path: null,
+        comprovante_pagamento_nome: null,
+        valor_total: valorTotal,
+        total_exames: itens.length,
+      })
+      .eq("id", id)
+      .eq("tipo", "cliente")
+      .in("status", ["emitida", "vencida"]);
+    if (error) throw error;
+    const { error: deleteError } = await supabase
+      .from("fatura_itens")
+      .delete()
+      .eq("fatura_id", id);
+    if (deleteError) throw deleteError;
+  } else {
+    const { error } = await supabase
+      .from("faturas")
+      .update({ valor_total: valorTotal, total_exames: itens.length })
+      .eq("id", id);
+    if (error) throw error;
+  }
 
   if (itens.length > 0) {
     const { error: insertError } = await supabase.from("fatura_itens").insert(
@@ -1288,6 +1485,16 @@ export async function cancelarFatura(
   }
 
   const supabase = createClient();
+  const temTreinamento = (existing.fatura_itens ?? []).some((item) =>
+    ehItemTreinamento(item)
+  );
+  if (temTreinamento) {
+    const { error: liberarErro } = await supabase.rpc("liberar_treinamentos_fatura", {
+      p_fatura_id: id,
+      p_motivo: "fatura_cancelada",
+    });
+    if (liberarErro) throw new Error(liberarErro.message);
+  }
   const { error } = await supabase
     .from("faturas")
     .update({ status: "cancelada" })

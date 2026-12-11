@@ -288,6 +288,7 @@ function ResultadoPrevistoCard({
           </p>
           <div className="mt-1 space-y-1">
             <LinhaResultado label="Faturas de exames" valor={resultado.exames} />
+            <LinhaResultado label="Treinamentos" valor={resultado.treinamentos} />
             <LinhaResultado label="Mensalidades" valor={resultado.mensalidades} />
             <LinhaResultado
               label="Contratos pagos à vista"
