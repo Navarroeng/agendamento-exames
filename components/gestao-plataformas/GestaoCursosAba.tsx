@@ -10,6 +10,11 @@ import {
   type FormularioCursoNrEstado,
 } from "@/lib/gestao-cursos-modal";
 import {
+  buscarModeloCertificadoNr,
+  formatarTopicosNumerados,
+  MODELOS_CERTIFICADO_NR,
+} from "@/lib/certificado-nr-modelos";
+import {
   rotuloCatalogoNr,
   TIPOS_TREINAMENTO_NR,
   TIPO_TREINAMENTO_NR_LABEL,
@@ -49,6 +54,9 @@ export function GestaoCursosAba({
   );
   const [erroModal, setErroModal] = useState("");
   const [mostrarInativos, setMostrarInativos] = useState(false);
+  const [modeloSelecionadoId, setModeloSelecionadoId] = useState("");
+
+  const modeloSelecionado = buscarModeloCertificadoNr(modeloSelecionadoId);
 
   const focoAntesRef = useRef<HTMLElement | null>(null);
   const nomeInputRef = useRef<HTMLInputElement | null>(null);
@@ -82,6 +90,7 @@ export function GestaoCursosAba({
     guardarFocoAtual();
     setModoModal("novo");
     setForm(estadoInicialFormularioCursoNr());
+    setModeloSelecionadoId("");
     setErroModal("");
     setModalAberto(true);
   }
@@ -90,8 +99,41 @@ export function GestaoCursosAba({
     guardarFocoAtual();
     setModoModal("editar");
     setForm(estadoFormularioCursoNrParaEdicao(curso));
+    setModeloSelecionadoId("");
     setErroModal("");
     setModalAberto(true);
+  }
+
+  function aplicarModeloOficialNoCurso() {
+    const modelo = buscarModeloCertificadoNr(modeloSelecionadoId);
+    if (!modelo) return;
+    if (
+      form.conteudoProgramatico.trim() &&
+      !window.confirm(
+        "Este curso já possui conteúdo programático preenchido. Deseja substituir pelo modelo base oficial do MTE? (Preço e vínculos serão preservados.)"
+      )
+    ) {
+      return;
+    }
+    setForm((atual) => ({
+      ...atual,
+      nome: atual.nome.trim() ? atual.nome : `${modelo.codigoNr} - ${modelo.variante}`,
+      codigo: modelo.codigoNr,
+      tituloTreinamento: modelo.tituloCertificado,
+      conteudoProgramatico: formatarTopicosNumerados(modelo.topicos),
+      cargaHorariaMinutos:
+        modelo.cargaHorariaMinimaMinutos != null
+          ? String(modelo.cargaHorariaMinimaMinutos)
+          : atual.cargaHorariaMinutos,
+      tipoTreinamento: modelo.tipoTreinamentoSugerido ?? atual.tipoTreinamento,
+      modalidade: modelo.modalidadeSugerida ?? atual.modalidade,
+      periodicidadeMeses:
+        modelo.periodicidadeNormativaMeses != null
+          ? String(modelo.periodicidadeNormativaMeses)
+          : modelo.periodicidadeInternaSugeridaMeses != null
+            ? String(modelo.periodicidadeInternaSugeridaMeses)
+            : "",
+    }));
   }
 
   function fecharModal() {
@@ -248,6 +290,45 @@ export function GestaoCursosAba({
               {erroModal}
             </div>
           ) : null}
+
+          <section className="space-y-3 rounded-xl border border-[#DCE5F4] bg-slate-50/70 p-3">
+            <h4 className={SECAO_TITULO}>Modelo oficial de referência (MTE)</h4>
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+              <label className={LABEL}>
+                Carregar base oficial (editável, sem sobrescrever sem confirmação)
+                <select
+                  className={`${INPUT} mt-1`}
+                  value={modeloSelecionadoId}
+                  onChange={(e) => setModeloSelecionadoId(e.target.value)}
+                >
+                  <option value="">Selecione um modelo oficial (opcional)</option>
+                  {MODELOS_CERTIFICADO_NR.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.codigoNr} — {m.variante}
+                      {m.status === "rascunho" ? " [Rascunho]" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn h-10"
+                disabled={!modeloSelecionadoId}
+                onClick={aplicarModeloOficialNoCurso}
+              >
+                Aplicar modelo
+              </button>
+            </div>
+            {modeloSelecionado ? (
+              <div className="space-y-1 text-xs text-slate-600">
+                <p>{modeloSelecionado.orientacaoTecnica}</p>
+                <p className="text-[11px] text-slate-500">
+                  Fonte: {modeloSelecionado.fonteOficial.norma} ({modeloSelecionado.fonteOficial.itemAnexo}) ·{" "}
+                  {modeloSelecionado.fonteOficial.versaoConsultada}.
+                </p>
+              </div>
+            ) : null}
+          </section>
 
           <section className="space-y-3">
             <h4 className={SECAO_TITULO}>Identificação e valor</h4>

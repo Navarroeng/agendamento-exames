@@ -707,6 +707,108 @@ async function main() {
   assert.match(cardPublico, /Certificado autêntico/);
   assert.match(cardPublico, /Dentro da validade/);
 
+  // --- Multi-NR (NR12, NR18, NR20, NR35), validade dinâmica e bloqueios obrigatórios ---
+  const {
+    MODELOS_CERTIFICADO_NR,
+    cargaHorariaMinimaNr20Minutos,
+    inferirCursoNr20Explicito,
+    periodicidadeNormativaNr20Meses,
+  } = await import("../lib/certificado-nr-modelos");
+  const { calcularVencimentoCertificado } = await import(
+    "../lib/gestao-plataforma-treinamentos"
+  );
+
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr12_maquinas"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr12_autopropelidas"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr18_basico"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_iniciacao"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_basico"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_intermediario"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_avancado_1"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_avancado_2"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr20_especifico"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr35_inicial"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr35_periodico"));
+  assert.ok(MODELOS_CERTIFICADO_NR.some((m) => m.id === "nr35_eventual"));
+
+  // NR20 genérica nunca auto-seleciona "Básico"
+  assert.equal(inferirCursoNr20Explicito("NR20"), null);
+  assert.equal(inferirCursoNr20Explicito("Inflamáveis e Combustíveis"), null);
+  assert.equal(inferirCursoNr20Explicito("NR20 - Curso Básico"), "basico");
+  assert.equal(inferirCursoNr20Explicito("NR20 Avançado II"), "avancado_2");
+
+  // Cargas e periodicidades oficiais da NR20 (Anexo I, Tabelas 1 e 2)
+  assert.equal(cargaHorariaMinimaNr20Minutos({ curso: "basico", classe: "I" }), 240);
+  assert.equal(cargaHorariaMinimaNr20Minutos({ curso: "basico", classe: "II" }), 360);
+  assert.equal(cargaHorariaMinimaNr20Minutos({ curso: "basico", classe: "III" }), 480);
+  assert.equal(cargaHorariaMinimaNr20Minutos({ curso: "intermediario", classe: "II", tipoTreinamento: "periodico" }), 240);
+  assert.equal(periodicidadeNormativaNr20Meses({ curso: "basico", classe: "I" }), 36);
+  assert.equal(periodicidadeNormativaNr20Meses({ curso: "intermediario", classe: "I" }), 36);
+  assert.equal(periodicidadeNormativaNr20Meses({ curso: "intermediario", classe: "II" }), 24);
+  assert.equal(periodicidadeNormativaNr20Meses({ curso: "avancado_2", classe: "III" }), 12);
+  assert.equal(periodicidadeNormativaNr20Meses({ curso: "iniciacao", classe: "I" }), null);
+
+  // Validade dinâmica: sem prazo fixo não inventa vencimento anual
+  assert.equal(
+    calcularVencimentoCertificado({
+      emitidoEmIso: "2026-12-11T15:00:00.000Z",
+      dataConclusao: "2026-12-10",
+      periodicidadeMeses: null,
+      codigoNr: "NR12",
+    }),
+    null
+  );
+  assert.equal(textoValidadeCertificado("2026-12-11T15:00:00.000Z", null), null);
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2028-12-10", {
+      dataBase: "2026-12-10",
+      periodicidadeMeses: 24,
+      origemValidade: "normativo",
+    }),
+    "Periodicidade normativa: 2 anos · Válido até 10/12/2028."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2027-12-10", {
+      dataBase: "2026-12-10",
+      periodicidadeMeses: 12,
+      origemValidade: "interno",
+    }),
+    "Prazo interno: 1 ano · Válido até 10/12/2027."
+  );
+
+  // Bloqueios obrigatórios: NR12 sem equipamento/atividade, NR20 sem curso, NR35 EAD
+  const faltasNr12 = pendenciasEmissaoCertificado({
+    ...completo,
+    codigoNr: "NR12",
+    nomeTreinamento: "Segurança em Máquinas",
+  });
+  assert.ok(faltasNr12.some((f) => /máquina\/equipamento/i.test(f)));
+  assert.ok(faltasNr12.some((f) => /atividade/i.test(f)));
+
+  const faltasNr20 = pendenciasEmissaoCertificado({
+    ...completo,
+    codigoNr: "NR20",
+    nomeTreinamento: "Inflamáveis e Combustíveis",
+  });
+  assert.ok(faltasNr20.some((f) => /curso oficial da NR-20/i.test(f)));
+
+  const faltasNr35Ead = pendenciasEmissaoCertificado({
+    ...completo,
+    codigoNr: "NR35",
+    nomeTreinamento: "Trabalho em Altura – Treinamento Inicial",
+    cargaHorariaMinutos: 480,
+    modalidade: "EAD",
+  });
+  assert.ok(faltasNr35Ead.some((f) => /presencial obrigatória na NR-35/i.test(f)));
+
+  const migration182 = readFileSync(
+    join(process.cwd(), "supabase/migrations/182_certificados_nr_multinr_validade.sql"),
+    "utf8"
+  );
+  assert.match(migration182, /emitido_em is not null or vencimento_em is null/);
+  assert.match(migration182, /maquina_equipamento/);
+  assert.match(migration182, /classe_instalacao_nr20/);
+
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
   console.log(`PDF de conferência (docs): ${caminhoDocs}`);
