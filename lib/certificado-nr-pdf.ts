@@ -1,7 +1,6 @@
 import QRCode from "qrcode";
 import { formatDateIsoSaoPaulo, formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { CERTIFICADO_NR_ORG_NAVARRO } from "@/lib/certificado-nr-modelo-navarro";
-import type { OrigemValidadeCertificado } from "@/lib/certificado-nr-modelos";
 import {
   formatarCodigoValidacao,
   normalizarCodigoValidacao,
@@ -9,10 +8,7 @@ import {
 } from "@/lib/certificado-validacao";
 import { addMonthsToIsoDate } from "@/lib/cliente-contrato-dates";
 import { cpfImpressoCompletoNoCertificado } from "@/lib/cpf-certificado";
-import {
-  TIPO_TREINAMENTO_NR_LABEL,
-  type SnapshotCertificadoNr,
-} from "@/lib/gestao-plataforma-treinamentos";
+import { type SnapshotCertificadoNr } from "@/lib/gestao-plataforma-treinamentos";
 
 type JsPDF = import("jspdf").jsPDF;
 
@@ -296,67 +292,25 @@ function rotuloPrazoMeses(meses: number): string {
 }
 
 /**
- * Monta a frase de validade coerente com a periodicidade aplicável ao curso/emissão.
- * - Sem vencimento definido: retorna null (nunca inventa "Válido por 1 ano").
- * - Distingue prazo normativo de eventual prazo interno mais restritivo.
- * - Sem `origemValidade` (compatibilidade com emissões anteriores NR06): mantém formato curto.
+ * Monta a frase de validade padrão da Navarro coerente com o prazo efetivo entre
+ * emissão (America/Sao_Paulo) e vencimentoEm (regra interna de 12 meses = "Certificado: Válido por 1 ano.").
  */
 export function textoValidadeCertificado(
   emitidoEm: string,
-  vencimentoEm: string | null | undefined,
-  opcoes?: {
-    dataBase?: string | null;
-    periodicidadeMeses?: number | null;
-    origemValidade?: OrigemValidadeCertificado | null;
-  }
-): string | null {
-  const venc = String(vencimentoEm || "").trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(venc)) {
-    return null;
-  }
-
+  vencimentoEm: string | null | undefined
+): string {
   const emissaoCivil = dataCivilEmissaoSaoPaulo(emitidoEm);
-  const baseBruta = String(opcoes?.dataBase || "").trim().slice(0, 10);
-  const basesCandidatas = [
-    /^\d{4}-\d{2}-\d{2}$/.test(emissaoCivil) ? emissaoCivil : null,
-    /^\d{4}-\d{2}-\d{2}$/.test(baseBruta) ? baseBruta : null,
-  ].filter((item): item is string => Boolean(item));
-
-  let prazoMeses: number | null =
-    opcoes?.periodicidadeMeses && opcoes.periodicidadeMeses > 0
-      ? Math.trunc(opcoes.periodicidadeMeses)
-      : null;
-
-  if (!prazoMeses) {
-    for (const dataBase of basesCandidatas) {
-      const [a1, m1] = dataBase.split("-").map(Number);
-      const [a2, m2] = venc.split("-").map(Number);
-      const diffMeses = (a2 - a1) * 12 + (m2 - m1);
-      if (diffMeses > 0 && addMonthsToIsoDate(dataBase, diffMeses) === venc) {
-        prazoMeses = diffMeses;
-        break;
-      }
+  const venc = String(vencimentoEm || "").trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(emissaoCivil) && /^\d{4}-\d{2}-\d{2}$/.test(venc)) {
+    const [a1, m1] = emissaoCivil.split("-").map(Number);
+    const [a2, m2] = venc.split("-").map(Number);
+    const diffMeses = (a2 - a1) * 12 + (m2 - m1);
+    if (diffMeses > 0 && addMonthsToIsoDate(emissaoCivil, diffMeses) === venc) {
+      return `Certificado: Válido por ${rotuloPrazoMeses(diffMeses)}.`;
     }
+    return `Certificado: Válido até ${formatDateIsoToBR(venc)}.`;
   }
-
-  const vencBr = formatDateIsoToBR(venc);
-  const origem = opcoes?.origemValidade ?? null;
-
-  if (origem === "normativo") {
-    return prazoMeses
-      ? `Periodicidade normativa: ${rotuloPrazoMeses(prazoMeses)} · Válido até ${vencBr}.`
-      : `Validade normativa até ${vencBr}.`;
-  }
-  if (origem === "interno") {
-    return prazoMeses
-      ? `Prazo interno: ${rotuloPrazoMeses(prazoMeses)} · Válido até ${vencBr}.`
-      : `Prazo interno até ${vencBr}.`;
-  }
-
-  if (prazoMeses) {
-    return `Certificado: Válido por ${rotuloPrazoMeses(prazoMeses)}.`;
-  }
-  return `Certificado: Válido até ${vencBr}.`;
+  return "Certificado: Válido por 1 ano.";
 }
 
 type Ponto = { x: number; y: number };
@@ -773,7 +727,7 @@ function rodape(
   tracoVerticalOuro(doc, blocoDirX, yLinha + 2, yLinha + 12);
   const linhaDatas = vencimento
     ? `Emissão: ${emissao} · Vencimento: ${vencimento}`
-    : `Emissão: ${emissao} · Sem vencimento periódico fixo`;
+    : `Emissão: ${emissao}`;
   doc.text(linhaDatas, blocoDirX + 3.5, yLinha + 6);
   doc.text(
     `n° ${snapshot.numeroCertificado} · Página ${pagina} de ${totalPaginas}`,
@@ -825,14 +779,6 @@ function textoPeriodoTreinamento(snapshot: SnapshotCertificadoNr): string {
   return `realizado no dia ${dataBr}${trechoHorario}`;
 }
 
-function textoLocalTreinamento(snapshot: SnapshotCertificadoNr, enderecoOrg: string): string {
-  const local = String(snapshot.localRealizacao || "").trim();
-  const endNorm = enderecoOrg.replace(/\s*[–-]\s*/g, "-").trim().toLowerCase();
-  const localNorm = local.replace(/\s*[–-]\s*/g, "-").trim().toLowerCase();
-  if (!local || localNorm === endNorm) return "";
-  return `, em ${local}`;
-}
-
 function paginaCertificado(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
@@ -861,12 +807,7 @@ function paginaCertificado(
   doc.text("CERTIFICADO", centroBranco, yTitulo, { align: "center" });
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yTitulo + 5);
 
-  const sufixoClasseNr20 =
-    snapshot.classeInstalacaoNr20 &&
-    !/classe\s+[i1-3]+/i.test(snapshot.nomeTreinamento)
-      ? ` – Instalação Classe ${snapshot.classeInstalacaoNr20}`
-      : "";
-  const tituloNr = `${snapshot.codigoNr} – ${snapshot.nomeTreinamento}${sufixoClasseNr20}`.toLocaleUpperCase(
+  const tituloNr = `${snapshot.codigoNr} – ${snapshot.nomeTreinamento}`.toLocaleUpperCase(
     "pt-BR"
   );
   const nomeMaiusculo = snapshot.colaboradorNome.toLocaleUpperCase("pt-BR");
@@ -877,14 +818,9 @@ function paginaCertificado(
   ).replace(/\s*-\s*/g, " – ");
   const carga = cargaHorasTexto(snapshot.cargaHorariaMinutos);
   const periodo = textoPeriodoTreinamento(snapshot);
-  const localExtra = textoLocalTreinamento(snapshot, endereco);
-  const modalidadeLimpa = String(snapshot.modalidade || "").trim();
-  const trechoModalidade = modalidadeLimpa
-    ? `, na modalidade ${modalidadeLimpa.toLocaleLowerCase("pt-BR")}`
-    : "";
 
-  // Corpo aprovado: 13.5 pt, entrelinha ≈ 22 pt (7.8 mm) — não alterar.
-  let yFim = desenharParagrafoMisto(
+  // Parágrafo padrão único compartilhado por todas as NRs (13.5 pt, entrelinha ≈ 22 pt / 7.8 mm).
+  const yFim = desenharParagrafoMisto(
     doc,
     [
       { texto: "Certificamos que o Sr. " },
@@ -894,7 +830,7 @@ function paginaCertificado(
       {
         texto:
           `”, ministrado pela empresa ${org} (CNPJ: ${cnpj}), situada na ${endereco}, ` +
-          `com carga horária de ${carga}${trechoModalidade}, ${periodo}${localExtra}.`,
+          `com carga horária de ${carga}, ${periodo}.`,
       },
     ],
     CONTENT_LEFT,
@@ -904,69 +840,22 @@ function paginaCertificado(
     7.8
   );
 
-  // Metadados específicos por NR (equipamento/atividade na NR-12, escopo expresso na NR-18 Básico).
-  const detalhesExtras: string[] = [];
-  if (snapshot.maquinaEquipamento || snapshot.atividadeDesenvolvida) {
-    const partesNr12 = [
-      snapshot.maquinaEquipamento ? `Equipamento: ${snapshot.maquinaEquipamento}` : "",
-      snapshot.atividadeDesenvolvida ? `Atividade: ${snapshot.atividadeDesenvolvida}` : "",
-    ].filter(Boolean);
-    if (partesNr12.length > 0) detalhesExtras.push(partesNr12.join(" · "));
-  }
-  if (snapshot.escopoAviso) {
-    detalhesExtras.push(snapshot.escopoAviso);
-  }
-
   const yDivConteudo = Y_ASSINATURA - ASSINATURA_LIVRE_MM;
-
-  if (detalhesExtras.length > 0) {
-    fonteSans(doc, false);
-    doc.setFontSize(8.8);
-    doc.setTextColor(...NAVY_SOFT);
-    let yExtra = yFim + 1.5;
-    for (const detalhe of detalhesExtras) {
-      const linhasDetalhe = quebrar(doc, detalhe, CONTENT_W);
-      for (const linha of linhasDetalhe) {
-        if (yExtra + 4 > yDivConteudo - 15) break;
-        doc.text(linha, CONTENT_LEFT, yExtra);
-        yExtra += 4.0;
-      }
-    }
-    yFim = yExtra;
-  }
 
   // Duas linhas centralizadas no espaço entre o texto principal e a divisória das assinaturas.
   const textoLocalData = textoDataEmissaoExtensoCertificado(snapshot.emitidoEm);
-  const textoValidade = textoValidadeCertificado(snapshot.emitidoEm, snapshot.vencimentoEm, {
-    dataBase: snapshot.dataConclusao || snapshot.dataRealizacao || snapshot.dataInicio,
-    periodicidadeMeses: snapshot.periodicidadeMeses,
-    origemValidade: snapshot.origemValidade,
-  });
-  const yMeioVao = Math.max(yFim + 6.5, Math.min((yFim + yDivConteudo) / 2, yDivConteudo - 9.5));
+  const textoValidade = textoValidadeCertificado(snapshot.emitidoEm, snapshot.vencimentoEm);
+  const yMeioVao = Math.max(yFim + 7.5, Math.min((yFim + yDivConteudo) / 2, yDivConteudo - 9.5));
 
   fonteSans(doc, false);
   doc.setFontSize(11.5);
   doc.setTextColor(...NAVY);
-  doc.text(textoLocalData, centroBranco, textoValidade ? yMeioVao - 2.2 : yMeioVao + 1.0, {
-    align: "center",
-  });
+  doc.text(textoLocalData, centroBranco, yMeioVao - 2.2, { align: "center" });
 
-  if (textoValidade) {
-    fonteSans(doc, true);
-    doc.setFontSize(10.5);
-    doc.setTextColor(...GOLD);
-    doc.text(textoValidade, centroBranco, yMeioVao + 4.4, { align: "center" });
-  } else {
-    fonteSans(doc, false);
-    doc.setFontSize(9.5);
-    doc.setTextColor(...NAVY_SOFT);
-    doc.text(
-      "Periodicidade: conforme requisitos aplicáveis da norma.",
-      centroBranco,
-      yMeioVao + 5.2,
-      { align: "center" }
-    );
-  }
+  fonteSans(doc, true);
+  doc.setFontSize(10.5);
+  doc.setTextColor(...GOLD);
+  doc.text(textoValidade, centroBranco, yMeioVao + 4.4, { align: "center" });
 
   linhaDourada(doc, CONTENT_LEFT, CONTENT_RIGHT, yDivConteudo);
 
@@ -1093,11 +982,8 @@ function desenharPaginaConteudo(
 
   fonteSans(doc, true);
   doc.setFontSize(10);
-  const tipoRotulo = snapshot.tipoTreinamento
-    ? ` · ${TIPO_TREINAMENTO_NR_LABEL[snapshot.tipoTreinamento]}`
-    : "";
   doc.text(
-    `${snapshot.colaboradorNome.toLocaleUpperCase("pt-BR")} · Carga horária: ${cargaHorasTexto(snapshot.cargaHorariaMinutos)}${tipoRotulo}`,
+    `${snapshot.colaboradorNome.toLocaleUpperCase("pt-BR")} · Carga horária: ${cargaHorasTexto(snapshot.cargaHorariaMinutos)}`,
     centroBranco,
     yTitulo + 7,
     { align: "center", maxWidth: CONTENT_W - 10 }

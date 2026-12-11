@@ -219,36 +219,19 @@ export function calcularVencimentoCertificado12Meses(
 }
 
 /**
- * Calcula o vencimento coerente com a periodicidade aplicável ao curso/emissão.
- * - Não aplica prazo anual global: quando não houver periodicidade aplicável, retorna null.
- * - Para NR06 sem periodicidade explícita, preserva o modelo operacional de 12 meses após emissão.
- * - Para demais NRs com periodicidade definida, calcula a partir da data de conclusão (ou emissão civil SP).
+ * Calcula o vencimento do certificado usando a regra interna padrão da Navarro
+ * (12 meses de calendário após a data civil da emissão em America/Sao_Paulo),
+ * idêntica à NR06, garantindo coerência entre texto do PDF, rodapé, registro,
+ * próximo treinamento previsto e página pública do QR Code.
+ * Não apresenta o prazo de 12 meses como obrigação universal da norma.
  */
 export function calcularVencimentoCertificado(params: {
   emitidoEmIso: string | null | undefined;
   dataConclusao?: string | null;
-  periodicidadeMeses: number | null | undefined;
+  periodicidadeMeses?: number | null | undefined;
   codigoNr?: string | null;
 }): string | null {
-  const canonico = codigoNrCanonico(params.codigoNr);
-  const meses =
-    params.periodicidadeMeses != null && Number.isFinite(params.periodicidadeMeses) && params.periodicidadeMeses > 0
-      ? Math.trunc(params.periodicidadeMeses)
-      : null;
-
-  if (canonico === "NR06" && (!meses || meses === 12)) {
-    return calcularVencimentoCertificado12Meses(params.emitidoEmIso);
-  }
-  if (!meses) return null;
-
-  const baseConclusao = String(params.dataConclusao ?? "").trim().slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(baseConclusao)) {
-    return addMonthsToIsoDate(baseConclusao, meses);
-  }
-  if (!params.emitidoEmIso) return null;
-  const civil = formatDateIsoSaoPaulo(params.emitidoEmIso);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(civil)) return null;
-  return addMonthsToIsoDate(civil, meses);
+  return calcularVencimentoCertificado12Meses(params.emitidoEmIso);
 }
 
 export function pendenciasEmissaoCertificado(input: {

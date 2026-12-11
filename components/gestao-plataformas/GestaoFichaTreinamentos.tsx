@@ -22,7 +22,6 @@ import {
   listarModelosPorCodigoNr,
   modeloIdPorCursoNr20,
   NR18_AVISO_ESCOPO_BASICO,
-  periodicidadeNormativaNr20Meses,
   type ClasseInstalacaoNr20,
   type CursoNr20Tipo,
   type OrigemValidadeCertificado,
@@ -203,14 +202,10 @@ export function GestaoFichaTreinamentos({
         tipoTreinamento: tipoFinal || null,
       });
       setCargaHorariaMinutos(cargaNr20 ? String(cargaNr20) : "");
-      const perNr20 = periodicidadeNormativaNr20Meses({
-        curso: modelo.cursoNr20,
-        classe: classeFinal || null,
-      });
-      setPeriodicidadeMeses(perNr20 ? String(perNr20) : "");
-      setOrigemValidade(perNr20 ? "normativo" : "");
+      setPeriodicidadeMeses("12");
+      setOrigemValidade("interno");
       setProximoTreinamentoEm(
-        calcularProximoTreinamento(dataConclusao || dataRealizacao, perNr20) ?? ""
+        calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
       );
       return;
     }
@@ -221,12 +216,11 @@ export function GestaoFichaTreinamentos({
       setCargaHorariaMinutos("");
     }
 
-    const perModelo =
-      modelo.periodicidadeNormativaMeses ?? modelo.periodicidadeInternaSugeridaMeses ?? null;
-    setPeriodicidadeMeses(perModelo ? String(perModelo) : "");
-    setOrigemValidade(perModelo ? (modelo.origemValidadePadrao ?? "") : "");
+    // Regra interna solicitada pela Navarro: validade padrão de 12 meses para todos os certificados NR.
+    setPeriodicidadeMeses("12");
+    setOrigemValidade("interno");
     setProximoTreinamentoEm(
-      calcularProximoTreinamento(dataConclusao || dataRealizacao, perModelo) ?? ""
+      calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
     );
   }
 
@@ -268,10 +262,11 @@ export function GestaoFichaTreinamentos({
       setConteudoProgramatico(curso.conteudoProgramatico ?? "");
       setTipoTreinamento(curso.tipoTreinamento ?? (canonico === "NR35" ? "inicial" : "inicial"));
       setModalidade(curso.modalidade || (canonico === "NR18" || canonico === "NR35" ? "Presencial" : ""));
-      setPeriodicidadeMeses(curso.periodicidadeMeses ? String(curso.periodicidadeMeses) : "");
-      setOrigemValidade(curso.periodicidadeMeses ? "normativo" : "");
+      const perInterna = 12;
+      setPeriodicidadeMeses(String(perInterna));
+      setOrigemValidade("interno");
       setProximoTreinamentoEm(
-        calcularProximoTreinamento(dataConclusao || dataRealizacao, curso.periodicidadeMeses) ?? ""
+        calcularProximoTreinamento(dataConclusao || dataRealizacao, perInterna) ?? ""
       );
     }
 
@@ -331,11 +326,6 @@ export function GestaoFichaTreinamentos({
         if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
       }
       if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos("240");
-      if (!curso.periodicidadeMeses) {
-        setPeriodicidadeMeses("24");
-        setOrigemValidade("normativo");
-        setProximoTreinamentoEm(calcularProximoTreinamento(dataConclusao || dataRealizacao, 24) ?? "");
-      }
       setModalidade("Presencial");
     } else if (canonico === "NR35") {
       const tipo35 = curso.tipoTreinamento ?? "inicial";
@@ -352,17 +342,8 @@ export function GestaoFichaTreinamentos({
         const mod = buscarModeloCertificadoNr(modId);
         if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
       }
-      if (tipo35 !== "eventual") {
-        if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos("480");
-        if (!curso.periodicidadeMeses) {
-          setPeriodicidadeMeses("24");
-          setOrigemValidade("normativo");
-          setProximoTreinamentoEm(calcularProximoTreinamento(dataConclusao || dataRealizacao, 24) ?? "");
-        }
-      } else {
-        setPeriodicidadeMeses("");
-        setOrigemValidade("");
-        setProximoTreinamentoEm("");
+      if (tipo35 !== "eventual" && !curso.cargaHorariaMinutos) {
+        setCargaHorariaMinutos("480");
       }
     }
   }
@@ -693,14 +674,10 @@ export function GestaoFichaTreinamentos({
                         tipoTreinamento: tipoTreinamento || null,
                       });
                       if (carga) setCargaHorariaMinutos(String(carga));
-                      const per = periodicidadeNormativaNr20Meses({
-                        curso: cursoNr20,
-                        classe: novaClasse || null,
-                      });
-                      setPeriodicidadeMeses(per ? String(per) : "");
-                      setOrigemValidade(per ? "normativo" : "");
+                      setPeriodicidadeMeses("12");
+                      setOrigemValidade("interno");
                       setProximoTreinamentoEm(
-                        calcularProximoTreinamento(dataConclusao || dataRealizacao, per) ?? ""
+                        calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
                       );
                     }
                   }}

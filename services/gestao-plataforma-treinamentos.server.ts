@@ -27,7 +27,6 @@ import {
   codigoNrCanonico,
   inferirCursoNr20Explicito,
   NR18_AVISO_ESCOPO_BASICO,
-  periodicidadeNormativaNr20Meses,
   resumoFonteOficialNr,
   type ClasseInstalacaoNr20,
   type CursoNr20Tipo,
@@ -166,75 +165,26 @@ function cursoNr20OuNull(valor: unknown): CursoNr20Tipo | null {
 }
 
 function resolverPeriodicidadeEOrigem(params: {
-  codigoNr: string | null;
-  modeloNrId: string | null;
-  tipoTreinamento: TipoTreinamentoNr | null;
-  cursoNr20: CursoNr20Tipo | null;
-  classeInstalacaoNr20: ClasseInstalacaoNr20 | null;
   periodicidadeEntrada: number | null | undefined;
   origemEntrada: OrigemValidadeCertificado | null;
-  periodicidadeCatalogo: number | null;
 }): {
-  periodicidadeMeses: number | null;
-  origemValidade: OrigemValidadeCertificado | null;
+  periodicidadeMeses: number;
+  origemValidade: OrigemValidadeCertificado;
 } {
+  // Regra interna solicitada pela Navarro: validade padrão de 12 meses para todos os certificados NR
+  // emitidos pelo gerador compartilhado, sem apresentá-la como prazo universal da norma.
   if (params.periodicidadeEntrada != null) {
     const val = Number(params.periodicidadeEntrada);
-    if (!Number.isFinite(val) || val <= 0) {
-      return { periodicidadeMeses: null, origemValidade: null };
+    if (Number.isFinite(val) && val > 0) {
+      return {
+        periodicidadeMeses: Math.trunc(val),
+        origemValidade: params.origemEntrada ?? "interno",
+      };
     }
-    return {
-      periodicidadeMeses: Math.trunc(val),
-      origemValidade: params.origemEntrada ?? "interno",
-    };
   }
-
-  const canonico = codigoNrCanonico(params.codigoNr);
-  const modelo = buscarModeloCertificadoNr(params.modeloNrId);
-
-  if (canonico === "NR06") {
-    return {
-      periodicidadeMeses: params.periodicidadeCatalogo ?? 12,
-      origemValidade: params.origemEntrada ?? "interno",
-    };
-  }
-  if (canonico === "NR12") {
-    // NR-12 não possui periodicidade universal na norma; só usa se cadastrada explicitamente.
-    return {
-      periodicidadeMeses: params.periodicidadeCatalogo,
-      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
-    };
-  }
-  if (canonico === "NR18") {
-    if (modelo?.id === "nr18_basico") {
-      return { periodicidadeMeses: 24, origemValidade: "normativo" };
-    }
-    return {
-      periodicidadeMeses: params.periodicidadeCatalogo,
-      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "normativo") : null,
-    };
-  }
-  if (canonico === "NR20") {
-    const perNr20 = periodicidadeNormativaNr20Meses({
-      curso: params.cursoNr20 ?? modelo?.cursoNr20 ?? null,
-      classe: params.classeInstalacaoNr20,
-    });
-    if (perNr20) return { periodicidadeMeses: perNr20, origemValidade: "normativo" };
-    return {
-      periodicidadeMeses: params.periodicidadeCatalogo,
-      origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
-    };
-  }
-  if (canonico === "NR35") {
-    if (params.tipoTreinamento === "eventual") {
-      return { periodicidadeMeses: null, origemValidade: null };
-    }
-    return { periodicidadeMeses: 24, origemValidade: "normativo" };
-  }
-
   return {
-    periodicidadeMeses: params.periodicidadeCatalogo,
-    origemValidade: params.periodicidadeCatalogo ? (params.origemEntrada ?? "interno") : null,
+    periodicidadeMeses: 12,
+    origemValidade: "interno",
   };
 }
 
@@ -320,14 +270,8 @@ export async function salvarTreinamentoGestao(
     entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento) || (ehNr06 ? "inicial" : null);
 
   const { periodicidadeMeses, origemValidade } = resolverPeriodicidadeEOrigem({
-    codigoNr,
-    modeloNrId,
-    tipoTreinamento: tipoTreinamentoResolvido,
-    cursoNr20,
-    classeInstalacaoNr20,
     periodicidadeEntrada: entrada.periodicidadeMeses,
     origemEntrada: origemValidadeOuNull(entrada.origemValidade),
-    periodicidadeCatalogo,
   });
 
   const proximo =
@@ -849,7 +793,14 @@ async function reemitirCertificado(params: {
   const { admin, clienteId, registro } = params;
   const numero = registro.numeroCertificado as string;
   const emitidoEm = registro.emitidoEm as string;
-  const vencimentoEm = registro.vencimentoEm ?? null;
+  const vencimentoEm =
+    registro.vencimentoEm ??
+    calcularVencimentoCertificado({
+      emitidoEmIso: emitidoEm,
+      dataConclusao: registro.dataConclusao || registro.dataInicio,
+      periodicidadeMeses: registro.periodicidadeMeses,
+      codigoNr: registro.codigoNr,
+    });
   const agora = new Date().toISOString();
 
   const historicoAnterior = Array.isArray(params.snapshotAtual?.emissoesAnteriores)

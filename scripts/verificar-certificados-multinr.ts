@@ -172,23 +172,73 @@ async function renderizarPaginasNoBrowser(
 type CasoConferencia = {
   arquivo: string;
   paginasEsperadasMin: number;
-  esperarVencimento: boolean;
+  esperarTextoParagrafo: string;
   snapshot: SnapshotCertificadoNr;
 };
 
 async function main() {
+  const modNr06 = buscarModeloCertificadoNr("nr06_epi")!;
   const modNr12 = buscarModeloCertificadoNr("nr12_autopropelidas")!;
   const modNr18 = buscarModeloCertificadoNr("nr18_basico")!;
   const modNr20 = buscarModeloCertificadoNr("nr20_basico")!;
   const modNr35 = buscarModeloCertificadoNr("nr35_inicial")!;
 
   const emitidoEm = "2026-12-11T15:00:00.000Z";
+  const vencimento12Meses = calcularVencimentoCertificado({
+    emitidoEmIso: emitidoEm,
+  });
+  assert.equal(vencimento12Meses, "2027-12-11");
 
   const casos: CasoConferencia[] = [
     {
+      arquivo: "certificado-nr06-conferencia.pdf",
+      paginasEsperadasMin: 2,
+      esperarTextoParagrafo:
+        "com carga horária de 04 horas, realizado no dia 10/12/2026, das 8:00 às 12:00.",
+      snapshot: {
+        codigoNr: "NR06",
+        nomeTreinamento: modNr06.tituloCertificado,
+        conteudoProgramatico: formatarTopicosNumerados(modNr06.topicos),
+        dataInicio: "2026-12-10",
+        dataConclusao: "2026-12-10",
+        dataRealizacao: "2026-12-10",
+        cargaHorariaMinutos: 240,
+        localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
+        horarioInicio: "08:00",
+        horarioFim: "12:00",
+        tipoTreinamento: "inicial",
+        modalidade: "Presencial",
+        instrutores: [
+          { nome: "PEDRO NAVARRO", qualificacao: "CREA 5069206790" },
+        ],
+        responsavelTecnicoNome: "PEDRO NAVARRO",
+        responsavelTecnicoQualificacao: "CREA 5069206790",
+        organizacaoMinistrante: "NAVARRO ENGENHARIA",
+        organizacaoCnpj: "45.206.250/0001-10",
+        organizacaoEndereco: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
+        colaboradorNome: "Marcos Antonio Oliveira",
+        colaboradorCpf: CPF_FICTICIO,
+        colaboradorCargo: "Auxiliar de Serviços Gerais",
+        empresaNome: "AGROVIAS MEIO AMBIENTE E PAISAGEM LTDA",
+        empresaDocumento: "",
+        numeroCertificado: "NR06-CONF-20261211-DEMO",
+        codigoValidacao: "NVR6A3456BCD789A",
+        emitidoEm,
+        vencimentoEm: vencimento12Meses,
+        periodicidadeMeses: 12,
+        origemValidade: "interno",
+        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 12),
+        modeloNrId: modNr06.id,
+        fonteNormativa: resumoFonteOficialNr("NR06"),
+        aviso:
+          "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
+      },
+    },
+    {
       arquivo: "certificado-nr12-conferencia.pdf",
       paginasEsperadasMin: 3, // 18 tópicos detalhados -> paginação automática sem corte
-      esperarVencimento: false,
+      esperarTextoParagrafo:
+        "com carga horária de 16 horas, realizado no período de 09/12/2026 a 10/12/2026, das 8:00 às 17:00.",
       snapshot: {
         codigoNr: "NR12",
         nomeTreinamento: modNr12.tituloCertificado,
@@ -197,7 +247,7 @@ async function main() {
         dataConclusao: "2026-12-10",
         dataRealizacao: "2026-12-09",
         cargaHorariaMinutos: 960, // 16 h (definida pelo empregador para autopropelidas)
-        localRealizacao: "Pátio Operacional AgroVias – São Paulo/SP",
+        localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
         horarioInicio: "08:00",
         horarioFim: "17:00",
         tipoTreinamento: "inicial",
@@ -218,14 +268,10 @@ async function main() {
         numeroCertificado: "NR12-CONF-20261211-DEMO",
         codigoValidacao: "NVR2A3456BCD789E",
         emitidoEm,
-        vencimentoEm: calcularVencimentoCertificado({
-          emitidoEmIso: emitidoEm,
-          dataConclusao: "2026-12-10",
-          periodicidadeMeses: null,
-          codigoNr: "NR12",
-        }),
-        periodicidadeMeses: null,
-        origemValidade: null,
+        vencimentoEm: vencimento12Meses,
+        periodicidadeMeses: 12,
+        origemValidade: "interno",
+        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 12),
         modeloNrId: modNr12.id,
         maquinaEquipamento: "Trator Agrícola Autopropelido MF-4275",
         atividadeDesenvolvida: "Operação, inspeção diária, limpeza e regulagem de implementos",
@@ -237,7 +283,8 @@ async function main() {
     {
       arquivo: "certificado-nr18-conferencia.pdf",
       paginasEsperadasMin: 2,
-      esperarVencimento: true,
+      esperarTextoParagrafo:
+        "com carga horária de 04 horas, realizado no dia 10/12/2026, das 13:00 às 17:00.",
       snapshot: {
         codigoNr: "NR18",
         nomeTreinamento: modNr18.tituloCertificado,
@@ -246,7 +293,7 @@ async function main() {
         dataConclusao: "2026-12-10",
         dataRealizacao: "2026-12-10",
         cargaHorariaMinutos: 240, // 4 h (Quadro 1, Anexo I)
-        localRealizacao: "Canteiro de Obras Rodovia SP-348",
+        localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
         horarioInicio: "13:00",
         horarioFim: "17:00",
         tipoTreinamento: "inicial",
@@ -267,15 +314,10 @@ async function main() {
         numeroCertificado: "NR18-CONF-20261211-DEMO",
         codigoValidacao: "NVR8B3456BCD789F",
         emitidoEm,
-        vencimentoEm: calcularVencimentoCertificado({
-          emitidoEmIso: emitidoEm,
-          dataConclusao: "2026-12-10",
-          periodicidadeMeses: 24,
-          codigoNr: "NR18",
-        }),
-        periodicidadeMeses: 24,
-        origemValidade: "normativo",
-        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 24),
+        vencimentoEm: vencimento12Meses,
+        periodicidadeMeses: 12,
+        origemValidade: "interno",
+        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 12),
         modeloNrId: modNr18.id,
         escopoAviso: NR18_AVISO_ESCOPO_BASICO,
         fonteNormativa: resumoFonteOficialNr("NR18"),
@@ -286,7 +328,8 @@ async function main() {
     {
       arquivo: "certificado-nr20-conferencia.pdf",
       paginasEsperadasMin: 2,
-      esperarVencimento: true,
+      esperarTextoParagrafo:
+        "com carga horária de 06 horas, realizado no dia 10/12/2026, das 9:00 às 16:00.",
       snapshot: {
         codigoNr: "NR20",
         nomeTreinamento: modNr20.tituloCertificado,
@@ -316,15 +359,10 @@ async function main() {
         numeroCertificado: "NR20-CONF-20261211-DEMO",
         codigoValidacao: "NVR9C3456BCD789G",
         emitidoEm,
-        vencimentoEm: calcularVencimentoCertificado({
-          emitidoEmIso: emitidoEm,
-          dataConclusao: "2026-12-10",
-          periodicidadeMeses: 36,
-          codigoNr: "NR20",
-        }),
-        periodicidadeMeses: 36,
-        origemValidade: "normativo",
-        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 36),
+        vencimentoEm: vencimento12Meses,
+        periodicidadeMeses: 12,
+        origemValidade: "interno",
+        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 12),
         modeloNrId: modNr20.id,
         cursoNr20: "basico",
         classeInstalacaoNr20: "II",
@@ -336,7 +374,8 @@ async function main() {
     {
       arquivo: "certificado-nr35-conferencia.pdf",
       paginasEsperadasMin: 2,
-      esperarVencimento: true,
+      esperarTextoParagrafo:
+        "com carga horária de 08 horas, realizado no dia 10/12/2026, das 8:00 às 17:00.",
       snapshot: {
         codigoNr: "NR35",
         nomeTreinamento: modNr35.tituloCertificado,
@@ -345,7 +384,7 @@ async function main() {
         dataConclusao: "2026-12-10",
         dataRealizacao: "2026-12-10",
         cargaHorariaMinutos: 480, // 8 h (item 35.4.2.1)
-        localRealizacao: "Centro de Treinamento Navarro – São Paulo/SP",
+        localRealizacao: "Rua Francisco Marengo, 500 - Tatuapé, São Paulo",
         horarioInicio: "08:00",
         horarioFim: "17:00",
         tipoTreinamento: "inicial",
@@ -366,15 +405,10 @@ async function main() {
         numeroCertificado: "NR35-CONF-20261211-DEMO",
         codigoValidacao: "NVR5D3456BCD789H",
         emitidoEm,
-        vencimentoEm: calcularVencimentoCertificado({
-          emitidoEmIso: emitidoEm,
-          dataConclusao: "2026-12-10",
-          periodicidadeMeses: 24,
-          codigoNr: "NR35",
-        }),
-        periodicidadeMeses: 24,
-        origemValidade: "normativo",
-        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 24),
+        vencimentoEm: vencimento12Meses,
+        periodicidadeMeses: 12,
+        origemValidade: "interno",
+        proximoTreinamentoEm: calcularProximoTreinamento("2026-12-10", 12),
         modeloNrId: modNr35.id,
         fonteNormativa: resumoFonteOficialNr("NR35"),
         aviso:
@@ -458,16 +492,44 @@ async function main() {
         `${s.codigoNr}: esperava >= ${caso.paginasEsperadasMin} páginas, obteve ${paginasTexto.length}`
       );
 
-      const textoTodo = paginasTexto.join("\n");
+      const textoPag1 = (paginasTexto[0] ?? "").replace(/\s+/g, " ");
+      const textoTodo = paginasTexto.join("\n").replace(/\s+/g, " ");
+      const nomeMaiusculo = s.colaboradorNome.toLocaleUpperCase("pt-BR");
       assert.ok(textoTodo.includes(CPF_FICTICIO), `${s.codigoNr}: CPF completo ausente`);
       assert.ok(
-        !textoTodo.includes("Equipamento de Proteção Individual (EPI)"),
-        `${s.codigoNr}: herdou texto da NR06 indevidamente`
+        textoPag1.includes(`Certificamos que o Sr. ${nomeMaiusculo} participou do treinamento de`),
+        `${s.codigoNr}: cabeçalho do parágrafo padrão ausente`
       );
       assert.ok(
-        !textoTodo.includes("Válido por 1 ano"),
-        `${s.codigoNr}: herdou validade anual da NR06 indevidamente`
+        textoPag1.includes("ministrado pela empresa NAVARRO ENGENHARIA (CNPJ: 45.206.250/0001-10)"),
+        `${s.codigoNr}: texto padrão Navarro ausente`
       );
+      assert.ok(
+        textoPag1.includes(caso.esperarTextoParagrafo),
+        `${s.codigoNr}: carga horária/data/horário esperados ausentes no parágrafo padrão`
+      );
+      assert.ok(
+        textoPag1.includes("São Paulo, 11 de dezembro de 2026."),
+        `${s.codigoNr}: data por extenso ausente`
+      );
+      assert.ok(
+        textoPag1.includes("Certificado: Válido por 1 ano."),
+        `${s.codigoNr}: frase de validade padrão (1 ano) ausente`
+      );
+      assert.ok(
+        textoPag1.includes("Emissão: 11/12/2026 · Vencimento: 11/12/2027"),
+        `${s.codigoNr}: rodapé Emissão/Vencimento inconsistente`
+      );
+      if (s.codigoNr !== "NR06") {
+        assert.ok(
+          !textoTodo.includes("Equipamento de Proteção Individual (EPI)"),
+          `${s.codigoNr}: herdou conteúdo da NR06 indevidamente`
+        );
+        assert.ok(
+          !textoPag1.includes("das 8:00 às 12:00"),
+          `${s.codigoNr}: herdou horário da NR06 indevidamente`
+        );
+      }
 
       // Conferência pública correspondente
       const conf = montarConferenciaCertificado({
@@ -486,11 +548,16 @@ async function main() {
       assert.equal(conf.autenticidade, "autentico");
       assert.equal(conf.dados?.cpfMascarado, "***.***.***-25");
       assert.equal(conf.dados?.codigoNr, s.codigoNr);
-      if (caso.esperarVencimento) {
-        assert.ok(conf.validade?.vencimentoEm, `${s.codigoNr}: esperava validade na página pública`);
-      } else {
-        assert.equal(conf.validade, null, `${s.codigoNr}: não deveria inventar vencimento na página pública`);
-      }
+      assert.equal(
+        conf.validade?.vencimentoEm,
+        "2027-12-11",
+        `${s.codigoNr}: vencimento na página pública deve ser 2027-12-11`
+      );
+      assert.equal(
+        conf.validade?.situacao,
+        "dentro_da_validade",
+        `${s.codigoNr}: deveria constar dentro da validade na página pública`
+      );
 
       // Nome padronizado de download
       const nomeDownload = nomeArquivoCertificadoNr({
