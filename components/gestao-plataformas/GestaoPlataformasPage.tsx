@@ -310,13 +310,13 @@ export function GestaoPlataformasPage() {
     void carregar();
   }, [carregar]);
 
-  async function enviar(
+  async function enviarComResultado(
     acao: AcaoGestaoPlataformas,
-    destinoErro: "pagina" | "acesso" = "pagina"
-  ): Promise<boolean> {
+    destinoErro: "pagina" | "acesso" | "chamador" = "pagina"
+  ): Promise<{ ok: boolean; error?: string }> {
     setSalvando(true);
     if (destinoErro === "acesso") setErroAcesso("");
-    else setErro("");
+    else if (destinoErro === "pagina") setErro("");
     try {
       const resposta = await fetch("/api/gestao-plataformas", {
         method: "POST",
@@ -327,21 +327,29 @@ export function GestaoPlataformasPage() {
       if (!resposta.ok) {
         const mensagem = json.error || "Não foi possível concluir a operação.";
         if (destinoErro === "acesso") setErroAcesso(mensagem);
-        else setErro(mensagem);
-        return false;
+        else if (destinoErro === "pagina") setErro(mensagem);
+        return { ok: false, error: mensagem };
       }
       if (json.escopo) setPainel(json);
       if (formulario) concluirFormulario();
       else setFormulario(null);
-      return true;
+      return { ok: true };
     } catch {
       const mensagem = "Não foi possível concluir a operação.";
       if (destinoErro === "acesso") setErroAcesso(mensagem);
-      else setErro(mensagem);
-      return false;
+      else if (destinoErro === "pagina") setErro(mensagem);
+      return { ok: false, error: mensagem };
     } finally {
       setSalvando(false);
     }
+  }
+
+  async function enviar(
+    acao: AcaoGestaoPlataformas,
+    destinoErro: "pagina" | "acesso" = "pagina"
+  ): Promise<boolean> {
+    const resultado = await enviarComResultado(acao, destinoErro);
+    return resultado.ok;
   }
 
   const hoje = painel?.hoje ?? "";
@@ -865,7 +873,10 @@ export function GestaoPlataformasPage() {
           <GestaoCursosAba
             cursos={painel.cursos}
             salvando={salvando}
-            onEnviar={(acao) => enviar(acao)}
+            onEnviar={(acao) => {
+              void enviar(acao);
+            }}
+            onSalvarCurso={(acao) => enviarComResultado(acao, "chamador")}
           />
         ) : null}
       </div>
