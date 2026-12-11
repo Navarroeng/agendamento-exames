@@ -1,307 +1,149 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Modal } from "@/components/ui/Modal";
+import {
+  estadoFormularioCursoNrParaEdicao,
+  estadoInicialFormularioCursoNr,
+  filtrarCursosCatalogoNr,
+  montarAcaoSalvarCursoNr,
+  type FormularioCursoNrEstado,
+} from "@/lib/gestao-cursos-modal";
 import {
   rotuloCatalogoNr,
   TIPOS_TREINAMENTO_NR,
   TIPO_TREINAMENTO_NR_LABEL,
-  type InstrutorTreinamentoNr,
 } from "@/lib/gestao-plataforma-treinamentos";
 import {
-  cursoAtivo,
   type AcaoGestaoPlataformas,
   type CursoCatalogo,
 } from "@/lib/gestao-plataformas";
-import { formatCurrency, maskMoneyInput, parseMoney } from "@/lib/money";
+import { formatCurrency, maskMoneyInput } from "@/lib/money";
 
 const INPUT =
   "h-10 w-full rounded-xl border border-[#e8edf5] bg-white px-3 text-sm text-[#0b1f4d] outline-none focus:border-[#c9972b]";
 const LABEL = "block text-xs font-medium text-slate-600";
+const SECAO_TITULO =
+  "text-xs font-semibold uppercase tracking-wide text-[#0b1f4d]/80";
+const FORM_ID = "gestao-curso-nr-form";
+
+export type ResultadoSalvarCurso = { ok: boolean; error?: string };
 
 export function GestaoCursosAba({
   cursos,
   salvando,
   onEnviar,
+  onSalvarCurso,
 }: {
   cursos: CursoCatalogo[];
   salvando: boolean;
   onEnviar: (acao: AcaoGestaoPlataformas) => void;
+  onSalvarCurso: (
+    acao: Extract<AcaoGestaoPlataformas, { acao: "salvar_curso" }>
+  ) => Promise<ResultadoSalvarCurso>;
 }) {
-  const [id, setId] = useState<string | undefined>();
-  const [nome, setNome] = useState("");
-  const [valor, setValor] = useState("");
-  const [codigo, setCodigo] = useState("");
-  const [tituloTreinamento, setTituloTreinamento] = useState("");
-  const [conteudoProgramatico, setConteudoProgramatico] = useState("");
-  const [cargaHorariaMinutos, setCargaHorariaMinutos] = useState("");
-  const [cargaHorariaTeoriaMinutos, setCargaHorariaTeoriaMinutos] = useState("");
-  const [cargaHorariaPraticaMinutos, setCargaHorariaPraticaMinutos] = useState("");
-  const [tipoTreinamento, setTipoTreinamento] = useState<"" | "inicial" | "periodico" | "eventual">("");
-  const [modalidade, setModalidade] = useState("");
-  const [periodicidadeMeses, setPeriodicidadeMeses] = useState("");
-  const [instrutores, setInstrutores] = useState<InstrutorTreinamentoNr[]>([
-    { nome: "", qualificacao: "" },
-  ]);
-  const [responsavelTecnicoNome, setResponsavelTecnicoNome] = useState("");
-  const [responsavelTecnicoQualificacao, setResponsavelTecnicoQualificacao] = useState("");
-  const [organizacaoMinistrante, setOrganizacaoMinistrante] = useState("NAVARRO ENGENHARIA");
+  const [modalAberto, setModalAberto] = useState(false);
+  const [modoModal, setModoModal] = useState<"novo" | "editar">("novo");
+  const [form, setForm] = useState<FormularioCursoNrEstado>(
+    estadoInicialFormularioCursoNr
+  );
+  const [erroModal, setErroModal] = useState("");
   const [mostrarInativos, setMostrarInativos] = useState(false);
-  const visiveis = cursos.filter((curso) => mostrarInativos || cursoAtivo(curso));
 
-  function limpar() {
-    setId(undefined);
-    setNome("");
-    setValor("");
-    setCodigo("");
-    setTituloTreinamento("");
-    setConteudoProgramatico("");
-    setCargaHorariaMinutos("");
-    setCargaHorariaTeoriaMinutos("");
-    setCargaHorariaPraticaMinutos("");
-    setTipoTreinamento("");
-    setModalidade("");
-    setPeriodicidadeMeses("");
-    setInstrutores([{ nome: "", qualificacao: "" }]);
-    setResponsavelTecnicoNome("");
-    setResponsavelTecnicoQualificacao("");
-    setOrganizacaoMinistrante("NAVARRO ENGENHARIA");
+  const focoAntesRef = useRef<HTMLElement | null>(null);
+  const nomeInputRef = useRef<HTMLInputElement | null>(null);
+
+  const visiveis = filtrarCursosCatalogoNr(cursos, mostrarInativos);
+
+  useEffect(() => {
+    if (!modalAberto) return;
+    const frame = requestAnimationFrame(() => {
+      nomeInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [modalAberto]);
+
+  function guardarFocoAtual() {
+    focoAntesRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
   }
 
-  function editar(curso: CursoCatalogo) {
-    setId(curso.id);
-    setNome(curso.nome);
-    setValor(formatCurrency(curso.valorCentavos / 100));
-    setCodigo(curso.codigo ?? "");
-    setTituloTreinamento(curso.tituloTreinamento ?? "");
-    setConteudoProgramatico(curso.conteudoProgramatico ?? "");
-    setCargaHorariaMinutos(curso.cargaHorariaMinutos ? String(curso.cargaHorariaMinutos) : "");
-    setCargaHorariaTeoriaMinutos(
-      curso.cargaHorariaTeoriaMinutos ? String(curso.cargaHorariaTeoriaMinutos) : ""
-    );
-    setCargaHorariaPraticaMinutos(
-      curso.cargaHorariaPraticaMinutos ? String(curso.cargaHorariaPraticaMinutos) : ""
-    );
-    setTipoTreinamento(curso.tipoTreinamento ?? "");
-    setModalidade(curso.modalidade ?? "");
-    setPeriodicidadeMeses(curso.periodicidadeMeses ? String(curso.periodicidadeMeses) : "");
-    setInstrutores(
-      curso.instrutores && curso.instrutores.length > 0
-        ? curso.instrutores
-        : [{ nome: "", qualificacao: "" }]
-    );
-    setResponsavelTecnicoNome(curso.responsavelTecnicoNome ?? "");
-    setResponsavelTecnicoQualificacao(curso.responsavelTecnicoQualificacao ?? "");
-    setOrganizacaoMinistrante(curso.organizacaoMinistrante || "NAVARRO ENGENHARIA");
+  function restaurarFoco() {
+    const alvo = focoAntesRef.current;
+    focoAntesRef.current = null;
+    if (alvo && alvo.isConnected) {
+      requestAnimationFrame(() => alvo.focus());
+    }
+  }
+
+  function abrirNovo() {
+    guardarFocoAtual();
+    setModoModal("novo");
+    setForm(estadoInicialFormularioCursoNr());
+    setErroModal("");
+    setModalAberto(true);
+  }
+
+  function abrirEdicao(curso: CursoCatalogo) {
+    guardarFocoAtual();
+    setModoModal("editar");
+    setForm(estadoFormularioCursoNrParaEdicao(curso));
+    setErroModal("");
+    setModalAberto(true);
+  }
+
+  function fecharModal() {
+    if (salvando) return;
+    setModalAberto(false);
+    setErroModal("");
+    restaurarFoco();
+  }
+
+  function atualizarCampo<K extends keyof FormularioCursoNrEstado>(
+    campo: K,
+    valor: FormularioCursoNrEstado[K]
+  ) {
+    setForm((atual) => ({ ...atual, [campo]: valor }));
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErroModal("");
+    const acao = montarAcaoSalvarCursoNr(form);
+    const resultado = await onSalvarCurso(acao);
+    if (!resultado.ok) {
+      setErroModal(resultado.error || "Não foi possível salvar a NR.");
+      return;
+    }
+    setModalAberto(false);
+    setForm(estadoInicialFormularioCursoNr());
+    setErroModal("");
+    restaurarFoco();
   }
 
   return (
-    <div className="space-y-3">
-      <form
-        className="space-y-3 rounded-2xl border border-[#e8edf5] border-t-2 border-t-[#c9972b] bg-white p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const centavos = Math.round(parseMoney(valor) * 100);
-          onEnviar({
-            acao: "salvar_curso",
-            id,
-            nome,
-            valorCentavos: centavos,
-            codigo: codigo || null,
-            tituloTreinamento: tituloTreinamento || null,
-            conteudoProgramatico: conteudoProgramatico || null,
-            cargaHorariaMinutos: cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null,
-            cargaHorariaTeoriaMinutos: cargaHorariaTeoriaMinutos
-              ? Number(cargaHorariaTeoriaMinutos)
-              : null,
-            cargaHorariaPraticaMinutos: cargaHorariaPraticaMinutos
-              ? Number(cargaHorariaPraticaMinutos)
-              : null,
-            tipoTreinamento: tipoTreinamento || null,
-            modalidade: modalidade || null,
-            periodicidadeMeses: periodicidadeMeses ? Number(periodicidadeMeses) : null,
-            instrutores: instrutores.filter((item) => item.nome.trim()),
-            responsavelTecnicoNome: responsavelTecnicoNome || null,
-            responsavelTecnicoQualificacao: responsavelTecnicoQualificacao || null,
-            organizacaoMinistrante: organizacaoMinistrante || null,
-          });
-          if (!id) limpar();
-        }}
-      >
-        <p className="text-sm text-slate-600">
-          Cadastre cada treinamento com código, escopo e carga horária próprios. O conteúdo deve
-          seguir a NR oficial aplicável — este formulário não inventa cargas nem programas.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          <label className={LABEL}>
-            Nome da NR / catálogo
-            <input className={`${INPUT} mt-1`} value={nome} onChange={(e) => setNome(e.target.value)} required />
-          </label>
-          <label className={LABEL}>
-            Código da NR
-            <input className={`${INPUT} mt-1`} value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="Ex.: NR-35" />
-          </label>
-          <label className={LABEL}>
-            Nome do treinamento
-            <input
-              className={`${INPUT} mt-1`}
-              value={tituloTreinamento}
-              onChange={(e) => setTituloTreinamento(e.target.value)}
-              placeholder="Escopo específico"
-            />
-          </label>
-          <label className={LABEL}>
-            Valor
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={valor}
-              onChange={(e) => setValor(maskMoneyInput(e.target.value))}
-              required
-            />
-          </label>
-          <label className={LABEL}>
-            Carga horária total (min)
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={cargaHorariaMinutos}
-              onChange={(e) => setCargaHorariaMinutos(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-          <label className={LABEL}>
-            Teoria (min)
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={cargaHorariaTeoriaMinutos}
-              onChange={(e) => setCargaHorariaTeoriaMinutos(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-          <label className={LABEL}>
-            Prática (min)
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={cargaHorariaPraticaMinutos}
-              onChange={(e) => setCargaHorariaPraticaMinutos(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-          <label className={LABEL}>
-            Tipo
-            <select
-              className={`${INPUT} mt-1`}
-              value={tipoTreinamento}
-              onChange={(e) => setTipoTreinamento(e.target.value as typeof tipoTreinamento)}
-            >
-              <option value="">Selecione</option>
-              {TIPOS_TREINAMENTO_NR.map((tipo) => (
-                <option key={tipo} value={tipo}>
-                  {TIPO_TREINAMENTO_NR_LABEL[tipo]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={LABEL}>
-            Modalidade
-            <input className={`${INPUT} mt-1`} value={modalidade} onChange={(e) => setModalidade(e.target.value)} />
-          </label>
-          <label className={LABEL}>
-            Periodicidade (meses)
-            <input
-              className={`${INPUT} mt-1`}
-              inputMode="numeric"
-              value={periodicidadeMeses}
-              onChange={(e) => setPeriodicidadeMeses(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-          <label className={`${LABEL} sm:col-span-2 xl:col-span-3`}>
-            Conteúdo programático
-            <textarea
-              className="mt-1 min-h-[90px] w-full rounded-xl border border-[#e8edf5] bg-white px-3 py-2 text-sm"
-              value={conteudoProgramatico}
-              onChange={(e) => setConteudoProgramatico(e.target.value)}
-            />
-          </label>
-          <label className={LABEL}>
-            Responsável técnico
-            <input
-              className={`${INPUT} mt-1`}
-              value={responsavelTecnicoNome}
-              onChange={(e) => setResponsavelTecnicoNome(e.target.value)}
-            />
-          </label>
-          <label className={LABEL}>
-            Qualificação do responsável
-            <input
-              className={`${INPUT} mt-1`}
-              value={responsavelTecnicoQualificacao}
-              onChange={(e) => setResponsavelTecnicoQualificacao(e.target.value)}
-            />
-          </label>
-          <label className={LABEL}>
-            Organização ministrante
-            <input
-              className={`${INPUT} mt-1`}
-              value={organizacaoMinistrante}
-              onChange={(e) => setOrganizacaoMinistrante(e.target.value)}
-            />
-          </label>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e8edf5] bg-white px-4 py-3">
+        <div>
+          <h2 className="text-base font-bold text-[#0b1f4d]">
+            {"NR's - Certificados"}
+          </h2>
+          <p className="text-xs text-slate-500">
+            Catálogo de treinamentos e normas regulamentadoras vinculados à gestão.
+          </p>
         </div>
-        <div className="space-y-2">
-          <p className={LABEL}>Instrutores e qualificações</p>
-          {instrutores.map((item, indice) => (
-            <div key={indice} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-              <input
-                className={INPUT}
-                placeholder="Nome"
-                value={item.nome}
-                onChange={(e) =>
-                  setInstrutores((atual) =>
-                    atual.map((linha, i) => (i === indice ? { ...linha, nome: e.target.value } : linha))
-                  )
-                }
-              />
-              <input
-                className={INPUT}
-                placeholder="Qualificação"
-                value={item.qualificacao}
-                onChange={(e) =>
-                  setInstrutores((atual) =>
-                    atual.map((linha, i) =>
-                      i === indice ? { ...linha, qualificacao: e.target.value } : linha
-                    )
-                  )
-                }
-              />
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setInstrutores((atual) => atual.filter((_, i) => i !== indice))}
-              >
-                Remover
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setInstrutores((atual) => [...atual, { nome: "", qualificacao: "" }])}
-          >
-            Incluir instrutor
-          </button>
-        </div>
-        <div className="flex gap-2">
-          <button type="submit" className="btn btn-primary" disabled={salvando}>
-            {id ? "Salvar NR" : "Cadastrar NR"}
-          </button>
-          {id ? (
-            <button type="button" className="btn" onClick={limpar}>
-              Cancelar
-            </button>
-          ) : null}
-        </div>
-      </form>
-      <label className="flex items-center gap-2 text-sm text-[#0b1f4d]">
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={abrirNovo}
+        >
+          + Cadastrar NR
+        </button>
+      </div>
+
+      <label className="flex w-fit items-center gap-2 text-sm text-[#0b1f4d]">
         <input
           type="checkbox"
           checked={mostrarInativos}
@@ -309,6 +151,7 @@ export function GestaoCursosAba({
         />
         Mostrar NRs inativas
       </label>
+
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
         <ul className="divide-y divide-[#e8edf5]">
           {visiveis.map((curso) => (
@@ -317,7 +160,9 @@ export function GestaoCursosAba({
               className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
-                <p className="font-medium text-[#0b1f4d]">{rotuloCatalogoNr(curso)}</p>
+                <p className="font-medium text-[#0b1f4d]">
+                  {rotuloCatalogoNr(curso)}
+                </p>
                 <p className="text-xs text-slate-500">
                   {formatCurrency(curso.valorCentavos / 100)}
                   {curso.tipoTreinamento
@@ -327,7 +172,11 @@ export function GestaoCursosAba({
                 </p>
               </div>
               <div className="flex gap-2">
-                <button type="button" className="btn" onClick={() => editar(curso)}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => abrirEdicao(curso)}
+                >
                   Editar
                 </button>
                 <button
@@ -356,6 +205,316 @@ export function GestaoCursosAba({
           ) : null}
         </ul>
       </section>
+
+      <Modal
+        open={modalAberto}
+        onClose={fecharModal}
+        title={modoModal === "editar" ? "Editar NR" : "Cadastrar NR"}
+        subtitle="Cadastre cada treinamento com código, escopo e carga horária próprios. O conteúdo deve seguir a NR oficial aplicável — este formulário não inventa cargas nem programas."
+        size="extraWide"
+        closeOnOverlayClick={!salvando}
+        closeOnEscape={!salvando}
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              className="btn"
+              onClick={fecharModal}
+              disabled={salvando}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form={FORM_ID}
+              className="btn btn-primary"
+              disabled={salvando}
+            >
+              {salvando ? "Salvando..." : "Salvar NR"}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id={FORM_ID}
+          className="space-y-6"
+          onSubmit={(event) => void handleSubmit(event)}
+        >
+          {erroModal ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+            >
+              {erroModal}
+            </div>
+          ) : null}
+
+          <section className="space-y-3">
+            <h4 className={SECAO_TITULO}>Identificação e valor</h4>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className={`${LABEL} sm:col-span-2`}>
+                Nome da NR / catálogo
+                <input
+                  ref={nomeInputRef}
+                  className={`${INPUT} mt-1`}
+                  value={form.nome}
+                  onChange={(e) => atualizarCampo("nome", e.target.value)}
+                  required
+                />
+              </label>
+              <label className={LABEL}>
+                Código da NR
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.codigo}
+                  onChange={(e) => atualizarCampo("codigo", e.target.value)}
+                  placeholder="Ex.: NR-35"
+                />
+              </label>
+              <label className={LABEL}>
+                Valor
+                <input
+                  className={`${INPUT} mt-1`}
+                  inputMode="numeric"
+                  value={form.valor}
+                  onChange={(e) =>
+                    atualizarCampo("valor", maskMoneyInput(e.target.value))
+                  }
+                  required
+                />
+              </label>
+              <label className={`${LABEL} sm:col-span-2 lg:col-span-4`}>
+                Nome do treinamento
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.tituloTreinamento}
+                  onChange={(e) =>
+                    atualizarCampo("tituloTreinamento", e.target.value)
+                  }
+                  placeholder="Escopo específico"
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="space-y-3 border-t border-[#e8edf5] pt-5">
+            <h4 className={SECAO_TITULO}>Carga horária e formato</h4>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className={LABEL}>
+                Carga horária total (min)
+                <input
+                  className={`${INPUT} mt-1`}
+                  inputMode="numeric"
+                  value={form.cargaHorariaMinutos}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "cargaHorariaMinutos",
+                      e.target.value.replace(/\D/g, "")
+                    )
+                  }
+                />
+              </label>
+              <label className={LABEL}>
+                Teoria (min)
+                <input
+                  className={`${INPUT} mt-1`}
+                  inputMode="numeric"
+                  value={form.cargaHorariaTeoriaMinutos}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "cargaHorariaTeoriaMinutos",
+                      e.target.value.replace(/\D/g, "")
+                    )
+                  }
+                />
+              </label>
+              <label className={LABEL}>
+                Prática (min)
+                <input
+                  className={`${INPUT} mt-1`}
+                  inputMode="numeric"
+                  value={form.cargaHorariaPraticaMinutos}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "cargaHorariaPraticaMinutos",
+                      e.target.value.replace(/\D/g, "")
+                    )
+                  }
+                />
+              </label>
+              <label className={LABEL}>
+                Tipo
+                <select
+                  className={`${INPUT} mt-1`}
+                  value={form.tipoTreinamento}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "tipoTreinamento",
+                      e.target.value as FormularioCursoNrEstado["tipoTreinamento"]
+                    )
+                  }
+                >
+                  <option value="">Selecione</option>
+                  {TIPOS_TREINAMENTO_NR.map((tipo) => (
+                    <option key={tipo} value={tipo}>
+                      {TIPO_TREINAMENTO_NR_LABEL[tipo]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={LABEL}>
+                Modalidade
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.modalidade}
+                  onChange={(e) => atualizarCampo("modalidade", e.target.value)}
+                />
+              </label>
+              <label className={LABEL}>
+                Periodicidade (meses)
+                <input
+                  className={`${INPUT} mt-1`}
+                  inputMode="numeric"
+                  value={form.periodicidadeMeses}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "periodicidadeMeses",
+                      e.target.value.replace(/\D/g, "")
+                    )
+                  }
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="space-y-3 border-t border-[#e8edf5] pt-5">
+            <h4 className={SECAO_TITULO}>Conteúdo programático</h4>
+            <label className={LABEL}>
+              Conteúdo programático
+              <textarea
+                className="mt-1 min-h-[110px] w-full rounded-xl border border-[#e8edf5] bg-white px-3 py-2 text-sm text-[#0b1f4d] outline-none focus:border-[#c9972b]"
+                value={form.conteudoProgramatico}
+                onChange={(e) =>
+                  atualizarCampo("conteudoProgramatico", e.target.value)
+                }
+              />
+            </label>
+          </section>
+
+          <section className="space-y-3 border-t border-[#e8edf5] pt-5">
+            <h4 className={SECAO_TITULO}>
+              Responsabilidade técnica e organização
+            </h4>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className={LABEL}>
+                Responsável técnico
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.responsavelTecnicoNome}
+                  onChange={(e) =>
+                    atualizarCampo("responsavelTecnicoNome", e.target.value)
+                  }
+                />
+              </label>
+              <label className={LABEL}>
+                Qualificação do responsável
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.responsavelTecnicoQualificacao}
+                  onChange={(e) =>
+                    atualizarCampo(
+                      "responsavelTecnicoQualificacao",
+                      e.target.value
+                    )
+                  }
+                />
+              </label>
+              <label className={LABEL}>
+                Organização ministrante
+                <input
+                  className={`${INPUT} mt-1`}
+                  value={form.organizacaoMinistrante}
+                  onChange={(e) =>
+                    atualizarCampo("organizacaoMinistrante", e.target.value)
+                  }
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="space-y-3 border-t border-[#e8edf5] pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className={SECAO_TITULO}>Instrutores e qualificações</h4>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  atualizarCampo("instrutores", [
+                    ...form.instrutores,
+                    { nome: "", qualificacao: "" },
+                  ])
+                }
+              >
+                Incluir instrutor
+              </button>
+            </div>
+            <div className="space-y-2">
+              {form.instrutores.map((item, indice) => (
+                <div
+                  key={indice}
+                  className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                >
+                  <input
+                    className={INPUT}
+                    placeholder="Nome"
+                    value={item.nome}
+                    onChange={(e) =>
+                      atualizarCampo(
+                        "instrutores",
+                        form.instrutores.map((linha, i) =>
+                          i === indice ? { ...linha, nome: e.target.value } : linha
+                        )
+                      )
+                    }
+                  />
+                  <input
+                    className={INPUT}
+                    placeholder="Qualificação"
+                    value={item.qualificacao}
+                    onChange={(e) =>
+                      atualizarCampo(
+                        "instrutores",
+                        form.instrutores.map((linha, i) =>
+                          i === indice
+                            ? { ...linha, qualificacao: e.target.value }
+                            : linha
+                        )
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      atualizarCampo(
+                        "instrutores",
+                        form.instrutores.filter((_, i) => i !== indice)
+                      )
+                    }
+                  >
+                    Remover
+                  </button>
+                </div>
+              ))}
+              {form.instrutores.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  Nenhum instrutor informado. Clique em Incluir instrutor para adicionar.
+                </p>
+              ) : null}
+            </div>
+          </section>
+        </form>
+      </Modal>
     </div>
   );
 }
