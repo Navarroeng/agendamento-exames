@@ -748,7 +748,7 @@ async function main() {
   assert.equal(periodicidadeNormativaNr20Meses({ curso: "avancado_2", classe: "III" }), 12);
   assert.equal(periodicidadeNormativaNr20Meses({ curso: "iniciacao", classe: "I" }), null);
 
-  // Validade dinâmica: sem prazo fixo não inventa vencimento anual
+  // Regra interna da Navarro: validade padrão de 12 meses para todos os certificados NR (igual à NR06)
   assert.equal(
     calcularVencimentoCertificado({
       emitidoEmIso: "2026-12-11T15:00:00.000Z",
@@ -756,24 +756,23 @@ async function main() {
       periodicidadeMeses: null,
       codigoNr: "NR12",
     }),
-    null
-  );
-  assert.equal(textoValidadeCertificado("2026-12-11T15:00:00.000Z", null), null);
-  assert.equal(
-    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2028-12-10", {
-      dataBase: "2026-12-10",
-      periodicidadeMeses: 24,
-      origemValidade: "normativo",
-    }),
-    "Periodicidade normativa: 2 anos · Válido até 10/12/2028."
+    "2027-12-11"
   );
   assert.equal(
-    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2027-12-10", {
-      dataBase: "2026-12-10",
-      periodicidadeMeses: 12,
-      origemValidade: "interno",
-    }),
-    "Prazo interno: 1 ano · Válido até 10/12/2027."
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2027-12-11"),
+    "Certificado: Válido por 1 ano."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2028-12-11"),
+    "Certificado: Válido por 2 anos."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", "2028-06-15"),
+    "Certificado: Válido até 15/06/2028."
+  );
+  assert.equal(
+    textoValidadeCertificado("2026-12-11T15:00:00.000Z", null),
+    "Certificado: Válido por 1 ano."
   );
 
   // Bloqueios obrigatórios: NR12 sem equipamento/atividade, NR20 sem curso, NR35 EAD

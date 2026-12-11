@@ -92,10 +92,6 @@ export function ConferenciaCertificadoCard({
                   ? `Dentro da validade (até ${formatarDataOuTraco(validade.vencimentoEm)})`
                   : `Vencido em ${formatarDataOuTraco(validade.vencimentoEm)}`}
               </span>
-            ) : autenticidade === "autentico" ? (
-              <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700">
-                Sem vencimento periódico fixo
-              </span>
             ) : null}
           </div>
 
@@ -192,16 +188,12 @@ export function ConferenciaCertificadoCard({
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                {dados.origemValidade === "interno"
-                  ? "Validade (prazo interno)"
-                  : dados.origemValidade === "normativo"
-                    ? "Vencimento (periodicidade normativa)"
-                    : "Vencimento"}
+                Vencimento
               </dt>
               <dd className="mt-0.5 text-sm text-slate-900">
                 {dados.vencimentoEm
                   ? formatarDataOuTraco(dados.vencimentoEm)
-                  : "Sem prazo periódico fixo na norma"}
+                  : "—"}
               </dd>
             </div>
 
