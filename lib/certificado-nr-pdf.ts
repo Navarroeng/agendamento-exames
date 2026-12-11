@@ -48,6 +48,23 @@ const LOGO_MAX_H = 18;
 
 type LogoAsset = { dataUrl: string; width: number; height: number };
 
+/** Falha ao montar o PDF por recurso ausente (logo/fonte) ou erro de renderização. */
+export class CertificadoPdfError extends Error {
+  readonly etapa: "recurso" | "render";
+  constructor(etapa: "recurso" | "render", mensagem: string) {
+    super(mensagem);
+    this.name = "CertificadoPdfError";
+    this.etapa = etapa;
+  }
+}
+
+/** Recursos de public/ usados pelo gerador. Devem constar em next.config.mjs (outputFileTracingIncludes). */
+export const RECURSOS_PUBLICOS_CERTIFICADO_NR = [
+  "logo-navarro-relatorio-riscos.png",
+  "fonts/Montserrat-Regular.ttf",
+  "fonts/Montserrat-SemiBold.ttf",
+] as const;
+
 async function carregarArquivoPublico(relativo: string): Promise<Uint8Array | null> {
   try {
     if (typeof window !== "undefined") {
@@ -86,8 +103,9 @@ function dimensoesLogo(maxW = LOGO_MAX_W, maxH = LOGO_MAX_H): { width: number; h
 async function carregarLogo(): Promise<LogoAsset> {
   const bytes = await carregarArquivoPublico(LOGO_ARQUIVO);
   if (!bytes || bytes.byteLength < 32) {
-    throw new Error(
-      `Logo oficial da Navarro (${LOGO_ARQUIVO}) não pôde ser carregado para o certificado.`
+    throw new CertificadoPdfError(
+      "recurso",
+      `Logo oficial (${LOGO_ARQUIVO}) ausente no pacote de execução do certificado.`
     );
   }
   const dataUrl = `data:image/png;base64,${bytesParaBase64(bytes)}`;
@@ -95,15 +113,20 @@ async function carregarLogo(): Promise<LogoAsset> {
   return { dataUrl, width, height };
 }
 
-async function registrarFontes(doc: JsPDF): Promise<boolean> {
+async function registrarFontes(doc: JsPDF): Promise<void> {
   const regular = await carregarArquivoPublico("fonts/Montserrat-Regular.ttf");
   const semibold = await carregarArquivoPublico("fonts/Montserrat-SemiBold.ttf");
-  if (!regular || !semibold) return false;
+  // Sem fallback silencioso: a tipografia aprovada é obrigatória.
+  if (!regular || !semibold) {
+    throw new CertificadoPdfError(
+      "recurso",
+      "Fontes Montserrat ausentes no pacote de execução do certificado."
+    );
+  }
   doc.addFileToVFS("Montserrat-Regular.ttf", bytesParaBase64(regular));
   doc.addFileToVFS("Montserrat-SemiBold.ttf", bytesParaBase64(semibold));
   doc.addFont("Montserrat-Regular.ttf", FONT_SANS, "normal");
   doc.addFont("Montserrat-SemiBold.ttf", FONT_SANS, "bold");
-  return true;
 }
 
 function fonteSans(doc: JsPDF, negrito = false) {

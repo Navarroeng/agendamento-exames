@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   conteudoProgramaticoNr06,
@@ -20,7 +29,17 @@ import {
   rotuloCatalogoNr,
   treinamentosVigentesNaFicha,
 } from "../lib/gestao-plataforma-treinamentos";
-import { gerarPdfCertificadoNr } from "../lib/certificado-nr-pdf";
+import {
+  CertificadoPdfError,
+  gerarPdfCertificadoNr,
+  RECURSOS_PUBLICOS_CERTIFICADO_NR,
+} from "../lib/certificado-nr-pdf";
+import {
+  MENSAGEM_ERRO_TREINAMENTO_NR,
+  requestIdRegistroValido,
+  situacaoAposEmissaoNr,
+  type CodigoErroTreinamentoNr,
+} from "../lib/gestao-plataforma-treinamentos";
 
 async function main() {
   assert.equal(rotuloCargaHorariaMinutos(90), "1 h 30 min");
@@ -164,7 +183,8 @@ async function main() {
   assert.match(pdfFonte, /modeloIlustrativo/);
   assert.match(pdfFonte, /Emissão/);
   assert.match(pdfFonte, /Vencimento/);
-  assert.match(pdfFonte, /não pôde ser carregado/);
+  assert.match(pdfFonte, /ausente no pacote de execução/);
+  assert.match(pdfFonte, /class CertificadoPdfError/);
   assert.doesNotMatch(pdfFonte, /Certificado Válido por 1 ano/);
   assert.doesNotMatch(pdfFonte, /fundo-p1|fundo-cert|certificado-nr06\/fundo/);
   assert.doesNotMatch(pdfFonte, /limpa resíduos do recorte/);
@@ -337,6 +357,85 @@ async function main() {
   assert.doesNotMatch(pdfFonte, /realizado do dia/);
   assert.match(pdfTexto, /\/I0 Do/);
   assert.doesNotMatch(pdfTexto, /Rafael/);
+
+  // --- Regressão: empacotamento, erros por etapa e idempotência do registro ---
+  const nextConfig = readFileSync(join(process.cwd(), "next.config.mjs"), "utf8");
+  assert.match(nextConfig, /outputFileTracingIncludes/);
+  assert.ok(nextConfig.includes('"/api/gestao-plataformas/treinamentos"'));
+  for (const recurso of RECURSOS_PUBLICOS_CERTIFICADO_NR) {
+    assert.ok(nextConfig.includes(`"./public/${recurso}"`), `recurso fora do pacote: ${recurso}`);
+  }
+
+  assert.equal(situacaoAposEmissaoNr("concluido"), "aguardando_assinaturas");
+  assert.equal(situacaoAposEmissaoNr("rascunho"), "aguardando_assinaturas");
+  assert.equal(situacaoAposEmissaoNr("aguardando_assinaturas"), "aguardando_assinaturas");
+  assert.equal(situacaoAposEmissaoNr("assinado"), "assinado");
+  assert.equal(situacaoAposEmissaoNr("anexo_externo"), "anexo_externo");
+
+  const uuidTentativa = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+  assert.equal(requestIdRegistroValido(uuidTentativa), uuidTentativa);
+  assert.equal(requestIdRegistroValido("'; drop table x; --"), null);
+  assert.equal(requestIdRegistroValido(undefined), null);
+  assert.equal(requestIdRegistroValido(""), null);
+
+  const codigos = Object.keys(MENSAGEM_ERRO_TREINAMENTO_NR) as CodigoErroTreinamentoNr[];
+  assert.deepEqual(codigos.sort(), ["ARMAZENAMENTO", "NAO_ENCONTRADO", "PDF", "REGISTRO", "VALIDACAO"]);
+  for (const codigo of codigos) {
+    const mensagem = MENSAGEM_ERRO_TREINAMENTO_NR[codigo];
+    assert.ok(mensagem.length > 20, `mensagem vazia para ${codigo}`);
+    assert.doesNotMatch(mensagem, /supabase|postgres|schema|migration|stack|null|undefined/i);
+  }
+  assert.match(MENSAGEM_ERRO_TREINAMENTO_NR.ARMAZENAMENTO, /número do certificado será mantido/);
+
+  const servicoRegistro = readFileSync(
+    join(process.cwd(), "services/gestao-plataforma-treinamentos.server.ts"),
+    "utf8"
+  );
+  assert.match(servicoRegistro, /registro_request_id/);
+  assert.match(servicoRegistro, /error\?\.code === "23505"/);
+  assert.match(servicoRegistro, /async function reservarNumeroCertificado/);
+  assert.match(servicoRegistro, /\.is\("numero_certificado", null\)/);
+  assert.match(servicoRegistro, /upsert: true/);
+  assert.match(servicoRegistro, /situacaoAposEmissaoNr\(registro\.situacao\)/);
+  assert.match(servicoRegistro, /"emitir\.pdf", "PDF"/);
+  assert.match(servicoRegistro, /"emitir\.armazenar", "ARMAZENAMENTO"/);
+  assert.doesNotMatch(servicoRegistro, /PDF gerado, mas não foi possível/);
+  assert.doesNotMatch(servicoRegistro, /error: error\?\.message/);
+
+  const migration180 = readFileSync(
+    join(process.cwd(), "supabase/migrations/180_gestao_plataforma_treinamentos_request_id.sql"),
+    "utf8"
+  );
+  assert.match(migration180, /registro_request_id uuid/);
+  assert.match(migration180, /where registro_request_id is not null/);
+
+  const apiAtual = readFileSync(
+    join(process.cwd(), "app/api/gestao-plataformas/treinamentos/route.ts"),
+    "utf8"
+  );
+  assert.match(apiAtual, /function erroJson/);
+  assert.match(apiAtual, /requestId: body\.requestId/);
+  assert.doesNotMatch(apiAtual, /Não foi possível salvar o treinamento\.",/);
+
+  const fichaAtual = readFileSync(
+    join(process.cwd(), "components/gestao-plataformas/GestaoFichaTreinamentos.tsx"),
+    "utf8"
+  );
+  assert.match(fichaAtual, /crypto\.randomUUID\(\)/);
+  assert.match(fichaAtual, /requestIdRegistroRef\.current = null/);
+
+  // Sem logo/fontes em public/ o gerador recusa: nunca emite certificado sem a identidade aprovada.
+  const raizSemPublic = mkdtempSync(join(tmpdir(), "cert-sem-public-"));
+  const cwdOriginal = process.cwd();
+  try {
+    process.chdir(raizSemPublic);
+    await assert.rejects(gerarPdfCertificadoNr({ ...baseSnapshot, colaboradorNome: "Teste" }), (erro: unknown) => {
+      return erro instanceof CertificadoPdfError && erro.etapa === "recurso";
+    });
+  } finally {
+    process.chdir(cwdOriginal);
+    rmSync(raizSemPublic, { recursive: true, force: true });
+  }
 
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);

@@ -10,10 +10,19 @@ import {
   salvarTreinamentoGestao,
   urlArquivoTreinamento,
 } from "@/services/gestao-plataforma-treinamentos.server";
-import type { SituacaoTreinamentoNr } from "@/lib/gestao-plataforma-treinamentos";
+import {
+  MENSAGEM_ERRO_TREINAMENTO_NR,
+  type CodigoErroTreinamentoNr,
+  type SituacaoTreinamentoNr,
+} from "@/lib/gestao-plataforma-treinamentos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Resposta de erro com categoria (`codigo`) para a interface mostrar a mensagem correta. */
+function erroJson(status: number, error: string, codigo?: CodigoErroTreinamentoNr) {
+  return NextResponse.json({ error, ...(codigo ? { codigo } : {}) }, { status });
+}
 
 async function painelAtualizado(actor: AuditoriaUsuarioContext) {
   const painel = await carregarGestaoPlataformas({ actor });
@@ -53,6 +62,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  let acao = "";
   try {
     const staff = await requireClientesStaffActor();
     if (!staff.ok) {
@@ -81,13 +91,14 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json()) as Record<string, unknown>;
+    acao = String(body.acao ?? "");
     if (body.acao === "emitir") {
       const resultado = await emitirCertificadoTreinamento({
         id: String(body.id ?? ""),
         forcarNovaVersao: Boolean(body.forcarNovaVersao),
       });
       if (!resultado.ok) {
-        return NextResponse.json({ error: resultado.error }, { status: resultado.status });
+        return erroJson(resultado.status, resultado.error, resultado.codigo);
       }
       const painel = await painelAtualizado(staff.actor);
       return NextResponse.json({
@@ -156,9 +167,10 @@ export async function POST(request: Request) {
         ? String(body.proximoTreinamentoEm)
         : null,
       confirmarConclusao: Boolean(body.confirmarConclusao),
+      requestId: body.requestId ? String(body.requestId) : null,
     });
     if (!resultado.ok) {
-      return NextResponse.json({ error: resultado.error }, { status: resultado.status });
+      return erroJson(resultado.status, resultado.error, resultado.codigo);
     }
     const painel = await painelAtualizado(staff.actor);
     return NextResponse.json({
@@ -168,7 +180,13 @@ export async function POST(request: Request) {
       pendencias: resultado.pendencias,
     });
   } catch (err) {
-    console.error("[api/gestao-plataformas/treinamentos] POST", err);
-    return NextResponse.json({ error: "Não foi possível salvar o treinamento." }, { status: 500 });
+    // Erro inesperado: detalhes só no log do servidor (sem dados pessoais).
+    const codigo: CodigoErroTreinamentoNr = acao === "emitir" ? "PDF" : "REGISTRO";
+    console.error("[api/gestao-plataformas/treinamentos] POST", {
+      acao: acao || "salvar",
+      codigo,
+      detalhe: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : "erro desconhecido",
+    });
+    return erroJson(500, MENSAGEM_ERRO_TREINAMENTO_NR[codigo], codigo);
   }
 }

@@ -7,8 +7,12 @@ import {
   calcularVencimentoCertificado12Meses,
   mapTreinamentoNrRow,
   parseInstrutoresNr,
+  MENSAGEM_ERRO_TREINAMENTO_NR,
   patchRemocaoTreinamentoNr,
   pendenciasEmissaoCertificado,
+  requestIdRegistroValido,
+  situacaoAposEmissaoNr,
+  type CodigoErroTreinamentoNr,
   pendenciasRascunhoTreinamento,
   type SituacaoTreinamentoNr,
   type SnapshotCertificadoNr,
@@ -96,6 +100,7 @@ type EntradaTreinamento = {
   organizacaoMinistrante?: string | null;
   proximoTreinamentoEm?: string | null;
   confirmarConclusao?: boolean;
+  requestId?: string | null;
 };
 
 function horarioOuNull(valor: unknown): string | null {
@@ -107,7 +112,7 @@ export async function salvarTreinamentoGestao(
   entrada: EntradaTreinamento
 ): Promise<
   | { ok: true; treinamento: TreinamentoNrRegistro; pendencias: string[] }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; codigo?: CodigoErroTreinamentoNr }
 > {
   const escopo = await resolverEscopoGestaoPlataformas();
   if (!escopo.ok) return escopo;
@@ -254,6 +259,20 @@ export async function salvarTreinamentoGestao(
     }
   }
 
+  const requestId = !entrada.id ? requestIdRegistroValido(entrada.requestId) : null;
+
+  // Mesma tentativa repetida (ex.: resposta perdida): devolve o registro já criado.
+  if (requestId) {
+    const jaCriado = await buscarRegistroDaTentativa(admin, clienteId, requestId);
+    if (jaCriado) {
+      return {
+        ok: true,
+        treinamento: jaCriado,
+        pendencias: pendenciasEmissaoCertificado(jaCriado),
+      };
+    }
+  }
+
   async function gravar(dados: Record<string, unknown>) {
     return entrada.id
       ? await admin
@@ -271,29 +290,41 @@ export async function salvarTreinamentoGestao(
           .maybeSingle();
   }
 
-  let { data, error } = await gravar(payload);
-  if (
-    error &&
-    /horario_inicio|horario_fim|schema cache|column/i.test(error.message ?? "")
-  ) {
-    const { horario_inicio: _hi, horario_fim: _hf, ...semHorario } = payload;
+  let dados: Record<string, unknown> = requestId
+    ? { ...payload, registro_request_id: requestId }
+    : payload;
+  let { data, error } = await gravar(dados);
+  // Banco sem a migration 180: grava sem o identificador (sem idempotência).
+  if (error && /registro_request_id/i.test(error.message ?? "")) {
+    const { registro_request_id: _rid, ...semRid } = dados;
+    dados = semRid;
+    ({ data, error } = await gravar(dados));
+  }
+  // Banco sem as colunas de horário: grava sem elas.
+  if (error && /horario_inicio|horario_fim|schema cache|column/i.test(error.message ?? "")) {
+    const { horario_inicio: _hi, horario_fim: _hf, ...semHorario } = dados;
     ({ data, error } = await gravar(semHorario));
+  }
+  // Corrida entre duas tentativas iguais: a segunda devolve o registro da primeira.
+  if (error?.code === "23505" && requestId) {
+    const jaCriado = await buscarRegistroDaTentativa(admin, clienteId, requestId);
+    if (jaCriado) {
+      return {
+        ok: true,
+        treinamento: jaCriado,
+        pendencias: pendenciasEmissaoCertificado(jaCriado),
+      };
+    }
   }
 
   if (error || !data) {
-    if (/gestao_plataforma_treinamentos|does not exist|schema cache/i.test(error?.message ?? "")) {
-      return {
-        ok: false,
-        status: 503,
-        error:
-          "A estrutura de treinamentos NR ainda não foi aplicada no banco. Execute a migration 177.",
-      };
-    }
-    return {
-      ok: false,
-      status: 409,
-      error: error?.message || "Não foi possível salvar o treinamento.",
-    };
+    registrarFalhaTreinamento(
+      entrada.id ? "salvar.atualizar" : "salvar.inserir",
+      "REGISTRO",
+      { clienteId, treinamentoId: entrada.id ?? null },
+      error ?? new Error("banco não devolveu o registro")
+    );
+    return falhaTreinamento(500, "REGISTRO");
   }
 
   const treinamento = mapTreinamentoNrRow(data as Record<string, unknown>);
@@ -313,6 +344,136 @@ function numeroCertificado(clienteId: string): string {
   return `NR-${y}${m}${d}-${clienteId.slice(0, 4).toUpperCase()}-${sufixo}`;
 }
 
+type AdminClienteGestao = ReturnType<typeof createAdminClient>;
+
+/**
+ * Registra a falha no servidor com a etapa e a categoria. Não grava nomes, CPF nem o
+ * conteúdo das linhas: só a mensagem técnica truncada, para diagnóstico.
+ */
+function registrarFalhaTreinamento(
+  etapa: string,
+  codigo: CodigoErroTreinamentoNr,
+  contexto: { clienteId?: string | null; treinamentoId?: string | null },
+  erro: unknown
+) {
+  const mensagem =
+    erro instanceof Error
+      ? `${erro.name}: ${erro.message}`
+      : typeof erro === "object" && erro !== null && "message" in erro
+        ? String((erro as { message: unknown }).message)
+        : String(erro);
+  const codigoBanco =
+    typeof erro === "object" && erro !== null && "code" in erro
+      ? String((erro as { code: unknown }).code)
+      : null;
+  console.error("[gestao-plataformas/treinamentos]", {
+    etapa,
+    codigo,
+    clienteId: contexto.clienteId ?? null,
+    treinamentoId: contexto.treinamentoId ?? null,
+    codigoBanco,
+    detalhe: mensagem.slice(0, 300),
+  });
+}
+
+function falhaTreinamento(
+  status: number,
+  codigo: CodigoErroTreinamentoNr,
+  error?: string
+): { ok: false; status: number; error: string; codigo: CodigoErroTreinamentoNr } {
+  return {
+    ok: false,
+    status,
+    error: error ?? MENSAGEM_ERRO_TREINAMENTO_NR[codigo],
+    codigo,
+  };
+}
+
+async function buscarRegistroDaTentativa(
+  admin: AdminClienteGestao,
+  clienteId: string,
+  requestId: string
+): Promise<TreinamentoNrRegistro | null> {
+  const { data, error } = await admin
+    .from("gestao_plataforma_treinamentos")
+    .select("*")
+    .eq("cliente_id", clienteId)
+    .eq("registro_request_id", requestId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapTreinamentoNrRow(data as Record<string, unknown>);
+}
+
+/**
+ * Reserva número, emissão e vencimento uma única vez, de forma condicional. Repetir a
+ * emissão depois de uma falha reutiliza esses valores, sem gerar outro número.
+ */
+async function reservarNumeroCertificado(
+  admin: AdminClienteGestao,
+  clienteId: string,
+  registro: TreinamentoNrRegistro
+): Promise<
+  | { ok: true; numero: string; emitidoEm: string; vencimentoEm: string }
+  | { ok: false; erro: unknown }
+> {
+  if (registro.numeroCertificado && registro.emitidoEm && registro.vencimentoEm) {
+    return {
+      ok: true,
+      numero: registro.numeroCertificado,
+      emitidoEm: registro.emitidoEm,
+      vencimentoEm: registro.vencimentoEm,
+    };
+  }
+
+  const agora = new Date().toISOString();
+  const vencimento = calcularVencimentoCertificado12Meses(agora);
+  if (!vencimento) {
+    return { ok: false, erro: new Error("vencimento do certificado não calculado") };
+  }
+  const numero = numeroCertificado(clienteId);
+
+  const { data: reservado, error: reservaErro } = await admin
+    .from("gestao_plataforma_treinamentos")
+    .update({
+      numero_certificado: numero,
+      emitido_em: agora,
+      vencimento_em: vencimento,
+      atualizado_em: agora,
+    })
+    .eq("id", registro.id)
+    .eq("cliente_id", clienteId)
+    .eq("vigente", true)
+    .is("numero_certificado", null)
+    .select("numero_certificado, emitido_em, vencimento_em")
+    .maybeSingle();
+  if (reservaErro) return { ok: false, erro: reservaErro };
+  if (reservado) {
+    return {
+      ok: true,
+      numero: String(reservado.numero_certificado),
+      emitidoEm: String(reservado.emitido_em),
+      vencimentoEm: String(reservado.vencimento_em).slice(0, 10),
+    };
+  }
+
+  // Outra tentativa reservou primeiro: usa o que ficou gravado.
+  const { data: gravado, error: releituraErro } = await admin
+    .from("gestao_plataforma_treinamentos")
+    .select("numero_certificado, emitido_em, vencimento_em")
+    .eq("id", registro.id)
+    .eq("cliente_id", clienteId)
+    .maybeSingle();
+  if (releituraErro || !gravado?.numero_certificado || !gravado.emitido_em || !gravado.vencimento_em) {
+    return { ok: false, erro: releituraErro ?? new Error("reserva de número sem valores gravados") };
+  }
+  return {
+    ok: true,
+    numero: String(gravado.numero_certificado),
+    emitidoEm: String(gravado.emitido_em),
+    vencimentoEm: String(gravado.vencimento_em).slice(0, 10),
+  };
+}
+
 export async function emitirCertificadoTreinamento(params: {
   id: string;
   forcarNovaVersao?: boolean;
@@ -323,43 +484,46 @@ export async function emitirCertificadoTreinamento(params: {
       pdfBase64: string;
       numeroCertificado: string;
     }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; codigo?: CodigoErroTreinamentoNr }
 > {
   const escopo = await resolverEscopoGestaoPlataformas();
   if (!escopo.ok) return escopo;
+  const clienteId = escopo.escopo.clienteId;
   const admin = createAdminClient();
+
   const { data: atual, error } = await admin
     .from("gestao_plataforma_treinamentos")
     .select("*")
     .eq("id", params.id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
     .maybeSingle();
-  if (error || !atual) {
-    return { ok: false, status: 404, error: "Treinamento não encontrado." };
+  if (error) {
+    registrarFalhaTreinamento("emitir.ler", "REGISTRO", { clienteId, treinamentoId: params.id }, error);
+    return falhaTreinamento(500, "REGISTRO");
+  }
+  if (!atual) {
+    return falhaTreinamento(404, "NAO_ENCONTRADO", "Treinamento não encontrado.");
   }
   const registro = mapTreinamentoNrRow(atual as Record<string, unknown>);
   if (!registro.vigente) {
-    return {
-      ok: false,
-      status: 409,
-      error: "Este treinamento foi removido da ficha e não permite nova emissão.",
-    };
+    return falhaTreinamento(
+      409,
+      "VALIDACAO",
+      "Este treinamento foi removido da ficha e não permite nova emissão."
+    );
   }
   if (!aptoParaEmitirCertificado(registro)) {
     const faltas = pendenciasEmissaoCertificado(registro);
-    return {
-      ok: false,
-      status: 400,
-      error: faltas[0] || "Preencha os dados necessários antes de emitir o certificado.",
-    };
+    return falhaTreinamento(
+      400,
+      "VALIDACAO",
+      faltas[0] || "Preencha os dados necessários antes de emitir o certificado."
+    );
   }
 
-  if (
-    registro.arquivoGeradoPath &&
-    registro.numeroCertificado &&
-    !params.forcarNovaVersao
-  ) {
-    const { data: arquivo } = await admin.storage
+  // Já existe PDF guardado para este número: devolve o mesmo arquivo.
+  if (registro.arquivoGeradoPath && registro.numeroCertificado && !params.forcarNovaVersao) {
+    const { data: arquivo, error: downloadErro } = await admin.storage
       .from(BUCKET)
       .download(registro.arquivoGeradoPath);
     if (arquivo) {
@@ -371,32 +535,28 @@ export async function emitirCertificadoTreinamento(params: {
         numeroCertificado: registro.numeroCertificado,
       };
     }
+    // Arquivo ausente no storage: regenera com o mesmo número abaixo.
+    registrarFalhaTreinamento(
+      "emitir.baixar_existente",
+      "ARMAZENAMENTO",
+      { clienteId, treinamentoId: registro.id },
+      downloadErro ?? new Error("arquivo guardado não encontrado")
+    );
   }
 
-  const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
+  const { colaboradores } = await listarColaboradoresPortal(clienteId);
   const pessoa = colaboradores.find((item) => item.id === registro.colaboradorId);
   if (!pessoa) {
-    return {
-      ok: false,
-      status: 404,
-      error: "Colaborador não encontrado no cadastro da AGROVIAS.",
-    };
+    return falhaTreinamento(404, "NAO_ENCONTRADO", "Colaborador não encontrado no cadastro da AGROVIAS.");
   }
 
-  // Reabrir / baixar / regenerar o mesmo documento não renova datas nem número.
-  const emitidoEm = registro.emitidoEm || new Date().toISOString();
-  const vencimentoEm =
-    registro.vencimentoEm ||
-    calcularVencimentoCertificado12Meses(emitidoEm) ||
-    null;
-  if (!vencimentoEm) {
-    return {
-      ok: false,
-      status: 500,
-      error: "Não foi possível calcular o vencimento do certificado.",
-    };
+  const reserva = await reservarNumeroCertificado(admin, clienteId, registro);
+  if (!reserva.ok) {
+    registrarFalhaTreinamento("emitir.reservar", "REGISTRO", { clienteId, treinamentoId: registro.id }, reserva.erro);
+    return falhaTreinamento(500, "REGISTRO");
   }
-  const numero = registro.numeroCertificado || numeroCertificado(escopo.escopo.clienteId);
+  const { numero, emitidoEm, vencimentoEm } = reserva;
+
   const dataRealizacao = registro.dataInicio || registro.dataConclusao || "";
   const snapshot: SnapshotCertificadoNr = {
     codigoNr: registro.codigoNr || "NR",
@@ -437,26 +597,31 @@ export async function emitirCertificadoTreinamento(params: {
       "Este certificado aguarda assinaturas e não autoriza, por si só, a execução de atividades.",
   };
 
-  const pdf = await gerarPdfCertificadoNr(snapshot);
-  const path =
-    registro.arquivoGeradoPath ||
-    `${escopo.escopo.clienteId}/treinamentos/${registro.id}/${numero}.pdf`;
+  // Sem logo ou fontes oficiais o gerador falha: nunca emite certificado sem a identidade aprovada.
+  let pdf: Uint8Array;
+  try {
+    pdf = await gerarPdfCertificadoNr(snapshot);
+  } catch (erro) {
+    registrarFalhaTreinamento("emitir.pdf", "PDF", { clienteId, treinamentoId: registro.id }, erro);
+    return falhaTreinamento(500, "PDF");
+  }
+
+  // Caminho determinístico: repetir a tentativa sobrescreve o mesmo arquivo.
+  const path = `${clienteId}/treinamentos/${registro.id}/${numero}.pdf`;
   const upload = await admin.storage.from(BUCKET).upload(path, pdf, {
     contentType: "application/pdf",
     upsert: true,
   });
   if (upload.error) {
-    return { ok: false, status: 500, error: "Não foi possível guardar o PDF do certificado." };
+    registrarFalhaTreinamento("emitir.armazenar", "ARMAZENAMENTO", { clienteId, treinamentoId: registro.id }, upload.error);
+    return falhaTreinamento(500, "ARMAZENAMENTO");
   }
 
   const agora = new Date().toISOString();
   const { data: salvo, error: salvarErro } = await admin
     .from("gestao_plataforma_treinamentos")
     .update({
-      situacao: "aguardando_assinaturas",
-      numero_certificado: numero,
-      emitido_em: emitidoEm,
-      vencimento_em: vencimentoEm,
+      situacao: situacaoAposEmissaoNr(registro.situacao),
       snapshot,
       arquivo_gerado_path: path,
       arquivo_gerado_nome: registro.arquivoGeradoNome || `${numero}.pdf`,
@@ -465,12 +630,13 @@ export async function emitirCertificadoTreinamento(params: {
       atualizado_em: agora,
     })
     .eq("id", registro.id)
-    .eq("cliente_id", escopo.escopo.clienteId)
+    .eq("cliente_id", clienteId)
+    .eq("vigente", true)
     .select("*")
     .maybeSingle();
-
   if (salvarErro || !salvo) {
-    return { ok: false, status: 500, error: "PDF gerado, mas não foi possível atualizar o registro." };
+    registrarFalhaTreinamento("emitir.finalizar", "REGISTRO", { clienteId, treinamentoId: registro.id }, salvarErro ?? new Error("registro não atualizado"));
+    return falhaTreinamento(500, "REGISTRO");
   }
 
   return {

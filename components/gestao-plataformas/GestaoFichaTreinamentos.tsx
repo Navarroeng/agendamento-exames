@@ -14,6 +14,7 @@ import {
 import {
   aptoParaEmitirCertificado,
   calcularProximoTreinamento,
+  MENSAGEM_ERRO_TREINAMENTO_NR,
   pendenciasEmissaoCertificado,
   rotuloCargaHorariaMinutos,
   rotuloCatalogoNr,
@@ -107,6 +108,8 @@ export function GestaoFichaTreinamentos({
   const [enviando, setEnviando] = useState(false);
   const [previa, setPrevia] = useState<{ id: string; url: string; titulo: string } | null>(null);
   const [confirmacaoRemocao, setConfirmacaoRemocao] = useState<TreinamentoNrRegistro | null>(null);
+  // Mantido entre tentativas que falharam: repetir o envio não cria outro treinamento.
+  const requestIdRegistroRef = useRef<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
 
   const daPessoa = treinamentosVigentesNaFicha(treinamentos, colaborador.id);
@@ -166,6 +169,7 @@ export function GestaoFichaTreinamentos({
       setMensagem("Informe a data de realização.");
       return;
     }
+    if (!requestIdRegistroRef.current) requestIdRegistroRef.current = crypto.randomUUID();
     setEnviando(true);
     setMensagem("");
     try {
@@ -173,6 +177,7 @@ export function GestaoFichaTreinamentos({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId: requestIdRegistroRef.current,
           colaboradorId: colaborador.id,
           cursoId,
           situacao: "concluido",
@@ -200,12 +205,16 @@ export function GestaoFichaTreinamentos({
         pendencias?: string[];
       };
       if (!resposta.ok) {
-        setMensagem(json.error || "Não foi possível registrar o treinamento.");
+        setMensagem(json.error || MENSAGEM_ERRO_TREINAMENTO_NR.REGISTRO);
         return;
       }
+      requestIdRegistroRef.current = null;
       setPendencias(json.pendencias ?? []);
       setMensagem("Treinamento registrado. Gere o certificado quando os dados estiverem completos.");
       onRecarregar(json);
+    } catch {
+      // Falha de rede: a mesma tentativa pode ser repetida sem duplicar o registro.
+      setMensagem(MENSAGEM_ERRO_TREINAMENTO_NR.REGISTRO);
     } finally {
       setEnviando(false);
     }
@@ -226,7 +235,7 @@ export function GestaoFichaTreinamentos({
         numeroCertificado?: string;
       };
       if (!resposta.ok || !json.pdfBase64) {
-        setMensagem(json.error || "Não foi possível gerar o certificado.");
+        setMensagem(json.error || MENSAGEM_ERRO_TREINAMENTO_NR.PDF);
         return;
       }
       const bytes = Uint8Array.from(atob(json.pdfBase64), (c) => c.charCodeAt(0));
@@ -237,6 +246,8 @@ export function GestaoFichaTreinamentos({
         titulo: `Certificado ${json.numeroCertificado ?? ""}`.trim(),
       });
       onRecarregar(json);
+    } catch {
+      setMensagem(MENSAGEM_ERRO_TREINAMENTO_NR.PDF);
     } finally {
       setEnviando(false);
     }
