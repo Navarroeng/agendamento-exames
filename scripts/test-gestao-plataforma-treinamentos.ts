@@ -696,6 +696,17 @@ async function main() {
   assert.doesNotMatch(fichaViewer, /URL\.createObjectURL\(/);
   assert.match(fichaViewer, /urlEntregaArquivo\(/);
 
+  // Página pública /validar/[codigo]: não exibe selo "Aguardando assinaturas" nem campo "Empresa".
+  const cardPublico = readFileSync(
+    join(process.cwd(), "components/certificados/ConferenciaCertificadoCard.tsx"),
+    "utf8"
+  );
+  assert.doesNotMatch(cardPublico, /Aguardando assinaturas/);
+  assert.doesNotMatch(cardPublico, /empresaNome/);
+  assert.match(cardPublico, /cpfMascarado/);
+  assert.match(cardPublico, /Certificado autêntico/);
+  assert.match(cardPublico, /Dentro da validade/);
+
   console.log("test-gestao-plataforma-treinamentos: OK (automatizados)");
   console.log(`PDF de conferência: ${caminho}`);
   console.log(`PDF de conferência (docs): ${caminhoDocs}`);
