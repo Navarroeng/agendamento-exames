@@ -10,8 +10,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   decidirRevisaoTreinamentoAntigo,
   exibirSituacaoFinanceira,
+  nomeColaboradorTreinamento,
   podeAjustarValorTreinamento,
   podeRevisarTreinamentoAntigo,
+  precoCatalogoDefinido,
+  resumirValoresListagem,
   type SituacaoFinanceiraTreinamento,
   type TreinamentoListaItem,
 } from "@/lib/treinamento-financeiro";
@@ -40,6 +43,11 @@ export type FiltroTreinamentos = {
 
 function texto(valor: unknown): string {
   return String(valor ?? "").trim();
+}
+
+function nomeNoSnapshot(snapshot: unknown): string {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return "";
+  return texto((snapshot as { colaboradorNome?: unknown }).colaboradorNome);
 }
 
 function dataIso(valor: unknown): string | null {
@@ -79,7 +87,7 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
       total: number;
       pagina: number;
       paginas: number;
-      totais: { quantidade: number; valorCentavos: number };
+      totais: { quantidade: number; valorCentavos: number; aRevisar: number };
     }
   | { ok: false; status: number; error: string }
 > {
@@ -89,7 +97,7 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
     let consulta = admin
       .from("gestao_plataforma_treinamentos")
       .select(
-        "id, cliente_id, colaborador_id, colaborador_nome, codigo_nr, nome_treinamento, data_inicio, valor_cobrado_centavos, situacao_financeira, observacao, vigente, fatura_ativa_id, numero_certificado, situacao"
+        "id, cliente_id, colaborador_id, colaborador_nome, codigo_nr, nome_treinamento, data_inicio, curso_id, valor_cobrado_centavos, situacao_financeira, observacao, vigente, fatura_ativa_id, numero_certificado, situacao, snapshot"
       )
       .order("data_inicio", { ascending: false, nullsFirst: false })
       .order("id", { ascending: false })
@@ -134,6 +142,47 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
     }
   }
 
+  const cursosIds = Array.from(new Set(acumulado.map((row) => texto(row.curso_id)).filter(Boolean)));
+  const precoCatalogo = new Map<string, number | null>();
+  if (cursosIds.length > 0) {
+    const { data } = await admin
+      .from("gestao_plataforma_cursos")
+      .select("id, valor_centavos")
+      .in("id", cursosIds);
+    for (const row of data ?? []) {
+      precoCatalogo.set(
+        String(row.id),
+        row.valor_centavos == null ? null : Number(row.valor_centavos)
+      );
+    }
+  }
+
+  const clientesSemNome = Array.from(
+    new Set(
+      acumulado
+        .filter((row) => !texto(row.colaborador_nome))
+        .map((row) => texto(row.cliente_id))
+        .filter(Boolean)
+    )
+  );
+  const nomesPorEmpresa = new Map<string, Map<string, string>>();
+  await Promise.all(
+    clientesSemNome.map(async (clienteId) => {
+      const mapa = new Map<string, string>();
+      try {
+        const { colaboradores } = await listarColaboradoresPortal(clienteId);
+        for (const pessoa of colaboradores) {
+          const id = texto(pessoa.id);
+          const nome = texto(pessoa.nome);
+          if (id && nome) mapa.set(id, nome);
+        }
+      } catch {
+        mapa.clear();
+      }
+      nomesPorEmpresa.set(clienteId, mapa);
+    })
+  );
+
   const colaboradorBusca = texto(filtro.colaborador).toLocaleLowerCase("pt-BR");
   const nrBusca = texto(filtro.nr).toLocaleLowerCase("pt-BR");
   const situacaoBusca = texto(filtro.situacao);
@@ -149,17 +198,26 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
         faturaPaga: fatura?.pago === true,
       });
       if (row.vigente === false && situacao !== "cancelado") return null;
+      const valorCentavos =
+        row.valor_cobrado_centavos == null ? null : Number(row.valor_cobrado_centavos);
+      const preco = precoCatalogo.get(texto(row.curso_id)) ?? null;
       const item: TreinamentoListaItem = {
         id: texto(row.id),
         clienteId: texto(row.cliente_id),
         empresaNome: nomes.get(texto(row.cliente_id)) || "Empresa",
         colaboradorId: texto(row.colaborador_id),
-        colaboradorNome: texto(row.colaborador_nome) || "Colaborador",
+        colaboradorNome: nomeColaboradorTreinamento({
+          nomeGravado: texto(row.colaborador_nome),
+          colaboradorId: texto(row.colaborador_id),
+          nomePorId: nomesPorEmpresa.get(texto(row.cliente_id)) ?? null,
+          nomeNoSnapshot: nomeNoSnapshot(row.snapshot),
+        }),
         codigoNr: texto(row.codigo_nr) || null,
         nomeTreinamento: texto(row.nome_treinamento),
         dataRealizacao: dataIso(row.data_inicio),
-        valorCentavos:
-          row.valor_cobrado_centavos == null ? null : Number(row.valor_cobrado_centavos),
+        valorCentavos,
+        sugestaoCentavos:
+          situacao === "a_revisar" && precoCatalogoDefinido(preco) ? preco : null,
         situacao,
         faturaId,
         faturaNumero: fatura?.numero ?? null,
@@ -185,14 +243,18 @@ export async function listarPaginaTreinamentos(filtro: FiltroTreinamentos): Prom
   const pagina = Math.max(1, filtro.pagina || 1);
   const paginas = Math.max(1, Math.ceil(linhas.length / PAGINA));
   const inicio = (pagina - 1) * PAGINA;
-  const valorCentavos = linhas.reduce((soma, item) => soma + (item.valorCentavos ?? 0), 0);
+  const resumo = resumirValoresListagem(linhas);
   return {
     ok: true,
     itens: linhas.slice(inicio, inicio + PAGINA),
     total: linhas.length,
     pagina,
     paginas,
-    totais: { quantidade: linhas.length, valorCentavos },
+    totais: {
+      quantidade: linhas.length,
+      valorCentavos: resumo.valorCentavos,
+      aRevisar: resumo.aRevisar,
+    },
   };
 }
 
