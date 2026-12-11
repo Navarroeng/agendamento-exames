@@ -54,7 +54,13 @@ const LOGO_PNG_H = 110;
 const LOGO_MAX_W = 62;
 const LOGO_MAX_H = 18;
 
+/** Símbolo oficial isolado da Navarro (180×180, 1:1) usado como marca-d'água. */
+const MARCA_DAGUA_ARQUIVO = "apple-touch-icon.png";
+const MARCA_DAGUA_OPACIDADE = 0.05;
+const MARCA_DAGUA_LADO_MM = 92;
+
 type LogoAsset = { dataUrl: string; width: number; height: number };
+type MarcaDaguaAsset = { dataUrl: string };
 
 /** Falha ao montar o PDF por recurso ausente (logo/fonte) ou erro de renderização. */
 export class CertificadoPdfError extends Error {
@@ -69,6 +75,7 @@ export class CertificadoPdfError extends Error {
 /** Recursos de public/ usados pelo gerador. Devem constar em next.config.mjs (outputFileTracingIncludes). */
 export const RECURSOS_PUBLICOS_CERTIFICADO_NR = [
   "logo-navarro-relatorio-riscos.png",
+  "apple-touch-icon.png",
   "fonts/Montserrat-Regular.ttf",
   "fonts/Montserrat-SemiBold.ttf",
 ] as const;
@@ -119,6 +126,17 @@ async function carregarLogo(): Promise<LogoAsset> {
   const dataUrl = `data:image/png;base64,${bytesParaBase64(bytes)}`;
   const { width, height } = dimensoesLogo();
   return { dataUrl, width, height };
+}
+
+async function carregarMarcaDagua(): Promise<MarcaDaguaAsset> {
+  const bytes = await carregarArquivoPublico(MARCA_DAGUA_ARQUIVO);
+  if (!bytes || bytes.byteLength < 32) {
+    throw new CertificadoPdfError(
+      "recurso",
+      `Símbolo oficial da marca-d'água (${MARCA_DAGUA_ARQUIVO}) ausente no pacote de execução do certificado.`
+    );
+  }
+  return { dataUrl: `data:image/png;base64,${bytesParaBase64(bytes)}` };
 }
 
 async function registrarFontes(doc: JsPDF): Promise<void> {
@@ -307,6 +325,33 @@ function desenharLogoOficial(doc: JsPDF, logo: LogoAsset, yTopo = 7) {
   const x = CONTENT_RIGHT - logo.width;
   doc.addImage(logo.dataUrl, "PNG", x, yTopo, logo.width, logo.height);
   return { x, y: yTopo, width: logo.width, height: logo.height };
+}
+
+/**
+ * Marca-d'água com o símbolo oficial da Navarro (~5% de opacidade), centralizada na área branca
+ * (desconsiderando a faixa azul lateral) e restrita à região acima da divisória de assinaturas,
+ * mantendo assinaturas, QR Code e rodapé com fundo limpo.
+ */
+function desenharMarcaDagua(doc: JsPDF, marcaDagua: MarcaDaguaAsset) {
+  const centroAreaBrancaX = FAIXA_W + (PAGE_W - FAIXA_W) / 2;
+  const yDivAssinaturas = Y_ASSINATURA - ASSINATURA_LIVRE_MM;
+  const yTopoMiolo = 28;
+  const centroMioloY = (yTopoMiolo + yDivAssinaturas) / 2;
+  const lado = Math.min(MARCA_DAGUA_LADO_MM, yDivAssinaturas - yTopoMiolo - 6);
+  const x = centroAreaBrancaX - lado / 2;
+  const y = centroMioloY - lado / 2;
+
+  doc.saveGraphicsState();
+  const docComEstado = doc as JsPDF & {
+    GState?: (opts: { opacity: number }) => unknown;
+    setGState?: (state: unknown) => void;
+  };
+  const gState = docComEstado.GState?.({ opacity: MARCA_DAGUA_OPACIDADE });
+  if (gState && docComEstado.setGState) {
+    docComEstado.setGState(gState);
+  }
+  doc.addImage(marcaDagua.dataUrl, "PNG", x, y, lado, lado, "marca-dagua-navarro", "FAST");
+  doc.restoreGraphicsState();
 }
 
 function linhaDourada(doc: JsPDF, x1: number, x2: number, y: number) {
@@ -634,10 +679,12 @@ function paginaCertificado(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
+  marcaDagua: MarcaDaguaAsset,
   modeloIlustrativo: boolean,
   qr: QrMatriz | null
 ) {
   desenharAcabamento(doc);
+  desenharMarcaDagua(doc, marcaDagua);
   const yAposCabecalho = cabecalhoComLogo(doc, logo, [
     "TREINAMENTO EM",
     "SEGURANÇA DO TRABALHO",
@@ -717,11 +764,13 @@ function paginaConteudo(
   doc: JsPDF,
   snapshot: SnapshotCertificadoNr,
   logo: LogoAsset,
+  marcaDagua: MarcaDaguaAsset,
   modeloIlustrativo: boolean,
   qr: QrMatriz | null
 ) {
   doc.addPage();
   desenharAcabamento(doc);
+  desenharMarcaDagua(doc, marcaDagua);
 
   const cabecalhoNr = `${snapshot.codigoNr} · ${snapshot.nomeTreinamento}`.toLocaleUpperCase(
     "pt-BR"
@@ -821,11 +870,11 @@ export async function gerarPdfCertificadoNr(
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   await registrarFontes(doc);
-  // Logo incorporado antes de qualquer página — falha se o asset não carregar.
-  const logo = await carregarLogo();
+  // Logo e símbolo da marca-d'água incorporados antes de qualquer página — falha se algum asset faltar.
+  const [logo, marcaDagua] = await Promise.all([carregarLogo(), carregarMarcaDagua()]);
   const modeloIlustrativo = Boolean(opcoes.modeloIlustrativo);
-  paginaCertificado(doc, snapshot, logo, modeloIlustrativo, qr);
-  paginaConteudo(doc, snapshot, logo, modeloIlustrativo, qr);
+  paginaCertificado(doc, snapshot, logo, marcaDagua, modeloIlustrativo, qr);
+  paginaConteudo(doc, snapshot, logo, marcaDagua, modeloIlustrativo, qr);
   return new Uint8Array(doc.output("arraybuffer"));
 }
 
