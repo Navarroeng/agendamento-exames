@@ -24,6 +24,8 @@ import { formatCurrency } from "@/lib/money";
 import {
   ehItemTreinamento,
   itemFaturaDeTreinamento,
+  treinamentoElegivelParaFatura,
+  type TreinamentoCompetenciaFatura,
 } from "@/lib/treinamento-financeiro";
 import { lerPorIdentificadores, lerTodosOsLotes } from "@/lib/consulta-lotes";
 import { createClient } from "@/lib/supabase/client";
@@ -264,41 +266,49 @@ async function listarClientesCatalogFatura(): Promise<ClienteCatalogItem[]> {
   });
 }
 
+export async function listarTreinamentosCompetenciaFatura(
+  inicio: string,
+  fim: string,
+  clienteId?: string
+): Promise<TreinamentoCompetenciaFatura[]> {
+  const params = new URLSearchParams({
+    inicio: inicio.slice(0, 10),
+    fim: fim.slice(0, 10),
+  });
+  if (clienteId) params.set("clienteId", clienteId);
+  const resposta = await fetch(`/api/faturas/treinamentos-competencia?${params.toString()}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  const corpo = (await resposta.json().catch(() => null)) as {
+    error?: string;
+    treinamentos?: TreinamentoCompetenciaFatura[];
+  } | null;
+  if (!resposta.ok) {
+    throw new Error(corpo?.error || "Não foi possível consultar os treinamentos desta competência.");
+  }
+  return Array.isArray(corpo?.treinamentos) ? corpo.treinamentos : [];
+}
+
 async function listarItensTreinamentoPendentes(
   clienteId: string,
   inicio: string,
   fim: string,
   clienteNome: string
 ): Promise<FaturaItemInsert[]> {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("gestao_plataforma_treinamentos")
-    .select(
-      "id, colaborador_nome, codigo_nr, nome_treinamento, data_inicio, valor_cobrado_centavos, situacao_financeira, vigente, fatura_ativa_id"
-    )
-    .eq("cliente_id", clienteId)
-    .eq("situacao_financeira", "pendente")
-    .eq("vigente", true)
-    .is("fatura_ativa_id", null)
-    .gte("data_inicio", inicio)
-    .lte("data_inicio", fim);
-  if (error) {
-    if (/situacao_financeira|fatura_ativa_id|schema cache|column/i.test(error.message)) {
-      return [];
-    }
-    throw error;
-  }
-  return (data ?? [])
-    .filter((row) => row.data_inicio && Number(row.valor_cobrado_centavos) >= 100)
+  const periodo = { inicio, fim };
+  const treinamentos = await listarTreinamentosCompetenciaFatura(inicio, fim, clienteId);
+  return treinamentos
+    .filter((row) => treinamentoElegivelParaFatura(row, periodo))
     .map((row) =>
       itemFaturaDeTreinamento({
-        treinamentoId: String(row.id),
-        dataRealizacao: String(row.data_inicio).slice(0, 10),
-        colaboradorNome: String(row.colaborador_nome ?? ""),
-        clienteNome,
-        codigoNr: row.codigo_nr ? String(row.codigo_nr) : null,
-        nomeTreinamento: String(row.nome_treinamento ?? "Treinamento"),
-        valorCentavos: Number(row.valor_cobrado_centavos),
+        treinamentoId: row.id,
+        dataRealizacao: row.dataRealizacao || inicio,
+        colaboradorNome: row.colaboradorNome,
+        clienteNome: row.clienteNome || clienteNome,
+        codigoNr: row.codigoNr,
+        nomeTreinamento: row.nomeTreinamento,
+        valorCentavos: row.valorCentavos ?? 0,
       })
     );
 }
@@ -331,7 +341,7 @@ export async function obterItensFaturaClienteAtualizados(
         );
 
   const inicio = fatura.periodo_inicio?.slice(0, 10) ?? null;
-  const fimInformado = (fatura as { periodo_fim?: string | null }).periodo_fim?.slice(0, 10);
+  const fimInformado = fatura.periodo_fim?.slice(0, 10);
   const fim = fimInformado || (inicio ? fimDoMes(inicio) : null);
   const treinamentos =
     opcoes?.incluirTreinamentos === false || !referenciaId || !inicio || !fim

@@ -25,7 +25,10 @@ import {
 } from "@/lib/clinica-fechamento";
 import { useClinicasList } from "@/hooks/useClinicasList";
 import { canReemitirFaturaCliente, faturaStatusPermitePagamento, mesReferenciaBRFromFatura } from "@/lib/fatura-reemissao";
-import { ehItemTreinamento } from "@/lib/treinamento-financeiro";
+import {
+  ehItemTreinamento,
+  type TreinamentoCompetenciaFatura,
+} from "@/lib/treinamento-financeiro";
 import {
   EMPTY_FATURA_FILTERS,
   emptyHistoricoFiltersForTipo,
@@ -90,6 +93,7 @@ import {
   marcarConferenciaCustosClinica,
   marcarFaturaPendente,
   atualizarPagamentoFatura,
+  listarTreinamentosCompetenciaFatura,
   obterItensFaturaClienteAtualizados,
   registrarPagamentoFatura,
   reabrirConferenciaCustosClinica,
@@ -114,6 +118,7 @@ import { buildClienteFilterOptionsHistorico } from "@/lib/cliente-display";
 import { FATURA_SEM_AGENDAMENTOS_VALIDOS_REEMISSAO_MSG, FATURA_SEM_ELEGIVEIS_MSG, FATURA_SEM_VALOR_COMPETENCIA_MSG, isValorTotalFaturavel } from "@/lib/fatura-elegibilidade";
 import type {
   AgendamentoWithExames,
+  FaturaItemInsert,
   FaturaPreviewState,
   FaturaRecord,
   FaturaStatus,
@@ -237,6 +242,27 @@ function buildPreviewFromAgendamentos(
   };
 }
 
+function previaComItensCliente(
+  preview: FaturaPreviewState,
+  itens: FaturaItemInsert[],
+  referenciaId: string | null,
+  periodo: { inicio: string; fim: string } | null
+): FaturaPreviewState {
+  const exames = itens.filter((item) => !ehItemTreinamento(item));
+  const treinamentos = itens.filter((item) => ehItemTreinamento(item));
+  return {
+    ...preview,
+    itens,
+    referencia_id: preview.referencia_id ?? referenciaId,
+    periodo_inicio: preview.periodo_inicio ?? periodo?.inicio ?? null,
+    periodo_fim: preview.periodo_fim ?? periodo?.fim ?? null,
+    candidatosExames: exames,
+    candidatosTreinamentos: treinamentos,
+    incluirExames: exames.length > 0,
+    incluirTreinamentos: treinamentos.length > 0,
+  };
+}
+
 export function useFaturasPage(pageTipo: FaturaTipo) {
   const geradoPor = useHistoricoUsuario();
   const auditContext = useAuditoriaUsuario();
@@ -316,6 +342,9 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
   );
 
   const [agendamentos, setAgendamentos] = useState<AgendamentoWithExames[]>(
+    []
+  );
+  const [treinamentosMes, setTreinamentosMes] = useState<TreinamentoCompetenciaFatura[]>(
     []
   );
   const [faturas, setFaturas] = useState<FaturaRecord[]>([]);
@@ -421,6 +450,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
               })()
             );
         setAgendamentos(data);
+        setTreinamentosMes([]);
         return;
       }
       const data = isValidMonthYearBR(filters.mesReferencia)
@@ -434,10 +464,33 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
           )
         : await listarAgendamentosParaFatura();
       setAgendamentos(data);
+      if (pageTipo === "cliente" && isValidMonthYearBR(filters.mesReferencia)) {
+        const range = parseMonthYearBRToIsoRange(filters.mesReferencia);
+        if (range) {
+          try {
+            setTreinamentosMes(
+              await listarTreinamentosCompetenciaFatura(range.inicio, range.fim)
+            );
+          } catch (treinoErr) {
+            console.error(treinoErr);
+            setTreinamentosMes([]);
+            toast.error(
+              treinoErr instanceof Error
+                ? treinoErr.message
+                : "Erro ao carregar treinamentos da competência."
+            );
+          }
+        } else {
+          setTreinamentosMes([]);
+        }
+      } else {
+        setTreinamentosMes([]);
+      }
     } catch (err) {
       console.error("Erro ao carregar agendamentos para faturas:", err);
       toast.error("Erro ao carregar dados para faturas.");
         setAgendamentos([]);
+        setTreinamentosMes([]);
     } finally {
       setLoading(false);
     }
@@ -651,7 +704,8 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
           faturas,
           filters.mesReferencia,
           filters.cliente,
-          clientesCatalog
+          clientesCatalog,
+          treinamentosMes
         )
       : buildResumoClinicasMes(
           agendamentos,
@@ -677,6 +731,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
     filters.mesReferencia,
     faturas,
     itensPorFatura,
+    treinamentosMes,
     mesReferenciaValido,
     pageTipo,
     periodosRegistrados,
@@ -1006,13 +1061,29 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         return;
       }
 
-      const itens = buildFaturaItensFromAgendamentos(agsReferencia, tipo);
+      const periodoCliente = isCliente
+        ? parseMonthYearBRToIsoRange(filters.mesReferencia)
+        : null;
+      const referenciaIdCliente = isCliente
+        ? resolveClienteFromCatalog(clientesCatalog, referencia)?.id ?? null
+        : null;
+      const itens =
+        isCliente && referenciaIdCliente && periodoCliente
+          ? await obterItensFaturaClienteAtualizados({
+              referencia_nome: referencia,
+              referencia_id: referenciaIdCliente,
+              mes_referencia: null,
+              periodo_inicio: periodoCliente.inicio,
+              periodo_fim: periodoCliente.fim,
+            })
+          : buildFaturaItensFromAgendamentos(agsReferencia, tipo);
       if (itens.length === 0) {
         toast.error(NO_RECORDS_TOAST);
         return;
       }
 
-      const nextPreview = buildPreviewFromAgendamentos(
+      const nextPreview = previaComItensCliente(
+        buildPreviewFromAgendamentos(
         tipo,
         referencia,
         mesFilters,
@@ -1044,6 +1115,10 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
               }
             : {}),
         }
+        ),
+        itens,
+        referenciaIdCliente,
+        periodoCliente
       );
       previewRef.current = nextPreview;
       setPreview(nextPreview);
@@ -1102,6 +1177,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
               referencia_id: referenciaIdCliente,
               mes_referencia: null,
               periodo_inicio: periodoCliente.inicio,
+              periodo_fim: periodoCliente.fim,
             })
           : buildFaturaItensFromAgendamentos(agsReferencia, tipo);
       if (itens.length === 0) {
@@ -2044,7 +2120,22 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         return;
       }
 
-      const itens = buildFaturaItensFromAgendamentos(agsReferencia, pageTipo);
+      const periodoCliente = isCliente
+        ? parseMonthYearBRToIsoRange(filters.mesReferencia)
+        : null;
+      const referenciaIdCliente = isCliente
+        ? resolveClienteFromCatalog(clientesCatalog, referencia)?.id ?? null
+        : null;
+      const itens =
+        isCliente && referenciaIdCliente && periodoCliente
+          ? await obterItensFaturaClienteAtualizados({
+              referencia_nome: referencia,
+              referencia_id: referenciaIdCliente,
+              mes_referencia: null,
+              periodo_inicio: periodoCliente.inicio,
+              periodo_fim: periodoCliente.fim,
+            })
+          : buildFaturaItensFromAgendamentos(agsReferencia, pageTipo);
       if (itens.length === 0) {
         toast.error(NO_RECORDS_TOAST);
         return;
@@ -2054,7 +2145,8 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         return;
       }
 
-      const nextPreview = buildPreviewFromAgendamentos(
+      const nextPreview = previaComItensCliente(
+        buildPreviewFromAgendamentos(
         pageTipo,
         referencia,
         mesFilters,
@@ -2085,6 +2177,10 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
               }
             : {}),
         }
+        ),
+        itens,
+        referenciaIdCliente,
+        periodoCliente
       );
 
       previewRef.current = nextPreview;
@@ -2230,11 +2326,6 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         return;
       }
 
-      const mesFilters: FaturaFilters = {
-        ...filters,
-        mesReferencia,
-        cliente: referencia,
-      };
       const agsReferencia = filterAgendamentosDaReferenciaFatura(agendamentos, {
         mesReferencia,
         tipo: "cliente",
@@ -2245,7 +2336,20 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
           null,
         clientesCatalog,
       });
-      const itens = buildFaturaItensFromAgendamentos(agsReferencia, "cliente");
+      const referenciaId =
+        fatura.referencia_id ||
+        resolveClienteFromCatalog(clientesCatalog, referencia)?.id ||
+        null;
+      const periodoReemissao = parsePeriodoIso(mesReferencia);
+      const itens = referenciaId
+        ? await obterItensFaturaClienteAtualizados({
+            referencia_nome: referencia,
+            referencia_id: referenciaId,
+            mes_referencia: fatura.mes_referencia,
+            periodo_inicio: periodoReemissao.periodo_inicio,
+            periodo_fim: periodoReemissao.periodo_fim,
+          })
+        : buildFaturaItensFromAgendamentos(agsReferencia, "cliente");
       if (itens.length === 0) {
         toast.error(FATURA_SEM_AGENDAMENTOS_VALIDOS_REEMISSAO_MSG);
         return;
@@ -2261,7 +2365,7 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
         return;
       }
 
-      const { periodo_inicio, periodo_fim } = parsePeriodoIso(mesReferencia);
+      const { periodo_inicio, periodo_fim } = periodoReemissao;
 
       setSaving(true);
       try {

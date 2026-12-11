@@ -17,7 +17,9 @@ import type {
 export type FaturaClienteItensSource = Pick<
   FaturaRecord,
   "referencia_nome" | "referencia_id" | "mes_referencia" | "periodo_inicio"
->;
+> & {
+  periodo_fim?: string | null;
+};
 
 /**
  * Reconstrói itens de fatura cliente a partir dos agendamentos/exames atuais.

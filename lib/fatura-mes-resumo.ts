@@ -1,4 +1,4 @@
-import { isValidMonthYearBR } from "@/lib/agendamento-datetime";
+import { isValidMonthYearBR, parseMonthYearBRToIsoRange } from "@/lib/agendamento-datetime";
 import { getCurrentMonthReferenceBR } from "@/lib/month-reference-options";
 import {
   EMPTY_FATURA_FILTERS,
@@ -13,7 +13,16 @@ import {
   isValorTotalFaturavel,
 } from "@/lib/fatura-elegibilidade";
 import { formatDateBR } from "@/lib/format";
-import type { ClienteCatalogItem } from "@/lib/fatura-empresa-match";
+import {
+  normalizeNomeEmpresaFatura,
+  resolveClienteFromCatalog,
+  type ClienteCatalogItem,
+} from "@/lib/fatura-empresa-match";
+import {
+  treinamentoContaNoResumoDaFatura,
+  treinamentoElegivelParaFatura,
+  type TreinamentoCompetenciaFatura,
+} from "@/lib/treinamento-financeiro";
 import {
   buildFaturaItensFromAgendamentos,
   calcTotalFaturaItens,
@@ -80,6 +89,8 @@ export interface FaturaMesRow {
   mesFechamento?: string | null;
   qtdAgendamentos: number;
   qtdExames: number;
+  /** Treinamentos elegíveis da competência, ou já vinculados a esta fatura. */
+  qtdTreinamentos?: number;
   valorTotal: number;
   fatura: FaturaRecord | null;
   status: FaturaMesStatus;
@@ -125,6 +136,7 @@ export interface FaturaMesResumoGeral {
   totalReferencias: number;
   totalAgendamentos: number;
   totalExames: number;
+  totalTreinamentos: number;
   valorPrevisto: number;
   valorEmitido: number;
   valorPago: number;
@@ -280,7 +292,9 @@ function isRowAtivaNoResumo(row: FaturaMesRow): boolean {
     if (faturaStatusHistoricoInativo(row.fatura.status)) return false;
     return isReferenciaFaturavelNoMes(row.valorTotal);
   }
-  if (!rowPossuiAgendamentosValidos(row)) return false;
+  if (!rowPossuiAgendamentosValidos(row) && (row.qtdTreinamentos ?? 0) <= 0) {
+    return false;
+  }
   if (row.fatura && faturaStatusHistoricoInativo(row.fatura.status)) {
     return false;
   }
@@ -473,6 +487,7 @@ function computeResumo(
     totalReferencias: referencias.size,
     totalAgendamentos: rows.reduce((sum, row) => sum + row.qtdAgendamentos, 0),
     totalExames: rows.reduce((sum, row) => sum + row.qtdExames, 0),
+    totalTreinamentos: rows.reduce((sum, row) => sum + (row.qtdTreinamentos ?? 0), 0),
     valorPrevisto,
     valorEmitido,
     valorPago,
@@ -524,7 +539,8 @@ function buildResumoMesInterno(
   tipo: FaturaTipo,
   referenciaFilter: string,
   referenciaField: "cliente" | "clinica",
-  clientesCatalog?: ClienteCatalogItem[]
+  clientesCatalog?: ClienteCatalogItem[],
+  treinamentos: TreinamentoCompetenciaFatura[] = []
 ): { rows: FaturaMesRow[]; resumo: FaturaMesResumoGeral } | null {
   if (!isValidMonthYearBR(mesReferencia)) return null;
 
@@ -591,13 +607,130 @@ function buildResumoMesInterno(
         fatura: null,
         status: "aberta_emissao" as const,
       };
-    })
-    .filter((row) => isReferenciaFaturavelNoMes(row.valorTotal));
+    });
 
-  const rows = filterRowsFaturaveis([...rowsFromFaturas, ...rowsAbertas]);
+  const periodoLabelAtual = formatPeriodoFatura(mesReferencia);
+  const combinadas =
+    tipo === "cliente"
+      ? aplicarTreinamentosNoResumoCliente(
+          [...rowsFromFaturas, ...rowsAbertas],
+          treinamentos,
+          mesReferencia,
+          periodoLabelAtual,
+          clientesCatalog,
+          referenciaFilter
+        )
+      : [...rowsFromFaturas, ...rowsAbertas];
+  const rows = filterRowsFaturaveis(combinadas);
   rows.sort(compareFaturaMesRows);
 
   return { rows, resumo: computeResumo(rows, tipo) };
+}
+
+function nomeEmpresaTreinamento(
+  treinamento: TreinamentoCompetenciaFatura,
+  catalog?: ClienteCatalogItem[]
+): string {
+  const porId = catalog?.find((cliente) => cliente.id === treinamento.clienteId);
+  return (porId?.nome || treinamento.clienteNome || "—").trim() || "—";
+}
+
+function treinamentoPertenceALinha(
+  treinamento: TreinamentoCompetenciaFatura,
+  row: FaturaMesRow,
+  catalog?: ClienteCatalogItem[]
+): boolean {
+  const nomeLinha = normalizeNomeEmpresaFatura(row.referenciaNome);
+  const nomeCatalogo = normalizeNomeEmpresaFatura(
+    nomeEmpresaTreinamento(treinamento, catalog)
+  );
+  const nomeRegistro = normalizeNomeEmpresaFatura(treinamento.clienteNome);
+  if (nomeLinha && (nomeLinha === nomeCatalogo || nomeLinha === nomeRegistro)) return true;
+  const idLinha = resolveClienteFromCatalog(catalog, row.referenciaNome)?.id ?? "";
+  return Boolean(treinamento.clienteId) && idLinha === treinamento.clienteId;
+}
+
+function somarCentavosNoTotal(valorReais: number, centavos: number): number {
+  return (Math.round(Number(valorReais) * 100) + centavos) / 100;
+}
+
+/**
+ * Soma ao cliente os treinamentos da mesma competência.
+ * Pendente sem fatura entra na prévia. O que já está nesta fatura permanece nela.
+ * A revisar e sem cobrança não alteram o total.
+ */
+function aplicarTreinamentosNoResumoCliente(
+  rows: FaturaMesRow[],
+  treinamentos: TreinamentoCompetenciaFatura[],
+  mesReferencia: string,
+  periodoLabel: string,
+  catalog: ClienteCatalogItem[] | undefined,
+  referenciaFilter: string
+): FaturaMesRow[] {
+  const range = parseMonthYearBRToIsoRange(mesReferencia);
+  if (!range) return rows;
+  const periodo = { inicio: range.inicio, fim: range.fim };
+  const usados = new Set<string>();
+  const saida = rows.map((row) => {
+    const daLinha = treinamentos.filter((treinamento) => {
+      if (usados.has(treinamento.id)) return false;
+      if (!treinamentoPertenceALinha(treinamento, row, catalog)) return false;
+      if (
+        treinamento.faturaAtivaId &&
+        row.fatura?.id === treinamento.faturaAtivaId
+      ) {
+        return treinamentoContaNoResumoDaFatura(
+          treinamento,
+          periodo,
+          row.fatura.id
+        );
+      }
+      if (treinamento.faturaAtivaId) return false;
+      if (row.fatura && faturaStatusHistoricoInativo(row.fatura.status)) return false;
+      return treinamentoElegivelParaFatura(treinamento, periodo);
+    });
+    for (const treinamento of daLinha) usados.add(treinamento.id);
+    const centavos = daLinha.reduce(
+      (soma, treinamento) => soma + (treinamento.valorCentavos ?? 0),
+      0
+    );
+    return {
+      ...row,
+      qtdTreinamentos: daLinha.length,
+      valorTotal: somarCentavosNoTotal(row.valorTotal, centavos),
+    };
+  });
+
+  const grupos = new Map<string, TreinamentoCompetenciaFatura[]>();
+  for (const treinamento of treinamentos) {
+    if (usados.has(treinamento.id)) continue;
+    if (!treinamentoElegivelParaFatura(treinamento, periodo)) continue;
+    const nome = nomeEmpresaTreinamento(treinamento, catalog);
+    if (!matchesReferenciaFilter(nome, referenciaFilter)) continue;
+    const chave = treinamento.clienteId || normalizeNomeEmpresaFatura(nome);
+    const lista = grupos.get(chave) ?? [];
+    lista.push(treinamento);
+    grupos.set(chave, lista);
+  }
+
+  for (const grupo of Array.from(grupos.values())) {
+    const centavos = grupo.reduce(
+      (soma, treinamento) => soma + (treinamento.valorCentavos ?? 0),
+      0
+    );
+    saida.push({
+      referenciaNome: nomeEmpresaTreinamento(grupo[0], catalog),
+      periodoLabel,
+      qtdAgendamentos: 0,
+      qtdExames: 0,
+      qtdTreinamentos: grupo.length,
+      valorTotal: centavos / 100,
+      fatura: null,
+      status: "aberta_emissao",
+    });
+  }
+
+  return saida;
 }
 
 export function buildResumoClientesMes(
@@ -605,7 +738,8 @@ export function buildResumoClientesMes(
   faturas: FaturaRecord[],
   mesReferencia: string,
   clienteFilter = "",
-  clientesCatalog?: ClienteCatalogItem[]
+  clientesCatalog?: ClienteCatalogItem[],
+  treinamentos: TreinamentoCompetenciaFatura[] = []
 ): { rows: ClienteFaturaMesRow[]; resumo: FaturaMesResumoGeral } | null {
   if (!mesReferencia.trim()) {
     const result = buildResumoPeriodoCompleto(
@@ -632,7 +766,8 @@ export function buildResumoClientesMes(
     "cliente",
     clienteFilter,
     "cliente",
-    clientesCatalog
+    clientesCatalog,
+    treinamentos
   );
   if (!result) return null;
   return {

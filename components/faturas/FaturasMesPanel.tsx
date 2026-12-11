@@ -70,10 +70,12 @@ const PANEL_CONFIG: Record<
       "Informe um mês de referência válido para listar os clientes faturáveis.",
     helpText: (
       <>
-        Apenas agendamentos com status{" "}
-        <strong className="font-semibold text-navy">agendado</strong> entram no
-        faturamento. Os valores são calculados em tempo real a partir dos
-        agendamentos do mês selecionado. Ao emitir, o vencimento é definido
+        Entram no faturamento os agendamentos com status{" "}
+        <strong className="font-semibold text-navy">agendado</strong> e os
+        treinamentos com valor confirmado e situação Pendente de faturamento,
+        na competência da data de realização (horário de São Paulo). Itens a
+        revisar e sem cobrança ficam de fora. Treinamentos já faturados
+        permanecem na fatura original. Ao emitir, o vencimento é definido
         automaticamente para o{" "}
         <strong className="font-semibold text-navy">
           5º dia útil do mês seguinte
@@ -271,6 +273,15 @@ export function FaturasMesPanel({
       label: "Exames",
       tone: "border-[#c7d7f5]/80 bg-[#f0f4ff] text-brand-blue",
     },
+    ...(variant === "cliente"
+      ? [
+          {
+            key: "totalTreinamentos" as const,
+            label: "Treinamentos",
+            tone: "border-[#c7d7f5]/80 bg-[#f0f4ff] text-brand-blue",
+          },
+        ]
+      : []),
     {
       key: "valorPrevisto",
       label: config.resumoPrevistoLabel,
@@ -413,7 +424,11 @@ export function FaturasMesPanel({
           icon={<IconReceipt />}
           iconTone="green"
         >
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+          <div
+            className={`grid grid-cols-2 gap-3 lg:grid-cols-4 ${
+              variant === "cliente" ? "xl:grid-cols-8" : "xl:grid-cols-7"
+            }`}
+          >
             {resumoCards.map((card) => {
               const value = resumo[card.key];
               const display = card.format
@@ -466,7 +481,7 @@ export function FaturasMesPanel({
           <div className="-mx-5 overflow-x-auto px-5">
             <table
               className={`w-full border-collapse ${
-                variant === "clinica" ? "min-w-[1080px]" : "min-w-[920px]"
+                variant === "clinica" ? "min-w-[1080px]" : "min-w-[1020px]"
               }`}
             >
               <thead>
@@ -488,6 +503,7 @@ export function FaturasMesPanel({
                         "Período",
                         "Agendamentos",
                         "Exames",
+                        "Treinamentos",
                         "Valor total",
                         "Status",
                         "Ações",
@@ -545,6 +561,11 @@ export function FaturasMesPanel({
                     <td className="px-2.5 py-2 text-xs tabular-nums text-[#64748b]">
                       {row.qtdExames}
                     </td>
+                    {variant === "cliente" ? (
+                      <td className="px-2.5 py-2 text-xs tabular-nums text-[#64748b]">
+                        {row.qtdTreinamentos ?? 0}
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-2.5 py-2 text-xs font-semibold tabular-nums text-navy">
                       {formatCurrency(row.valorTotal)}
                     </td>
