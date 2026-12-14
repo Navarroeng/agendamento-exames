@@ -311,6 +311,21 @@ async function gravarColaboradorManual(params: {
   };
 }
 
+/** Colaborador novo da empresa da Gestão recebe as exigências padrão de RH. */
+async function semearExigenciasRhNovos(
+  clienteId: string,
+  actor: AuditoriaUsuarioContext
+): Promise<void> {
+  try {
+    const { garantirExigenciasNovosColaboradores } = await import(
+      "@/services/gestao-plataformas.server"
+    );
+    await garantirExigenciasNovosColaboradores({ clienteId, ator: actor.usuarioNome });
+  } catch (erro) {
+    console.error("[colaborador-cadastro] exigências padrão", erro);
+  }
+}
+
 /**
  * Inclui o colaborador só na lista da empresa.
  * Não cria agendamento, vaga, fatura nem consome vaga contratual.
@@ -337,6 +352,7 @@ export async function criarColaboradorManual(params: {
     conferirCpfExistente: true,
   });
   if (!gravado.ok) return gravado;
+  await semearExigenciasRhNovos(clienteId, params.actor);
   const nascimento = String(params.dataNascimento ?? "").trim();
   if (nascimento) {
     const lista = await listarColaboradoresPortal(clienteId);
@@ -593,6 +609,8 @@ export async function importarColaboradoresLote(params: {
       .eq("cliente_id", clienteId);
     throw error;
   }
+
+  await semearExigenciasRhNovos(clienteId, params.actor);
 
   return {
     ok: true,

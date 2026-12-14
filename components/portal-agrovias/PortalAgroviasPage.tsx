@@ -147,6 +147,7 @@ type Ficha = {
     temArquivo?: boolean;
   }[];
   documentos?: Documento[];
+  exigenciasRh?: { chave: string; nome: string }[] | null;
 };
 
 type PayloadSecao = {
@@ -1185,6 +1186,7 @@ function FichaPortalColaborador({
                     <ListaDocumentosRh
                       modo="portal"
                       documentos={ficha.documentos ?? []}
+                      exigencias={ficha.exigenciasRh}
                       opcoesAsoAssinado={opcoesVinculoAsoAssinado({
                         agendamentos: ficha.agendamentosAso ?? [],
                         documentos: (ficha.documentos ?? []).map((doc) => ({

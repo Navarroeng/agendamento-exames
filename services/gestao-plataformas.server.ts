@@ -50,6 +50,13 @@ import {
 } from "@/lib/gestao-plataforma-treinamentos";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { listarPublicacoesInternas } from "@/services/portal-agrovias-publicacoes.server";
+import type { ExigenciaRhRegistro } from "@/lib/colaborador-exigencias-rh";
+import {
+  carregarExigenciasRhCliente,
+  incluirExigenciaRh,
+  removerExigenciaRh,
+  restaurarExigenciaRh,
+} from "@/services/colaborador-exigencias-rh.server";
 
 type ErroPostgrest = { code?: string; message?: string } | null;
 
@@ -95,6 +102,8 @@ export type PainelGestaoPlataformas = {
   treinamentos: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos: DocumentoRhEvento[];
+  /** Documentos de RH exigidos por colaborador (inclui removidos). null = indisponível. */
+  exigenciasRh: ExigenciaRhRegistro[] | null;
   acessosExternos: AcessoExternoRegistro[];
   podeConcederAcesso: boolean;
   agendamentos: AgendamentoVinculavel[];
@@ -517,6 +526,14 @@ export async function carregarGestaoPlataformas(params: {
     console.error("[gestao-plataformas] nascimento", nascimentoErr);
   }
 
+  // Colaborador novo na lista recebe as 8 exigências padrão (idempotente).
+  const exigencias = await carregarExigenciasRhCliente({
+    admin,
+    clienteId,
+    colaboradorIds: colaboradoresPainel.map((linha) => linha.id),
+    ator: params.actor.usuarioNome,
+  });
+
   return {
     ok: true,
     painel: {
@@ -612,6 +629,7 @@ export async function carregarGestaoPlataformas(params: {
           ...lerRemocaoDocumentoRh(row),
         })
       ),
+      exigenciasRh: exigencias.linhas,
       documentosRhEventos: (eventosDocumento ?? []).map(
         (row) => ({
           id: String(row.id),
@@ -648,6 +666,30 @@ export async function carregarGestaoPlataformas(params: {
       ...(await listarPublicacoesInternas(clienteId)),
     },
   };
+}
+
+/**
+ * Chamado depois de criar/importar colaboradores. Só age na empresa da Gestão de
+ * Plataformas; quem já tem exigências configuradas (inclusive removidas) é preservado.
+ * Best-effort: falha aqui não desfaz o cadastro (a próxima leitura semeia o que faltar).
+ */
+export async function garantirExigenciasNovosColaboradores(params: {
+  clienteId: string;
+  ator: string;
+}): Promise<void> {
+  try {
+    const escopo = await resolverEscopoGestaoPlataformas();
+    if (!escopo.ok || escopo.escopo.clienteId !== params.clienteId.trim()) return;
+    const { colaboradores } = await listarColaboradoresPortal(escopo.escopo.clienteId);
+    await carregarExigenciasRhCliente({
+      admin: createAdminClient(),
+      clienteId: escopo.escopo.clienteId,
+      colaboradorIds: colaboradores.map((linha) => linha.id),
+      ator: params.ator,
+    });
+  } catch (erro) {
+    console.error("[gestao-plataformas] exigências padrão", erro);
+  }
 }
 
 async function registrarEvento(params: {
@@ -704,6 +746,31 @@ export async function executarGestaoPlataformas(params: {
     acao.acao === "solicitar_reenvio"
   ) {
     return tratarDocumentoRh({ admin, escopoClienteId: escopo.clienteId, acao, responsavel: params.actor.usuarioNome, agora });
+  }
+
+  if (
+    acao.acao === "incluir_exigencia_rh" ||
+    acao.acao === "remover_exigencia_rh" ||
+    acao.acao === "restaurar_exigencia_rh"
+  ) {
+    const colaboradorId = texto(acao.colaboradorId);
+    const { colaboradores } = await listarColaboradoresPortal(escopo.clienteId);
+    if (!colaboradorId || !colaboradores.some((linha) => linha.id === colaboradorId)) {
+      return { ok: false, status: 404, error: "Colaborador não encontrado." };
+    }
+    const base = {
+      admin,
+      clienteId: escopo.clienteId,
+      colaboradorId,
+      ator: params.actor.usuarioNome,
+    };
+    if (acao.acao === "incluir_exigencia_rh") {
+      return incluirExigenciaRh({ ...base, chave: acao.chave, nome: acao.nome });
+    }
+    if (acao.acao === "remover_exigencia_rh") {
+      return removerExigenciaRh({ ...base, chave: acao.chave });
+    }
+    return restaurarExigenciaRh({ ...base, chave: acao.chave });
   }
 
   if (acao.acao === "conceder_acesso" || acao.acao === "revogar_acesso") {

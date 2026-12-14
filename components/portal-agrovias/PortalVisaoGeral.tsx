@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { NavIcon, type NavIconKey } from "@/components/ui/icons/OutlineIcons";
-import type { AbaVisao, ExameVisao, PendenciaVisao, VencimentoVisao, VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
+import type { AbaVisao, ExameVisao, VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
 import {
   buscarDetalheObraPortal,
   PainelObraPortal,
@@ -116,18 +115,13 @@ export function PortalVisaoGeral({
   onAtualizarVisao?: () => void;
   onDocumentoRhAlterado?: (colaboradorId: string, categoria?: string | null) => void;
 }) {
-  const [lista, setLista] = useState<"pendencias" | "vencimentos" | null>(null);
+  const [lista, setLista] = useState<"pendencias" | null>(null);
   const [obraId, setObraId] = useState<string | null>(null);
   const [detalhe, setDetalhe] = useState<ObraDetalhePortal | null>(null);
   const [documentosDisponiveis, setDocumentosDisponiveis] = useState(true);
   const [obraEstado, setObraEstado] = useState<"idle" | "carregando" | "ok" | "falha">("idle");
   const [obraErro, setObraErro] = useState("");
-  const [montado, setMontado] = useState(false);
   const pedidoObra = useRef(0);
-
-  useEffect(() => {
-    setMontado(true);
-  }, []);
 
   function abrirObra(id: string) {
     const pedido = ++pedidoObra.current;
@@ -170,18 +164,6 @@ export function PortalVisaoGeral({
     return () => window.removeEventListener("keydown", aoTeclar, true);
   }, [obraId, fichaAberta]);
 
-  useEffect(() => {
-    if (!lista || lista === "pendencias" || fichaAberta) return;
-    function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setLista(null);
-    }
-    window.addEventListener("keydown", aoTeclar, true);
-    return () => window.removeEventListener("keydown", aoTeclar, true);
-  }, [lista, fichaAberta]);
-
   if (carregando && !visao) {
     return <p className="text-sm text-slate-500">Carregando…</p>;
   }
@@ -191,13 +173,11 @@ export function PortalVisaoGeral({
 
   const exames = visao.exames;
   const obras = visao.obras;
-  const vencimentos = visao.vencimentos;
-  const itensLista = lista === "vencimentos" ? vencimentos : null;
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold text-[#101D4A]">Visão geral</h1>
-      <div className="grid grid-cols-2 gap-3 sidebar:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <CartaoIndicador
           icone="users"
           titulo="Colaboradores ativos"
@@ -206,9 +186,9 @@ export function PortalVisaoGeral({
         />
         <CartaoIndicador
           icone="briefcase"
-          titulo="Obras em andamento"
-          valor={visao.obrasAndamento}
-          href="/portal-agrovias/obras?situacao=em_andamento"
+          titulo="Obras cadastradas"
+          valor={visao.obrasCadastradas ?? visao.obrasAndamento}
+          href="/portal-agrovias/obras"
         />
         <CartaoIndicador
           icone="document"
@@ -216,12 +196,6 @@ export function PortalVisaoGeral({
           valor={visao.documentosPendentes}
           onClick={() => setLista("pendencias")}
           onTentarNovamente={onAtualizarVisao}
-        />
-        <CartaoIndicador
-          icone="calendar"
-          titulo="Vencimentos em 30 dias"
-          valor={visao.vencimentos30}
-          onClick={() => setLista("vencimentos")}
         />
       </div>
       <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-2">
@@ -267,7 +241,7 @@ export function PortalVisaoGeral({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#101D4A]">Equipe por obra</h2>
             {obras && obras.length > LIMITE ? (
-              <Link href="/portal-agrovias/obras?situacao=em_andamento" className="text-sm font-semibold text-[#C4A15A]">
+              <Link href="/portal-agrovias/obras" className="text-sm font-semibold text-[#C4A15A]">
                 Ver todas as obras
               </Link>
             ) : null}
@@ -275,7 +249,7 @@ export function PortalVisaoGeral({
           {obras === null ? (
             <p className="mt-3 text-sm text-rose-700">Não foi possível carregar as obras.</p>
           ) : obras.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-500">Nenhuma obra em andamento.</p>
+            <p className="mt-3 text-sm text-slate-500">Nenhuma obra com equipe vinculada.</p>
           ) : (
             <ul className="mt-2 divide-y divide-[#E6EAF2]">
               {obras.slice(0, LIMITE).map((obra) => (
@@ -300,16 +274,6 @@ export function PortalVisaoGeral({
           )}
         </section>
       </div>
-      <Link
-        href="/portal-agrovias/documentos"
-        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6EAF2] bg-white px-4 py-4 text-[#101D4A] shadow-[0_4px_16px_rgba(15,23,42,0.04)]"
-      >
-        <span className="flex min-w-0 items-center gap-3 font-semibold">
-          <NavIcon iconKey="document" size={22} className="shrink-0 text-[#C4A15A]" />
-          <span className="break-words">Consultar documentos SST</span>
-        </span>
-        <span className="shrink-0 text-[#C4A15A]" aria-hidden="true">→</span>
-      </Link>
       <ModalDocumentosPendentes
         aberto={lista === "pendencias"}
         fichaAberta={fichaAberta}
@@ -321,48 +285,6 @@ export function PortalVisaoGeral({
           onDocumentoRhAlterado?.(colaboradorId, categoria);
         }}
       />
-      {montado && lista === "vencimentos" && itensLista
-        ? createPortal(
-            <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/45 p-4 sidebar:items-center" role="presentation">
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="visao-lista-titulo"
-                className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-xl"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h2 id="visao-lista-titulo" className="text-base font-bold text-[#101D4A]">
-                    Vencimentos em 30 dias
-                  </h2>
-                  <button
-                    type="button"
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-2xl text-[#101D4A] hover:bg-[#f8f6f1]"
-                    aria-label="Fechar lista"
-                    onClick={() => setLista(null)}
-                  >
-                    ×
-                  </button>
-                </div>
-                {itensLista.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">Nenhum vencimento nos próximos 30 dias.</p>
-                ) : (
-                  <ul className="mt-2 divide-y divide-[#E6EAF2]">
-                    {(itensLista as VencimentoVisao[]).map((item) => (
-                      <li key={item.id}>
-                        <ItemPendencia
-                          item={{ ...item, situacao: item.validade.split("-").reverse().join("/") }}
-                          onPessoa={abrirPessoa}
-                          onObra={abrirObra}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>,
-            document.body
-          )
-        : null}
       {obraId ? (
         <PainelObraPortal
           sobreModal={fichaAberta}
@@ -380,37 +302,5 @@ export function PortalVisaoGeral({
         />
       ) : null}
     </div>
-  );
-}
-
-function ItemPendencia({
-  item,
-  onPessoa,
-  onObra,
-}: {
-  item: PendenciaVisao;
-  onPessoa: (id: string, aba: AbaVisao) => void;
-  onObra: (id: string) => void;
-}) {
-  const aba = item.aba;
-  const colaboradorId = item.colaboradorId;
-  return (
-    <button
-      type="button"
-      className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 py-3 text-left"
-      onClick={() => {
-        if (colaboradorId && aba) onPessoa(colaboradorId, aba);
-        else if (item.obraId) onObra(item.obraId);
-      }}
-    >
-      <span className="min-w-0">
-        <span className="block break-words font-semibold text-[#101D4A]">{item.titulo}</span>
-        <span className="block break-words text-sm text-slate-500">
-          {item.contexto}
-          {item.origemLabel ? ` · ${item.origemLabel}` : ""}
-        </span>
-      </span>
-      <span className="rounded-full bg-[#F8F1DE] px-2 py-1 text-xs font-semibold text-[#8A6A1F]">{item.situacao}</span>
-    </button>
   );
 }

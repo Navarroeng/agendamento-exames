@@ -835,6 +835,16 @@ export type AcaoGestaoPlataformas =
   | { acao: "marcar_documento_nao_aplicavel"; colaboradorId: string; categoria: "cnh" }
   | { acao: "conferir_documento"; id: string }
   | { acao: "solicitar_reenvio"; id: string; observacao: string }
+  | {
+      acao: "incluir_exigencia_rh";
+      colaboradorId: string;
+      /** Categoria padrão ou personalizado_*. Vazio = nova exigência personalizada. */
+      chave?: string | null;
+      /** Obrigatório para exigência personalizada nova. */
+      nome?: string | null;
+    }
+  | { acao: "remover_exigencia_rh"; colaboradorId: string; chave: string }
+  | { acao: "restaurar_exigencia_rh"; colaboradorId: string; chave: string }
   | { acao: "conceder_acesso"; email: string; nome: string }
   | { acao: "revogar_acesso"; id: string };
 

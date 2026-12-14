@@ -5,6 +5,11 @@ import {
   nomeCategoriaDocumentoRh,
   type CategoriaDocumentoRh,
 } from "@/lib/documentos-rh";
+import {
+  chavesPendentesDoColaborador,
+  exigenciasAtivasDoColaborador,
+  type EstadoConfigExigenciasRh,
+} from "@/lib/colaborador-exigencias-rh";
 import type {
   AlocacaoRegistro,
   ObraRegistro,
@@ -47,7 +52,7 @@ export type PendenciaDocumentalItem = {
   origem: "categoria_rh" | "solicitacao_rh" | "requisito";
   origemLabel: string;
   colaboradorId: string;
-  categoria: CategoriaDocumentoRh | null;
+  categoria: string | null;
   titulo: string;
   situacao: string;
   anexavel: boolean;
@@ -78,7 +83,7 @@ export function documentoRhAtendeCategoria(doc: DocumentoRhPendenciaFonte): bool
   );
 }
 
-export function categoriaEfetivaDocumentoRh(doc: Pick<DocumentoRhPendenciaFonte, "categoria" | "identificacao">): CategoriaDocumentoRh | "outros" {
+export function categoriaEfetivaDocumentoRh(doc: Pick<DocumentoRhPendenciaFonte, "categoria" | "identificacao">): string {
   return grupoDocumentoRh({
     categoria: doc.categoria,
     identificacao: doc.identificacao,
@@ -95,9 +100,25 @@ export function cnhNaoAplicavel(documentos: readonly DocumentoRhPendenciaFonte[]
 }
 
 export function categoriasPendentesDoColaborador(
-  documentos: readonly DocumentoRhPendenciaFonte[]
-): CategoriaDocumentoRh[] {
-  const porCategoria = new Map<CategoriaDocumentoRh, DocumentoRhPendenciaFonte[]>();
+  documentos: readonly DocumentoRhPendenciaFonte[],
+  exigencias?: readonly { chave: string; nome: string }[] | null
+): string[] {
+  if (exigencias !== undefined) {
+    if (exigencias === null) return [];
+    return (
+      chavesPendentesDoColaborador({
+        exigencias: exigencias.map((item) => ({
+          chave: item.chave,
+          nome: item.nome,
+          padrao: CATEGORIAS_PENDENCIA_RH.includes(item.chave as CategoriaDocumentoRh),
+        })),
+        documentos,
+      }) ?? []
+    );
+  }
+
+  // Legado: 8 categorias fixas (usado só se a config individual não for passada).
+  const porCategoria = new Map<string, DocumentoRhPendenciaFonte[]>();
   for (const doc of documentos) {
     const grupo = categoriaEfetivaDocumentoRh(doc);
     if (grupo === "outros") continue;
@@ -106,7 +127,7 @@ export function categoriasPendentesDoColaborador(
     porCategoria.set(grupo, lista);
   }
 
-  const pendentes: CategoriaDocumentoRh[] = [];
+  const pendentes: string[] = [];
   for (const categoria of CATEGORIAS_PENDENCIA_RH) {
     if (categoria === "cnh" && cnhNaoAplicavel(documentos)) continue;
     const docs = porCategoria.get(categoria) ?? [];
@@ -119,6 +140,7 @@ export function categoriasPendentesDoColaborador(
 export function montarPendenciasCategoriasRh(params: {
   colaboradores: readonly ColaboradorPendenciaFonte[];
   documentosRh: readonly DocumentoRhPendenciaFonte[];
+  estadoExigencias?: EstadoConfigExigenciasRh;
   incluirDemitidos?: boolean;
 }): PendenciaDocumentalItem[] {
   const porColaborador = new Map<string, DocumentoRhPendenciaFonte[]>();
@@ -133,7 +155,14 @@ export function montarPendenciasCategoriasRh(params: {
     if (pessoa.situacao !== "ativo" && !params.incluirDemitidos) continue;
     if (pessoa.situacao !== "ativo" && pessoa.situacao !== "demitido") continue;
     const docs = porColaborador.get(pessoa.id) ?? [];
-    for (const categoria of categoriasPendentesDoColaborador(docs)) {
+    const exigencias = params.estadoExigencias
+      ? exigenciasAtivasDoColaborador(params.estadoExigencias, pessoa.id)
+      : undefined;
+    // Sem configuração resolvida: não inventa "completo", mas também não lista
+    // exigências fantasmas; o indicador de liberação trata null como aguardando.
+    if (params.estadoExigencias && exigencias === null) continue;
+    const nomes = new Map((exigencias ?? []).map((item) => [item.chave, item.nome]));
+    for (const categoria of categoriasPendentesDoColaborador(docs, exigencias)) {
       const solicitacao = docs.find(
         (doc) =>
           categoriaEfetivaDocumentoRh(doc) === categoria &&
@@ -146,7 +175,7 @@ export function montarPendenciasCategoriasRh(params: {
         origemLabel: "Documentos de RH",
         colaboradorId: pessoa.id,
         categoria,
-        titulo: nomeCategoriaDocumentoRh(categoria) ?? categoria,
+        titulo: nomes.get(categoria) ?? nomeCategoriaDocumentoRh(categoria) ?? categoria,
         situacao: solicitacao
           ? solicitacao.situacao === "reenvio_solicitado"
             ? "Reenvio solicitado"

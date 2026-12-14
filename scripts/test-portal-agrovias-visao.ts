@@ -4,11 +4,16 @@ import { join } from "node:path";
 import type { AgendamentoFontePortal, PeriodicoPortal } from "../lib/portal-agrovias-consulta";
 import {
   type AlocacaoRegistro,
-  type LiberacaoRegistro,
   type ObraRegistro,
   type PlataformaRegistro,
   type RequisitoRegistro,
 } from "../lib/gestao-plataformas";
+import {
+  CHAVES_EXIGENCIA_RH_PADRAO,
+  indexarExigenciasPorColaborador,
+  type ExigenciaRhRegistro,
+} from "../lib/colaborador-exigencias-rh";
+import { CATEGORIAS_DOCUMENTO_RH } from "../lib/documentos-rh";
 import { montarVisaoPortal, type PessoaVisaoFonte } from "../lib/portal-agrovias-visao";
 
 const hoje = "2026-12-07";
@@ -75,9 +80,36 @@ function agendamento(
   return { status: "agendado", ...parcial };
 }
 
+function exigenciasPadrao(colaboradorId: string, ativas: string[] = [...CHAVES_EXIGENCIA_RH_PADRAO]): ExigenciaRhRegistro[] {
+  return CATEGORIAS_DOCUMENTO_RH.map((item, indice) => ({
+    id: `${colaboradorId}-${item.id}`,
+    clienteId: "cli",
+    colaboradorId,
+    chave: item.id,
+    nome: item.nome,
+    ativa: ativas.includes(item.id),
+    criadoEm: "2026-12-01T00:00:00.000Z",
+    criadoPor: "teste",
+    atualizadoEm: "2026-12-01T00:00:00.000Z",
+    removidoEm: ativas.includes(item.id) ? null : "2026-12-02T00:00:00.000Z",
+    removidoPor: ativas.includes(item.id) ? null : "teste",
+    restauradoEm: null,
+    restauradoPor: null,
+  }));
+}
+
 const plataformas: PlataformaRegistro[] = [
   { id: "p1", nome: "Norte", linkAcesso: "", arquivadaEm: null },
 ];
+
+const estadoExigencias = {
+  status: "ok" as const,
+  porColaborador: indexarExigenciasPorColaborador([
+    ...exigenciasPadrao("c1"),
+    ...exigenciasPadrao("c1b"),
+    ...exigenciasPadrao("c2"),
+  ]),
+};
 
 const base = {
   hoje,
@@ -113,10 +145,7 @@ const base = {
     alocacao({ id: "aPassada", obraId: "oPassada", colaboradorId: "c2", fimAtividades: "2026-12-01" }),
     alocacao({ id: "aAberta", obraId: "oAberta", colaboradorId: "c1" }),
   ],
-  liberacoes: [
-    { id: "l1", obraId: "oFutura", colaboradorId: "c1", liberadoEm: "2026-12-01", responsavel: "Ana" },
-    { id: "l2", obraId: "oPassada", colaboradorId: "c2", liberadoEm: "2026-11-01", responsavel: "Ana" },
-  ] satisfies LiberacaoRegistro[],
+  estadoExigencias,
   requisitos: [
     requisito({ id: "rPendente", obraId: "oFutura", titulo: "NR recente", situacao: "pendente", prazo: "2026-12-20" }),
     requisito({
@@ -143,23 +172,6 @@ const base = {
       titulo: "Laudo vigente",
       situacao: "aprovado",
       validade: "2027-03-01",
-    }),
-    requisito({
-      id: "rJanela",
-      obraId: "oFutura",
-      titulo: "NR da janela",
-      situacao: "aprovado",
-      validade: "2026-12-20",
-      certificadoId: "cert1",
-      colaboradorId: "c1",
-      tipo: "curso",
-    }),
-    requisito({
-      id: "rLimite",
-      obraId: "oFutura",
-      titulo: "No limite",
-      situacao: "enviado",
-      validade: "2027-01-06",
     }),
   ],
   documentosRh: [
@@ -219,12 +231,6 @@ const base = {
       substituidoEm: null,
     },
   ],
-  certificados: [
-    { id: "cert1", colaboradorId: "c1", validade: "2026-12-20", cursoNome: "NR da janela" },
-    { id: "cert2", colaboradorId: "c2", validade: "2026-12-25", cursoNome: "Primeiros socorros" },
-    { id: "cert3", colaboradorId: "c2", validade: "2027-02-01", cursoNome: "Fora da janela" },
-    { id: "cert4", colaboradorId: "c1", validade: "2026-12-01", cursoNome: "Já vencido" },
-  ],
   periodicos: [
     periodico({
       id: "pAg",
@@ -262,17 +268,17 @@ const base = {
 const visao = montarVisaoPortal(base);
 
 assert.equal(visao.colaboradoresAtivos, 3);
-assert.equal(visao.obrasAndamento, 2);
+assert.equal(visao.obrasCadastradas, 4);
+assert.equal(visao.obrasAndamento, 4);
 assert.deepEqual(
   visao.obras?.map((item) => [item.nome, item.plataforma, item.vinculados, item.liberados, item.aguardando]),
   [
-    ["Alpha", "Norte", 2, 1, 1],
+    ["Alpha", "Norte", 2, 0, 2],
     ["Beta", "Sem plataforma", 1, 0, 1],
   ]
 );
 assert.equal(visao.obras?.some((item) => item.nome === "Gamma" || item.nome === "Delta"), false);
 
-// 3 requisitos abertos + categorias RH faltantes dos ativos (c1, c1b, c2) + solicitação avulsa.
 assert.ok((visao.documentosPendentes ?? 0) > 5);
 assert.equal(visao.documentosPendentes, visao.pendencias?.length ?? null);
 assert.deepEqual(
@@ -291,12 +297,55 @@ assert.equal(visao.pendencias?.some((item) => item.titulo === "Laudo vigente"), 
 assert.equal(visao.pendencias?.some((item) => item.titulo === "Foto 3x4" && item.colaboradorId === "c1"), false);
 assert.equal(visao.pendencias?.some((item) => item.titulo === "CNH" && item.colaboradorId === "c1" && item.origem === "categoria_rh"), false);
 
-assert.equal(visao.vencimentos30, 3);
+// Remover exigência pendente libera o colaborador na contagem documental da obra.
+const estadoSemRg = {
+  status: "ok" as const,
+  porColaborador: indexarExigenciasPorColaborador([
+    ...exigenciasPadrao("c1", CHAVES_EXIGENCIA_RH_PADRAO.filter((chave) => chave !== "rg")),
+    ...exigenciasPadrao("c1b", []),
+    ...exigenciasPadrao("c2"),
+  ]),
+};
+const docsCompletosC1 = CATEGORIAS_DOCUMENTO_RH.filter((item) => item.id !== "rg").map((item, indice) => ({
+  id: `full-${item.id}`,
+  colaboradorId: "c1",
+  identificacao: item.nome,
+  categoria: item.id,
+  situacao: "recebido",
+  temArquivo: true,
+  vigente: true,
+  removidoEm: null,
+  substituidoEm: null,
+}));
+const liberado = montarVisaoPortal({
+  ...base,
+  estadoExigencias: estadoSemRg,
+  documentosRh: [
+    ...docsCompletosC1,
+    {
+      id: "rh2",
+      colaboradorId: "c2",
+      identificacao: "CPF",
+      categoria: "cpf",
+      situacao: "reenvio_solicitado",
+      temArquivo: false,
+      vigente: true,
+      removidoEm: null,
+      substituidoEm: null,
+    },
+  ],
+});
 assert.deepEqual(
-  visao.vencimentos?.map((item) => item.titulo),
-  ["NR da janela", "Primeiros socorros", "No limite"]
+  liberado.obras?.find((item) => item.nome === "Beta"),
+  {
+    id: "oAberta",
+    nome: "Beta",
+    plataforma: "Sem plataforma",
+    vinculados: 1,
+    liberados: 1,
+    aguardando: 0,
+  }
 );
-assert.equal(visao.vencimentos?.some((item) => item.id === "cert:cert1"), false);
 
 assert.deepEqual(
   visao.exames?.map((item) => [item.colaborador, item.situacao, item.data, item.horario, item.colaboradorId]),
@@ -312,26 +361,31 @@ const semFonte = montarVisaoPortal({
   colaboradores: null,
   obras: null,
   alocacoes: null,
-  liberacoes: null,
   requisitos: null,
   documentosRh: null,
-  certificados: null,
+  estadoExigencias: { status: "indisponivel" },
   periodicos: null,
   agendamentos: null,
 });
 assert.equal(semFonte.colaboradoresAtivos, null);
 assert.equal(semFonte.obrasAndamento, null);
+assert.equal(semFonte.obrasCadastradas, null);
 assert.equal(semFonte.obras, null);
 assert.equal(semFonte.documentosPendentes, null);
 assert.equal(semFonte.pendencias, null);
-assert.equal(semFonte.vencimentos30, null);
-assert.equal(semFonte.vencimentos, null);
 assert.equal(semFonte.exames, null);
 
 const rhFalhou = montarVisaoPortal({ ...base, documentosRh: null });
 assert.equal(rhFalhou.documentosPendentes, null);
 assert.equal(rhFalhou.pendencias, null);
-assert.equal(rhFalhou.vencimentos30, 3);
+assert.equal(rhFalhou.obras, null);
+
+const configFalhou = montarVisaoPortal({
+  ...base,
+  estadoExigencias: { status: "indisponivel" },
+});
+assert.equal(configFalhou.documentosPendentes, null);
+assert.ok((configFalhou.obras?.find((item) => item.nome === "Beta")?.aguardando ?? 0) >= 1);
 
 const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
 const visaoUi = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalVisaoGeral.tsx"), "utf8");
@@ -341,8 +395,10 @@ const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrov
 assert.match(pagina, /secao === "visao"/);
 assert.match(pagina, /PortalVisaoGeral/);
 assert.match(visaoUi, /\/portal-agrovias\/colaboradores\?situacao=ativo/);
-assert.match(visaoUi, /\/portal-agrovias\/obras\?situacao=em_andamento/);
-assert.match(visaoUi, /Consultar documentos SST/);
+assert.match(visaoUi, /Obras cadastradas/);
+assert.match(visaoUi, /\/portal-agrovias\/obras"/);
+assert.doesNotMatch(visaoUi, /Consultar documentos SST/);
+assert.doesNotMatch(visaoUi, /Vencimentos em 30 dias/);
 assert.doesNotMatch(visaoUi, /Dados ilustrativos/);
 assert.match(menu, /label: "Visão geral"/);
 assert.match(menu, /href: "\/portal-agrovias\/colaboradores"/);

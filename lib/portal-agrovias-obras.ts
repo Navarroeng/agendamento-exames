@@ -15,6 +15,35 @@ import {
   type PlataformaRegistro,
   type RequisitoRegistro,
 } from "@/lib/gestao-plataformas";
+import {
+  colaboradorDocumentacaoLiberada,
+  contagemEquipeObraDocumental,
+  exigenciasAtivasDoColaborador,
+  type EstadoConfigExigenciasRh,
+} from "@/lib/colaborador-exigencias-rh";
+import type { DocumentoRhPendenciaFonte } from "@/lib/portal-documentos-pendentes";
+
+/**
+ * Regra documental de liberação: colaborador liberado = todas as exigências ativas dele
+ * atendidas. Quando informada, substitui a liberação manual nas listas e no detalhe da obra.
+ * Configuração indisponível nunca conta como liberado.
+ */
+export type LiberacaoDocumentalPortal = {
+  estadoExigencias: EstadoConfigExigenciasRh;
+  documentosPorColaborador: Map<string, DocumentoRhPendenciaFonte[]>;
+};
+
+export function indexarDocumentosRhPorColaborador(
+  documentos: readonly DocumentoRhPendenciaFonte[]
+): Map<string, DocumentoRhPendenciaFonte[]> {
+  const mapa = new Map<string, DocumentoRhPendenciaFonte[]>();
+  for (const doc of documentos) {
+    const lista = mapa.get(doc.colaboradorId) ?? [];
+    lista.push(doc);
+    mapa.set(doc.colaboradorId, lista);
+  }
+  return mapa;
+}
 
 export type PlataformaListaPortal = {
   id: string;
@@ -90,6 +119,7 @@ export function montarListasPortal(params: {
   liberacoes: readonly LiberacaoRegistro[];
   requisitos: readonly RequisitoRegistro[];
   hoje: string;
+  documental?: LiberacaoDocumentalPortal;
 }): { plataformas: PlataformaListaPortal[]; obras: ObraListaPortal[] } {
   const plataformas = params.plataformas.map((plataforma) => {
     const vinculadas = params.obras.filter((obra) => obra.plataformaId === plataforma.id);
@@ -104,7 +134,15 @@ export function montarListasPortal(params: {
   });
   const nomes = new Map(params.plataformas.map((plataforma) => [plataforma.id, plataforma.nome]));
   const obras = params.obras.map((obra) => {
-    const equipe = contagemEquipeObra(params.alocacoes, params.liberacoes, obra.id);
+    const equipe = params.documental
+      ? contagemEquipeObraDocumental({
+          obraId: obra.id,
+          alocacoes: params.alocacoes,
+          hoje: params.hoje,
+          estadoExigencias: params.documental.estadoExigencias,
+          documentosPorColaborador: params.documental.documentosPorColaborador,
+        })
+      : contagemEquipeObra(params.alocacoes, params.liberacoes, obra.id);
     return {
       id: obra.id,
       nome: obra.nome,
@@ -176,19 +214,41 @@ export function detalheObraPortal(params: {
   colaboradores: readonly { id: string; nome: string; cargo: string }[];
   hoje: string;
   documentos: readonly DocumentoObraPortal[];
+  documental?: LiberacaoDocumentalPortal;
 }): ObraDetalhePortal {
   const pessoas = new Map(params.colaboradores.map((pessoa) => [pessoa.id, pessoa]));
+  const documental = params.documental;
   const vigentes = new Set(
-    liberacoesVigentes({ liberacoes: params.liberacoes, alocacoes: params.alocacoes })
-      .filter((item) => item.obraId === params.obra.id)
-      .map((item) => item.colaboradorId)
+    documental
+      ? params.alocacoes
+          .filter(
+            (alocacao) =>
+              alocacao.obraId === params.obra.id && alocacaoEmAndamento(alocacao, params.hoje)
+          )
+          .map((alocacao) => alocacao.colaboradorId)
+          .filter(
+            (colaboradorId) =>
+              colaboradorDocumentacaoLiberada({
+                exigencias: exigenciasAtivasDoColaborador(
+                  documental.estadoExigencias,
+                  colaboradorId
+                ),
+                documentos: documental.documentosPorColaborador.get(colaboradorId) ?? [],
+              }) === true
+          )
+      : liberacoesVigentes({ liberacoes: params.liberacoes, alocacoes: params.alocacoes })
+          .filter((item) => item.obraId === params.obra.id)
+          .map((item) => item.colaboradorId)
   );
   const periodos = params.alocacoes
     .filter((alocacao) => alocacao.obraId === params.obra.id)
     .map((alocacao) => {
       const pessoa = pessoas.get(alocacao.colaboradorId);
       const atual = alocacaoEmAndamento(alocacao, params.hoje);
-      const liberadoEm = liberacaoRegistrada(params.liberacoes, params.obra.id, alocacao.colaboradorId);
+      // Na regra documental a data de liberação manual não se aplica.
+      const liberadoEm = documental
+        ? null
+        : liberacaoRegistrada(params.liberacoes, params.obra.id, alocacao.colaboradorId);
       const periodo: PeriodoObraPortal = {
         id: alocacao.id,
         colaboradorId: alocacao.colaboradorId,
@@ -204,7 +264,15 @@ export function detalheObraPortal(params: {
     });
   const equipe = periodos.filter((item) => item.atual).map((item) => item.periodo);
   const historico = periodos.filter((item) => !item.atual).map((item) => item.periodo);
-  const contagem = contagemEquipeObra(params.alocacoes, params.liberacoes, params.obra.id);
+  const contagem = documental
+    ? contagemEquipeObraDocumental({
+        obraId: params.obra.id,
+        alocacoes: params.alocacoes,
+        hoje: params.hoje,
+        estadoExigencias: documental.estadoExigencias,
+        documentosPorColaborador: documental.documentosPorColaborador,
+      })
+    : contagemEquipeObra(params.alocacoes, params.liberacoes, params.obra.id);
   return {
     id: params.obra.id,
     nome: params.obra.nome,

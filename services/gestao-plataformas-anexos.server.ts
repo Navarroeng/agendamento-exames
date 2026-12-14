@@ -8,6 +8,7 @@ import {
   tipoOcupacionalAso,
 } from "@/lib/aso-assinado-ficha";
 import {
+  categoriaDocumentoRhAceita,
   categoriaDocumentoRhValida,
   avaliarAcessoRemocaoRh,
   erroArquivoVigenteRh,
@@ -274,7 +275,7 @@ async function vigentesDaCategoria(
   admin: AdminGestao,
   clienteId: string,
   colaboradorId: string,
-  categoria: CategoriaDocumentoRh
+  categoria: string
 ): Promise<{ ok: true; vigentes: { id: string; nome: string }[] } | { ok: false; status: number; error: string }> {
   const { data, error } = await admin
     .from("gestao_plataforma_documentos_rh")
@@ -310,7 +311,7 @@ async function publicarCategoriaSemFuncao(params: {
   admin: AdminGestao;
   clienteId: string;
   colaboradorId: string;
-  categoria: CategoriaDocumentoRh;
+  categoria: string;
   identificacao: string;
   origem: OrigemDocumentoRh;
   responsavel: string;
@@ -446,7 +447,7 @@ export async function registrarDocumentoRhArquivo(params: {
   admin: AdminGestao;
   clienteId: string;
   colaboradorId: string;
-  categoria: CategoriaDocumentoRh | null;
+  categoria: string | null;
   identificacao: string | null;
   documentoId: string | null;
   substituirId: string | null;
@@ -462,13 +463,16 @@ export async function registrarDocumentoRhArquivo(params: {
     tamanho: params.arquivo.bytes.byteLength,
   });
   if (erroArquivo) return { ok: false, status: 400, error: erroArquivo };
+  if (params.categoria && !categoriaDocumentoRhAceita(params.categoria)) {
+    return { ok: false, status: 400, error: "Categoria de documento inválida." };
+  }
 
   const colaboradorId = params.colaboradorId.trim();
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || (params.origem === "agrovias" ? "AgroVias" : "Navarro");
 
   async function resolverAgendamentoCategoria(
-    categoria: CategoriaDocumentoRh,
+    categoria: string,
     substituirId: string | null
   ): Promise<{ ok: true; agendamentoId: string | null } | { ok: false; status: number; error: string }> {
     if (categoria !== "aso_assinado") return { ok: true, agendamentoId: null };
@@ -530,7 +534,7 @@ export async function registrarDocumentoRhArquivo(params: {
   }
 
   async function concluirCategoria(envio: {
-    categoria: CategoriaDocumentoRh;
+    categoria: string;
     identificacao: string;
     substituirId: string | null;
     documentoId: string | null;
@@ -724,7 +728,11 @@ export async function registrarDocumentoRhArquivo(params: {
     const { error } = await params.admin
       .from("gestao_plataforma_documentos_rh")
       .update({
-        identificacao: categoria ? nomeCategoriaDocumentoRh(categoria) : atual.identificacao,
+        identificacao: categoria
+          ? nomeCategoriaDocumentoRh(categoria) ||
+            String(params.identificacao ?? "").trim() ||
+            atual.identificacao
+          : atual.identificacao,
         categoria,
         origem: params.origem,
         vigente: true,
@@ -780,7 +788,7 @@ export async function registrarDocumentoRhArquivo(params: {
   }
 
   const identificacao = params.categoria
-    ? nomeCategoriaDocumentoRh(params.categoria) ?? ""
+    ? nomeCategoriaDocumentoRh(params.categoria) ?? String(params.identificacao ?? "").trim()
     : String(params.identificacao ?? "").trim();
   if (identificacao.length < 2) {
     return { ok: false, status: 400, error: "Informe a identificação do documento de RH." };

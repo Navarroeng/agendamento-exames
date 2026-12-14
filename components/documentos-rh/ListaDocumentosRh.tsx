@@ -44,6 +44,7 @@ export function confirmacaoDocumentoRhAberta(): boolean {
 
 export function ListaDocumentosRh({
   documentos,
+  exigencias,
   modo,
   salvando = false,
   opcoesAsoAssinado = [],
@@ -56,6 +57,8 @@ export function ListaDocumentosRh({
   onMarcarNaoAplicavel,
 }: {
   documentos: DocumentoRhVisao[];
+  /** Exigências ativas do colaborador. Sem valor, mostra as 8 categorias padrão. */
+  exigencias?: { chave: string; nome: string }[] | null;
   modo: "interno" | "portal";
   salvando?: boolean;
   opcoesAsoAssinado?: OpcaoVinculoAsoAssinado[];
@@ -67,7 +70,7 @@ export function ListaDocumentosRh({
   onSolicitar?: (identificacao: string) => Promise<string | null>;
   onMarcarNaoAplicavel?: (categoria: CategoriaDocumentoRh) => Promise<string | null>;
 }) {
-  const lista = montarDocumentosRh(documentos);
+  const lista = montarDocumentosRh(documentos, exigencias);
   const [chave, setChave] = useState<string | null>(null);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [outrosNome, setOutrosNome] = useState("");
@@ -288,7 +291,7 @@ export function ListaDocumentosRh({
               void enviar(chaveEnvio, {
                 arquivo,
                 categoria: categoria.id,
-                identificacao: "",
+                identificacao: categoria.nome,
                 substituirId,
                 documentoId: null,
               });

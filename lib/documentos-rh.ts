@@ -58,7 +58,8 @@ export type DocumentoRhVisao = {
 
 export type EnvioDocumentoRh = {
   arquivo: File;
-  categoria: CategoriaDocumentoRh | null;
+  /** Categoria padrão ou exigência personalizada (personalizado_*). */
+  categoria: CategoriaDocumentoRh | string | null;
   identificacao: string;
   substituirId: string | null;
   documentoId: string | null;
@@ -71,10 +72,21 @@ export type GrupoDocumentosRh = {
   historico: DocumentoRhVisao[];
 };
 
+export type SlotDocumentoRh = {
+  id: string;
+  nome: string;
+  padrao: boolean;
+} & GrupoDocumentosRh;
+
 export type ListaDocumentosRh = {
-  categorias: ({ id: CategoriaDocumentoRh; nome: string } & GrupoDocumentosRh)[];
+  categorias: SlotDocumentoRh[];
   outros: GrupoDocumentosRh;
   solicitacoes: DocumentoRhVisao[];
+};
+
+export type ExigenciaRhParaLista = {
+  chave: string;
+  nome: string;
 };
 
 export function normalizarIdentificacaoRh(valor: string): string {
@@ -90,6 +102,16 @@ export function normalizarIdentificacaoRh(valor: string): string {
 
 export function categoriaDocumentoRhValida(id: string): id is CategoriaDocumentoRh {
   return CATEGORIAS_DOCUMENTO_RH.some((item) => item.id === id);
+}
+
+const CATEGORIA_PERSONALIZADA_RE = /^personalizado_[0-9a-f]{32}$/;
+
+export function categoriaDocumentoRhPersonalizada(id: string): boolean {
+  return CATEGORIA_PERSONALIZADA_RE.test(id);
+}
+
+export function categoriaDocumentoRhAceita(id: string): boolean {
+  return categoriaDocumentoRhValida(id) || categoriaDocumentoRhPersonalizada(id);
 }
 
 const EXTENSAO_IMAGEM_FOTO_3X4 = /\.(jpe?g|png|webp)$/i;
@@ -302,8 +324,8 @@ export function avaliarAcessoRemocaoRh(params: {
 export function grupoDocumentoRh(doc: {
   categoria: string | null;
   identificacao: string;
-}): CategoriaDocumentoRh | "outros" {
-  if (doc.categoria && categoriaDocumentoRhValida(doc.categoria)) return doc.categoria;
+}): CategoriaDocumentoRh | string | "outros" {
+  if (doc.categoria && categoriaDocumentoRhAceita(doc.categoria)) return doc.categoria;
   return categoriaClaraDocumentoRh(doc.identificacao) ?? "outros";
 }
 
@@ -413,9 +435,26 @@ export function erroArquivoVigenteRh(params: {
   return null;
 }
 
-export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): ListaDocumentosRh {
-  const categorias = CATEGORIAS_DOCUMENTO_RH.map((categoria) => ({
-    ...categoria,
+/**
+ * Monta a lista de Documentos de RH.
+ * Quando `exigencias` é informada, só exibe esses campos (configuração individual).
+ * Sem `exigencias`, preserva o comportamento legado das 8 categorias fixas.
+ * Arquivos de exigências removidas não entram na lista obrigatória (ficam no histórico
+ * do storage); "Outros documentos" permanece complementar.
+ */
+export function montarDocumentosRh(
+  documentos: readonly DocumentoRhVisao[],
+  exigencias?: readonly ExigenciaRhParaLista[] | null
+): ListaDocumentosRh {
+  const slotsFonte: ExigenciaRhParaLista[] =
+    exigencias === undefined || exigencias === null
+      ? CATEGORIAS_DOCUMENTO_RH.map((item) => ({ chave: item.id, nome: item.nome }))
+      : [...exigencias];
+
+  const categorias: SlotDocumentoRh[] = slotsFonte.map((item) => ({
+    id: item.chave,
+    nome: item.nome,
+    padrao: categoriaDocumentoRhValida(item.chave),
     arquivos: [] as DocumentoRhVisao[],
     historico: [] as DocumentoRhVisao[],
   }));
@@ -427,22 +466,32 @@ export function montarDocumentosRh(documentos: readonly DocumentoRhVisao[]): Lis
     const destino = grupoDocumentoRh(doc);
     if (!doc.temArquivo) {
       if (doc.situacao === "nao_aplicavel" && destino !== "outros" && doc.vigente !== false) {
-        porId.get(destino)!.arquivos.push(doc);
+        const slot = porId.get(destino);
+        if (slot) slot.arquivos.push(doc);
         continue;
       }
       solicitacoes.push(doc);
       continue;
     }
-    const grupo = destino === "outros" ? outros : porId.get(destino)!;
-    // ASO Assinado: só o vigente na categoria de RH; demais atendimentos ficam na aba ASOs.
-    if (destino === "aso_assinado") {
-      if (doc.vigente !== false && !doc.removidoEm && !doc.substituidoEm) {
-        grupo.arquivos.push(doc);
+    const slot = destino === "outros" ? null : porId.get(destino);
+    if (!slot) {
+      // Exigência removida ou documento fora da configuração: não lista como pendente.
+      // Mantém em "Outros" apenas o que não tem categoria reconhecida.
+      if (destino === "outros") {
+        if (doc.vigente === false) outros.historico.push(doc);
+        else outros.arquivos.push(doc);
       }
       continue;
     }
-    if (doc.vigente === false) grupo.historico.push(doc);
-    else grupo.arquivos.push(doc);
+    // ASO Assinado: só o vigente na categoria de RH; demais atendimentos ficam na aba ASOs.
+    if (destino === "aso_assinado") {
+      if (doc.vigente !== false && !doc.removidoEm && !doc.substituidoEm) {
+        slot.arquivos.push(doc);
+      }
+      continue;
+    }
+    if (doc.vigente === false) slot.historico.push(doc);
+    else slot.arquivos.push(doc);
   }
 
   for (const categoria of categorias) {
