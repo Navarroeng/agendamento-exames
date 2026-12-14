@@ -6,6 +6,7 @@ import { NavIcon, type NavIconKey } from "@/components/ui/icons/OutlineIcons";
 import {
   agruparExamesVisaoPorData,
   limitarGruposExamesVisao,
+  partesDataCalendarioIso,
   rotuloCabecalhoGrupoExame,
   type AbaVisao,
   type ExameVisao,
@@ -15,6 +16,9 @@ import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocu
 
 const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
 const LIMITE = 5;
+const MESES_CURTOS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"] as const;
+const GRADE_EXAMES =
+  "grid grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] items-center gap-x-3";
 
 function CartaoIndicador({
   icone,
@@ -83,21 +87,56 @@ function horarioExame(exame: ExameVisao): string {
 
 function CabecalhoDiaExames({ data, quantidadeAgendamentos }: { data: string; quantidadeAgendamentos: number }) {
   const rotulo = rotuloCabecalhoGrupoExame(data);
-  if (!rotulo) return null;
+  const partes = partesDataCalendarioIso(data);
+  if (!rotulo || !partes) return null;
   return (
-    <div className="flex items-center gap-3 border-b border-[#E6EAF2] bg-[#F7F4EC] px-3 py-2.5">
-      <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-white leading-none shadow-sm">
-        <span className="text-xl font-bold text-[#101D4A]">{rotulo.dia}</span>
+    <div className="flex items-center gap-2.5 border-b border-[#E6EAF2] bg-[#F8F7F4] px-3 py-2">
+      <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-[#EDE8DC] bg-white leading-none">
+        <span className="text-lg font-bold tabular-nums text-[#101D4A]">
+          {String(partes.dia).padStart(2, "0")}
+        </span>
+        <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-[#C4A15A]">
+          {MESES_CURTOS[partes.mes - 1]} {partes.ano}
+        </span>
       </span>
       <div className="min-w-0">
-        <p className="text-sm font-bold capitalize text-[#101D4A]">{rotulo.mesAno}</p>
-        <p className="text-xs font-semibold text-[#C4A15A]">
+        <p className="text-sm font-semibold capitalize leading-tight text-[#101D4A]">{rotulo.mesAno}</p>
+        <p className="mt-0.5 text-xs font-medium text-[#8A6B2E]">
           {rotulo.diaSemana}
           {" · "}
           {quantidade(quantidadeAgendamentos, "agendamento", "agendamentos")}
         </p>
       </div>
     </div>
+  );
+}
+
+function NomeColaboradorExame({
+  exame,
+  onAbrirPessoa,
+}: {
+  exame: ExameVisao;
+  onAbrirPessoa: (id: string, aba: AbaVisao) => void;
+}) {
+  const classe =
+    "min-w-0 break-words text-left text-sm font-medium leading-snug text-[#101D4A] @[26rem]:line-clamp-2";
+  if (exame.colaboradorId) {
+    return (
+      <button
+        type="button"
+        title={exame.colaborador}
+        aria-label={exame.colaborador}
+        className={`${classe} hover:underline`}
+        onClick={() => onAbrirPessoa(exame.colaboradorId ?? "", "agendamentos")}
+      >
+        {exame.colaborador}
+      </button>
+    );
+  }
+  return (
+    <span title={exame.colaborador} aria-label={exame.colaborador} className={classe}>
+      {exame.colaborador}
+    </span>
   );
 }
 
@@ -116,26 +155,34 @@ function ListaProximosExames({
   );
 
   return (
-    <div className="mt-3 space-y-3">
+    <div className="@container mt-3 space-y-2.5">
       {visiveis.map((grupo) => (
-        <section key={grupo.data} className="overflow-hidden rounded-xl border border-[#E6EAF2]">
+        <section
+          key={grupo.data}
+          className="overflow-hidden rounded-xl border border-[#E6EAF2] shadow-[0_2px_8px_rgba(15,23,42,0.03)]"
+        >
           <CabecalhoDiaExames data={grupo.data} quantidadeAgendamentos={grupo.exames.length} />
-          <ul className="divide-y divide-[#E6EAF2]">
+          <div
+            className={`hidden ${GRADE_EXAMES} border-b border-[#EEF1F6] bg-[#FAFBFD] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 @[26rem]:grid`}
+            aria-hidden="true"
+          >
+            <span>Colaborador</span>
+            <span>Exame</span>
+            <span className="text-right">Horário</span>
+          </div>
+          <ul className="divide-y divide-[#EEF1F6]">
             {grupo.exames.map((exame) => (
-              <li key={exame.id} className="px-3 py-2.5">
-                {exame.colaboradorId ? (
-                  <button
-                    type="button"
-                    className="break-words text-left text-sm font-semibold text-[#101D4A] hover:underline"
-                    onClick={() => onAbrirPessoa(exame.colaboradorId ?? "", "agendamentos")}
-                  >
-                    {exame.colaborador}
-                  </button>
-                ) : (
-                  <span className="break-words text-sm font-semibold text-[#101D4A]">{exame.colaborador}</span>
-                )}
-                <p className="break-words text-sm text-slate-500">{exame.tipoExame}</p>
-                <p className="text-sm text-[#101D4A]">{horarioExame(exame)}</p>
+              <li
+                key={exame.id}
+                className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3 py-2 @[26rem]:grid @[26rem]:grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] @[26rem]:items-center @[26rem]:gap-x-3"
+              >
+                <NomeColaboradorExame exame={exame} onAbrirPessoa={onAbrirPessoa} />
+                <div className="flex min-w-0 items-baseline justify-between gap-3 @[26rem]:contents">
+                  <p className="min-w-0 break-words text-sm leading-snug text-slate-500">{exame.tipoExame}</p>
+                  <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-[#101D4A] @[26rem]:text-right">
+                    {horarioExame(exame)}
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
@@ -216,8 +263,14 @@ export function PortalVisaoGeral({
         <section className={CARTAO}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#101D4A]">Próximos exames</h2>
-            <Link href="/portal-agrovias/agendamentos" className="text-sm font-semibold text-[#C4A15A]">
+            <Link
+              href="/portal-agrovias/agendamentos"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-[#C4A15A] hover:underline"
+            >
               Ver todos os agendamentos
+              <span aria-hidden="true" className="text-xs font-bold">
+                →
+              </span>
             </Link>
           </div>
           {exames === null ? (

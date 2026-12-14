@@ -84,5 +84,12 @@ assert.match(ui, /limitarGruposExamesVisao/);
 assert.match(ui, /Ver mais/);
 assert.doesNotMatch(ui, /CaixaData/);
 assert.match(ui, /CabecalhoDiaExames/);
+assert.match(ui, /@container/);
+assert.match(ui, /Colaborador/);
+assert.match(ui, /Horário/);
+assert.match(ui, /min-h-\[44px\]/);
+assert.match(ui, /Ver todos os agendamentos/);
+assert.doesNotMatch(ui, /exame\.situacao/);
+assert.doesNotMatch(ui, /Confirmado/);
 
 console.log("ok: próximos exames agrupados por data");
