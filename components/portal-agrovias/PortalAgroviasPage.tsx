@@ -22,10 +22,19 @@ import { opcoesVinculoAsoAssinado, type LinhaAsoAssinadoFicha } from "@/lib/aso-
 import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos";
 import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
+import dynamic from "next/dynamic";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
-import { PortalAgendamentosLista } from "@/components/portal-agrovias/PortalAgendamentosLista";
 import type { VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
 import type { AgendamentoListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
+
+const PortalAgendamentosLista = dynamic(
+  () =>
+    import("@/components/portal-agrovias/PortalAgendamentosLista").then((mod) => mod.PortalAgendamentosLista),
+  {
+    ssr: false,
+    loading: () => <p className="text-sm text-slate-500">Carregando agendamentos…</p>,
+  }
+);
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
@@ -233,6 +242,7 @@ export function PortalAgroviasPage() {
   const [abasCarregadas, setAbasCarregadas] = useState<Partial<Record<Aba, boolean>>>({});
   const [errosAba, setErrosAba] = useState<Partial<Record<Aba, string>>>({});
   const [chaveSessao, setChaveSessao] = useState("");
+  const chaveSessaoRef = useRef("");
   const listaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef(0);
   const pedidoFicha = useRef(0);
@@ -243,6 +253,7 @@ export function PortalAgroviasPage() {
   const secoesProntas = useRef<Partial<Record<SecaoPortalAgrovias, boolean>>>({});
 
   const clientePortalRef = useRef("");
+  chaveSessaoRef.current = chaveSessao;
 
   const aplicarPayloadSecao = useCallback((secaoAtual: SecaoPortalAgrovias, json: PayloadSecao) => {
     if (json.clienteId) clientePortalRef.current = json.clienteId;
@@ -268,8 +279,9 @@ export function PortalAgroviasPage() {
 
   const carregarLista = useCallback(
     async (secaoAtual: SecaoPortalAgrovias, vigente: () => boolean, forcar = false) => {
-      if (!forcar && chaveSessao) {
-        const cache = lerSecaoCachePortal<PayloadSecao>(chaveSessao, secaoAtual);
+      const chave = chaveSessaoRef.current;
+      if (!forcar && chave) {
+        const cache = lerSecaoCachePortal<PayloadSecao>(chave, secaoAtual);
         if (cache) {
           if (!vigente()) return;
           aplicarPayloadSecao(secaoAtual, cache);
@@ -284,12 +296,13 @@ export function PortalAgroviasPage() {
       if (!vigente()) return;
       aplicarPayloadSecao(secaoAtual, json);
     },
-    [aplicarPayloadSecao, chaveSessao]
+    [aplicarPayloadSecao]
   );
 
   useEffect(() => {
     const pedido = ++pedidoLista.current;
-    const cacheHit = chaveSessao ? Boolean(lerSecaoCachePortal(chaveSessao, secao)) : false;
+    const chave = chaveSessaoRef.current;
+    const cacheHit = chave ? Boolean(lerSecaoCachePortal(chave, secao)) : false;
     const pronta = Boolean(secoesProntas.current[secao] || cacheHit);
     setCarregando(!pronta);
     void carregarLista(secao, () => pedido === pedidoLista.current)
@@ -307,7 +320,7 @@ export function PortalAgroviasPage() {
       .finally(() => {
         if (pedido === pedidoLista.current) setCarregando(false);
       });
-  }, [secao, carregarLista, chaveSessao]);
+  }, [secao, carregarLista]);
 
   const fechar = useCallback(() => {
     const id = fichaId;
