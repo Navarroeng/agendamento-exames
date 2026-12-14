@@ -73,6 +73,7 @@ import { formatHorarioDisplay } from "@/lib/format-datetime";
 import { labelDataPortal } from "@/lib/portal-agrovias-consulta";
 import {
   complementosFichaPortal,
+  consultaAgendamentosPortal,
   consultaPortalAgrovias,
 } from "@/services/portal-agrovias-publicacoes.server";
 import {
@@ -270,18 +271,24 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
     secao === "agendamentos" ||
     secao === "plataformas" ||
     secao === "obras";
-  const precisaListas = secao === "visao" || secao === "colaboradores" || secao === "plataformas" || secao === "obras";
-  const precisaConsulta =
-    secao === "visao" || secao === "documentos" || secao === "periodicos" || secao === "agendamentos";
+  // Colaboradores precisa de alocações/obras/liberacoes, mas não de requisitos (só listas/visão).
+  const precisaVinculosColaborador =
+    secao === "visao" || secao === "colaboradores" || secao === "plataformas" || secao === "obras";
+  const precisaListas = secao === "visao" || secao === "plataformas" || secao === "obras";
+  const precisaConsultaCompleta = secao === "visao" || secao === "documentos" || secao === "periodicos";
+  const precisaConsultaAgendamentos = secao === "agendamentos";
   const precisaVisaoExtra = secao === "visao";
   // Liberação por obra e pendências usam as exigências individuais de RH.
   const precisaDocumental = secao === "visao" || secao === "plataformas" || secao === "obras";
+  const precisaRequisitos = precisaListas || precisaVisaoExtra;
 
   const colaboradores = precisaRoster ? await rosterDoCliente(clienteId) : [];
 
-  const consultaPromise = precisaConsulta
+  const consultaPromise = precisaConsultaCompleta
     ? consultaPortalAgrovias(clienteId, acesso.acesso.clienteNome)
-    : Promise.resolve(null);
+    : precisaConsultaAgendamentos
+      ? consultaAgendamentosPortal(clienteId)
+      : Promise.resolve(null);
   const exigenciasPromise = precisaDocumental
     ? carregarExigenciasRhCliente({
         admin,
@@ -292,28 +299,28 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
     : Promise.resolve({ estado: ESTADO_EXIGENCIAS_INDISPONIVEL, linhas: null });
   const [alocacoesResumo, consulta, plataformasRes, obrasRes, requisitosRes, liberacoesRes, rhRes, exigenciasRes] =
     await Promise.all([
-      precisaListas
+      precisaVinculosColaborador
         ? admin
             .from("gestao_plataforma_alocacoes")
             .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
             .eq("cliente_id", clienteId)
         : Promise.resolve({ data: [], error: null }),
       consultaPromise,
-      precisaListas
+      precisaVinculosColaborador
         ? admin
             .from("gestao_plataformas")
             .select("id, nome, link_acesso, arquivada_em")
             .eq("cliente_id", clienteId)
             .order("nome")
         : Promise.resolve({ data: [], error: null }),
-      precisaListas
+      precisaVinculosColaborador
         ? admin
             .from("gestao_plataforma_obras")
             .select("id, plataforma_id, nome, empresa_responsavel, inicio_previsto, responsavel_acompanhamento")
             .eq("cliente_id", clienteId)
             .order("nome")
         : Promise.resolve({ data: [], error: null }),
-      precisaListas || precisaVisaoExtra
+      precisaRequisitos
         ? admin
             .from("gestao_plataforma_requisitos")
             .select(
@@ -321,7 +328,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             )
             .eq("cliente_id", clienteId)
         : Promise.resolve({ data: [], error: null }),
-      precisaListas
+      precisaVinculosColaborador
         ? admin
             .from("gestao_plataforma_liberacoes")
             .select("id, obra_id, colaborador_id, liberado_em, responsavel")
@@ -894,23 +901,6 @@ export async function fichaPortalAgrovias(
   if (!acesso.ok) return acesso;
   const encontrado = await colaboradorDoEscopo(acesso.acesso.clienteId, colaboradorId);
   if (!encontrado) return { ok: false as const, status: 404, error: "Colaborador não encontrado." };
-  let dataCadastro: string | null = null;
-  try {
-    const { lerNascimentoDoCadastro } = await import(
-      "@/services/agendamento-nascimento.server"
-    );
-    dataCadastro = await lerNascimentoDoCadastro({
-      clienteId: acesso.acesso.clienteId,
-      cpf: encontrado.cpfDigits,
-      colaboradorId: encontrado.id,
-    });
-  } catch (nascimentoErr) {
-    console.error("[portal-agrovias] nascimento", nascimentoErr);
-  }
-  const colaborador = {
-    ...encontrado,
-    dataNascimento: dataCadastro ?? encontrado.dataNascimento ?? null,
-  };
 
   const admin = createAdminClient();
   const clienteId = acesso.acesso.clienteId;
@@ -924,61 +914,104 @@ export async function fichaPortalAgrovias(
   const precisaRh = aba === "rh" || aba === "asos";
 
   const precisaExigencias = precisaObras || aba === "rh";
-  const [obrasRes, plataformasRes, alocacoesRes, agendamentosRes, cursosRes, certificadosRes, treinamentosRes, documentosRes, exigenciasRes] =
-    await Promise.all([
-      precisaObras
-        ? admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId)
-        : Promise.resolve({ data: [], error: null }),
-      precisaObras
-        ? admin.from("gestao_plataformas").select("id, nome").eq("cliente_id", clienteId)
-        : Promise.resolve({ data: [], error: null }),
-      precisaObras
-        ? admin
-            .from("gestao_plataforma_alocacoes")
-            .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
-            .eq("cliente_id", clienteId)
-            .eq("colaborador_id", colaborador.id)
-        : Promise.resolve({ data: [], error: null }),
-      precisaAgendamentos
-        ? admin
-            .from("agendamentos")
-            .select(
-              "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
-            )
-            .eq("cliente_id", clienteId)
-            .order("data_agendamento", { ascending: false })
-            .limit(200)
-        : Promise.resolve({ data: [], error: null }),
-      precisaCursos
-        ? admin.from("gestao_plataforma_cursos").select("id, nome").eq("cliente_id", clienteId)
-        : Promise.resolve({ data: [], error: null }),
-      precisaCursos
-        ? admin
-            .from("gestao_plataforma_certificados")
-            .select("id, curso_id, realizado_em, validade")
-            .eq("cliente_id", clienteId)
-            .eq("colaborador_id", colaborador.id)
-        : Promise.resolve({ data: [], error: null }),
-      precisaCursos
-        ? admin
-            .from("gestao_plataforma_treinamentos")
-            .select(
-              "id, codigo_nr, nome_treinamento, data_inicio, data_conclusao, carga_horaria_minutos, situacao, proximo_treinamento_em, emitido_em, vencimento_em, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
-            )
-            .eq("cliente_id", clienteId)
-            .eq("colaborador_id", colaborador.id)
-            .eq("vigente", true)
-        : Promise.resolve({ data: [], error: null }),
-      consultarDocumentosRhPortal(admin, clienteId, colaborador.id),
-      precisaExigencias
-        ? carregarExigenciasRhColaborador({
-            admin,
-            clienteId,
-            colaboradorId: colaborador.id,
-            ator: ATOR_SEED_EXIGENCIAS_PORTAL,
-          })
-        : Promise.resolve({ estado: ESTADO_EXIGENCIAS_INDISPONIVEL, linhas: null }),
-    ]);
+  const cpfDigits =
+    encontrado.cpfDigits && encontrado.cpfDigits.length === 11 ? encontrado.cpfDigits : "";
+
+  const nascimentoPromise = (async () => {
+    try {
+      const { lerNascimentoDoCadastro } = await import("@/services/agendamento-nascimento.server");
+      return await lerNascimentoDoCadastro({
+        clienteId,
+        cpf: encontrado.cpfDigits,
+        colaboradorId: encontrado.id,
+      });
+    } catch (nascimentoErr) {
+      console.error("[portal-agrovias] nascimento", nascimentoErr);
+      return null;
+    }
+  })();
+
+  const agendamentosPromise = precisaAgendamentos
+    ? (() => {
+        let consulta = admin
+          .from("agendamentos")
+          .select(
+            "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
+          )
+          .eq("cliente_id", clienteId)
+          .order("data_agendamento", { ascending: false });
+        // Índice em colaborador_cpf_digits — evita varrer todos os agendamentos do cliente.
+        if (cpfDigits) {
+          consulta = consulta.eq("colaborador_cpf_digits", cpfDigits).limit(80);
+        } else {
+          consulta = consulta.limit(200);
+        }
+        return consulta;
+      })()
+    : Promise.resolve({ data: [], error: null });
+
+  const [
+    dataCadastro,
+    obrasRes,
+    plataformasRes,
+    alocacoesRes,
+    agendamentosRes,
+    cursosRes,
+    certificadosRes,
+    treinamentosRes,
+    documentosRes,
+    exigenciasRes,
+  ] = await Promise.all([
+    nascimentoPromise,
+    precisaObras
+      ? admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId)
+      : Promise.resolve({ data: [], error: null }),
+    precisaObras
+      ? admin.from("gestao_plataformas").select("id, nome").eq("cliente_id", clienteId)
+      : Promise.resolve({ data: [], error: null }),
+    precisaObras
+      ? admin
+          .from("gestao_plataforma_alocacoes")
+          .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
+          .eq("cliente_id", clienteId)
+          .eq("colaborador_id", encontrado.id)
+      : Promise.resolve({ data: [], error: null }),
+    agendamentosPromise,
+    precisaCursos
+      ? admin.from("gestao_plataforma_cursos").select("id, nome").eq("cliente_id", clienteId)
+      : Promise.resolve({ data: [], error: null }),
+    precisaCursos
+      ? admin
+          .from("gestao_plataforma_certificados")
+          .select("id, curso_id, realizado_em, validade")
+          .eq("cliente_id", clienteId)
+          .eq("colaborador_id", encontrado.id)
+      : Promise.resolve({ data: [], error: null }),
+    precisaCursos
+      ? admin
+          .from("gestao_plataforma_treinamentos")
+          .select(
+            "id, codigo_nr, nome_treinamento, data_inicio, data_conclusao, carga_horaria_minutos, situacao, proximo_treinamento_em, emitido_em, vencimento_em, arquivo_gerado_path, arquivo_assinado_path, arquivo_externo_path, vigente"
+          )
+          .eq("cliente_id", clienteId)
+          .eq("colaborador_id", encontrado.id)
+          .eq("vigente", true)
+      : Promise.resolve({ data: [], error: null }),
+    consultarDocumentosRhPortal(admin, clienteId, encontrado.id),
+    precisaExigencias
+      ? carregarExigenciasRhColaborador({
+          admin,
+          clienteId,
+          colaboradorId: encontrado.id,
+          ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+        })
+      : Promise.resolve({ estado: ESTADO_EXIGENCIAS_INDISPONIVEL, linhas: null }),
+  ]);
+
+  const colaborador = {
+    ...encontrado,
+    dataNascimento: dataCadastro ?? encontrado.dataNascimento ?? null,
+  };
   const estadoExigenciasFicha = exigenciasRes.estado;
   const exigenciasAtivasFicha = exigenciasAtivasDoColaborador(estadoExigenciasFicha, colaborador.id);
 

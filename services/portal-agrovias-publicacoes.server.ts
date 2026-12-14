@@ -345,6 +345,29 @@ function mapAgendamento(row: Record<string, unknown>): AgendamentoFontePortal {
 const SELECT_AGENDAMENTO =
   "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_id, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado";
 
+/** Só agendamentos — usado pela página Agendamentos do portal (sem periódicos/SST). */
+export async function consultaAgendamentosPortal(clienteId: string) {
+  const admin = createAdminClient();
+  const agendamentosRes = await admin
+    .from("agendamentos")
+    .select(SELECT_AGENDAMENTO)
+    .eq("cliente_id", clienteId)
+    .order("data_agendamento", { ascending: false })
+    .limit(400);
+  const agendamentos = ((agendamentosRes.data ?? []) as Record<string, unknown>[]).map(mapAgendamento);
+  return {
+    agendamentos,
+    periodicos: [] as ReturnType<typeof montarPeriodicosPortal>,
+    documentos: [] as {
+      id: string;
+      tipo: TipoDocumentoSstPortal;
+      tipoLabel: string;
+      publicadoEm: string;
+    }[],
+    examesOk: !agendamentosRes.error,
+  };
+}
+
 export async function consultaPortalAgrovias(clienteId: string, clienteNome: string) {
   const admin = createAdminClient();
   const [agendamentosRes, documentosRes] = await Promise.all([
