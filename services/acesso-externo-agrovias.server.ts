@@ -60,7 +60,7 @@ import {
 import { montarAgendamentosListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
 import {
   formatarEnderecoAtendimentoPortal,
-  indexarEnderecosClinicasPortal,
+  isOrdemChegadaPortal,
   linhasEnderecoAtendimentoPortal,
   mapearEnderecoClinicaPortal,
   urlMapaEnderecoPortal,
@@ -501,8 +501,9 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   };
 }
 
+/** Campos reais de clinicas — sem complemento (coluna inexistente; derrubava o SELECT). */
 const SELECT_CLINICA_ENDERECO =
-  "id, nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep";
+  "id, rua, numero, bairro, cidade, estado, cep, tipo_atendimento";
 
 async function carregarEnderecosClinicasPortal(
   admin: ReturnType<typeof createAdminClient>,
@@ -514,33 +515,22 @@ async function carregarEnderecosClinicasPortal(
   const ids = Array.from(
     new Set(agendamentos.map((item) => String(item.clinicaId ?? "").trim()).filter(Boolean))
   );
-  const nomes = Array.from(
-    new Set(agendamentos.map((item) => String(item.clinicaNome ?? "").trim()).filter(Boolean))
-  );
-  const [porIdRes, porFantasia, porRazao] = await Promise.all([
-    ids.length
-      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("id", ids.slice(0, 200))
-      : Promise.resolve({ data: [], error: null }),
-    nomes.length
-      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("nome_fantasia", nomes.slice(0, 200))
-      : Promise.resolve({ data: [], error: null }),
-    nomes.length
-      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("razao_social", nomes.slice(0, 200))
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+  // Somente por clinica_id (lote). Sem busca por nome — evita falha silenciosa e nome fantasia.
+  const porIdRes = ids.length
+    ? await admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("id", ids.slice(0, 200))
+    : { data: [], error: null };
+  if (porIdRes.error) {
+    console.error("[portal-agrovias] clinicas endereco", porIdRes.error.message);
+  }
   const porId = new Map<string, EnderecoClinicaPortal | null>();
   for (const id of ids) porId.set(id, null);
   for (const row of (porIdRes.data ?? []) as Record<string, unknown>[]) {
     const id = String(row.id ?? "").trim();
     if (id) porId.set(id, mapearEnderecoClinicaPortal(row));
   }
-  const clinicasNome = [
-    ...(((porFantasia.data ?? []) as Record<string, unknown>[]) ?? []),
-    ...(((porRazao.data ?? []) as Record<string, unknown>[]) ?? []),
-  ];
   return {
     porId,
-    porNome: indexarEnderecosClinicasPortal(clinicasNome, nomes),
+    porNome: new Map(),
   };
 }
 
@@ -569,14 +559,10 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
     return { ok: false as const, status: 404, error: "Agendamento não encontrado." };
   }
   const clinicaId = row.clinica_id ? String(row.clinica_id).trim() : "";
-  const clinicaNome = row.clinica_nome ? String(row.clinica_nome).trim() : "";
   const enderecos = await carregarEnderecosClinicasPortal(admin, [
-    { id: String(row.id), clinicaId: clinicaId || null, clinicaNome: clinicaNome || null },
+    { id: String(row.id), clinicaId: clinicaId || null, clinicaNome: null },
   ]);
-  const enderecoFonte =
-    (clinicaId ? enderecos.porId.get(clinicaId) : null) ??
-    (clinicaNome ? enderecos.porNome.get(clinicaNome) : null) ??
-    null;
+  const enderecoFonte = (clinicaId ? enderecos.porId.get(clinicaId) : null) ?? null;
   const examesBrutos = Array.isArray(row.agendamento_exames)
     ? (row.agendamento_exames as Record<string, unknown>[])
     : [];
@@ -622,6 +608,7 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
       dataIso: /^\d{4}-\d{2}-\d{2}$/.test(dataIso) ? dataIso : null,
       dataLabel: /^\d{4}-\d{2}-\d{2}$/.test(dataIso) ? labelDataPortal(dataIso) : null,
       horarioLabel,
+      ordemChegada: isOrdemChegadaPortal(enderecoFonte),
       tipoExame: String(row.aso ?? "").trim() || "Exame",
       endereco,
       enderecoLinhas: linhasEnderecoAtendimentoPortal(enderecoFonte),
@@ -936,7 +923,7 @@ export async function fichaPortalAgrovias(
         let consulta = admin
           .from("agendamentos")
           .select(
-            "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
+            "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_id, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
           )
           .eq("cliente_id", clienteId)
           .order("data_agendamento", { ascending: false });
