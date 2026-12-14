@@ -1,5 +1,6 @@
 import "server-only";
 
+import { todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   aptoParaEmitirCertificado,
@@ -46,6 +47,14 @@ import {
   qualificacaoResponsavelNavarro,
 } from "@/lib/certificado-nr-modelo-navarro";
 import { decidirFinanceiroNovoTreinamento } from "@/lib/treinamento-financeiro";
+import {
+  mensagemLacunasCatalogo,
+  patchCatalogoAusente,
+  patchRegistroAusente,
+  resolverPadraoCursoNr,
+  type EntradaCursoModelo,
+  type PadraoCursoNr,
+} from "@/lib/treinamento-modelo-catalogo";
 import { resolverEscopoGestaoPlataformas } from "@/services/gestao-plataformas.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 
@@ -65,6 +74,40 @@ function tipoOuNull(valor: unknown): TipoTreinamentoNr | null {
   return bruto === "inicial" || bruto === "periodico" || bruto === "eventual"
     ? bruto
     : null;
+}
+
+function entradaCursoDeLinha(row: Record<string, unknown>): EntradaCursoModelo {
+  return {
+    codigo: texto(row.codigo) || null,
+    nome: texto(row.nome) || null,
+    tituloTreinamento: texto(row.titulo_treinamento) || null,
+    conteudoProgramatico: texto(row.conteudo_programatico) || null,
+    cargaHorariaMinutos:
+      row.carga_horaria_minutos == null ? null : Number(row.carga_horaria_minutos) || null,
+    tipoTreinamento: tipoOuNull(row.tipo_treinamento),
+    modalidade: texto(row.modalidade) || null,
+    instrutores: parseInstrutoresNr(row.instrutores),
+    responsavelTecnicoNome: texto(row.responsavel_tecnico_nome) || null,
+    responsavelTecnicoQualificacao: texto(row.responsavel_tecnico_qualificacao) || null,
+    organizacaoMinistrante: texto(row.organizacao_ministrante) || null,
+  };
+}
+
+async function gravarPadraoNoCatalogo(
+  admin: ReturnType<typeof createAdminClient>,
+  cursoId: string,
+  curso: EntradaCursoModelo,
+  padrao: PadraoCursoNr
+) {
+  const patch = patchCatalogoAusente(curso, padrao);
+  if (!patch) return;
+  const { error } = await admin
+    .from("gestao_plataforma_cursos")
+    .update({ ...patch, atualizado_em: new Date().toISOString() })
+    .eq("id", cursoId);
+  if (error) {
+    registrarFalhaTreinamento("catalogo.padrao", "REGISTRO", { treinamentoId: cursoId }, error);
+  }
 }
 
 export async function listarTreinamentosGestao(colaboradorId?: string): Promise<
@@ -90,10 +133,85 @@ export async function listarTreinamentosGestao(colaboradorId?: string): Promise<
     }
     return { ok: false, status: 500, error: "Não foi possível carregar os treinamentos." };
   }
+  const linhas = await completarTreinamentosIncompletos(
+    admin,
+    (data ?? []) as Record<string, unknown>[]
+  );
   return {
     ok: true,
-    treinamentos: ((data ?? []) as Record<string, unknown>[]).map(mapTreinamentoNrRow),
+    treinamentos: linhas.map(mapTreinamentoNrRow),
   };
+}
+
+/**
+ * Completa registros vigentes que ainda não têm os dados do modelo.
+ * Atualiza só colunas vazias. Data, valor, cobrança, fatura, PDF e snapshot ficam como estão.
+ */
+export async function completarTreinamentosIncompletos(
+  admin: ReturnType<typeof createAdminClient>,
+  rows: Record<string, unknown>[]
+): Promise<Record<string, unknown>[]> {
+  const pendentes = rows.filter((row) => {
+    if (row.vigente === false) return false;
+    return !aptoParaEmitirCertificado(mapTreinamentoNrRow(row));
+  });
+  if (pendentes.length === 0) return rows;
+
+  const cursoIds = Array.from(
+    new Set(pendentes.map((row) => texto(row.curso_id)).filter(Boolean))
+  );
+  const cursos = new Map<string, Record<string, unknown>>();
+  if (cursoIds.length > 0) {
+    const { data } = await admin
+      .from("gestao_plataforma_cursos")
+      .select(
+        "id, nome, codigo, titulo_treinamento, conteudo_programatico, carga_horaria_minutos, tipo_treinamento, modalidade, instrutores, responsavel_tecnico_nome, responsavel_tecnico_qualificacao, organizacao_ministrante"
+      )
+      .in("id", cursoIds);
+    for (const curso of (data ?? []) as Record<string, unknown>[]) {
+      cursos.set(String(curso.id), curso);
+    }
+  }
+
+  const atualizados = new Map<string, Record<string, unknown>>();
+  for (const row of pendentes) {
+    const registro = mapTreinamentoNrRow(row);
+    const curso = registro.cursoId ? cursos.get(registro.cursoId) : undefined;
+    const entrada = curso
+      ? entradaCursoDeLinha(curso)
+      : {
+          codigo: registro.codigoNr,
+          nome: registro.nomeTreinamento,
+          tituloTreinamento: registro.nomeTreinamento,
+        };
+    const resolucao = resolverPadraoCursoNr(entrada);
+    if (!resolucao.ok) continue;
+    const patch = patchRegistroAusente(registro, resolucao.padrao);
+    if (Object.keys(patch).length === 0) continue;
+    const { data, error } = await admin
+      .from("gestao_plataforma_treinamentos")
+      .update({ ...patch, atualizado_em: new Date().toISOString() })
+      .eq("id", registro.id)
+      .eq("cliente_id", texto(row.cliente_id))
+      .eq("vigente", true)
+      .select("*")
+      .maybeSingle();
+    if (error || !data) {
+      registrarFalhaTreinamento(
+        "completar.modelo",
+        "REGISTRO",
+        { clienteId: texto(row.cliente_id), treinamentoId: registro.id },
+        error ?? new Error("registro não atualizado")
+      );
+      continue;
+    }
+    atualizados.set(registro.id, data as Record<string, unknown>);
+    if (curso && registro.cursoId) {
+      await gravarPadraoNoCatalogo(admin, registro.cursoId, entradaCursoDeLinha(curso), resolucao.padrao);
+    }
+  }
+
+  return rows.map((row) => atualizados.get(String(row.id)) ?? row);
 }
 
 type EntradaTreinamento = {
@@ -239,8 +357,46 @@ export async function salvarTreinamentoGestao(
     }
   }
 
-  const codigoNr = texto(entrada.codigoNr) || texto(curso?.codigo) || null;
+  const cursoModelo = curso ? entradaCursoDeLinha(curso) : null;
+  const resolucao = cursoModelo ? resolverPadraoCursoNr(cursoModelo) : null;
+  if (!entrada.id) {
+    if (!curso || !resolucao) {
+      return { ok: false, status: 400, error: "Selecione um treinamento do catálogo." };
+    }
+    if (!resolucao.ok) {
+      return { ok: false, status: 400, error: mensagemLacunasCatalogo(resolucao.lacunas) };
+    }
+  }
+  const padrao = resolucao && resolucao.ok && !entrada.id ? resolucao.padrao : null;
+  const hoje = todayIsoSaoPaulo();
+
+  let datasGravadas: { inicio: string | null; conclusao: string | null } | null = null;
+  if (entrada.id) {
+    const { data: existenteDatas } = await admin
+      .from("gestao_plataforma_treinamentos")
+      .select("id, vigente, data_inicio, data_conclusao")
+      .eq("id", entrada.id)
+      .eq("cliente_id", clienteId)
+      .maybeSingle();
+    if (!existenteDatas) {
+      return { ok: false, status: 404, error: "Treinamento não encontrado." };
+    }
+    if (existenteDatas.vigente === false) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Este treinamento foi removido da ficha e não pode ser alterado.",
+      };
+    }
+    datasGravadas = {
+      inicio: dataOuNull(existenteDatas.data_inicio),
+      conclusao: dataOuNull(existenteDatas.data_conclusao),
+    };
+  }
+
+  const codigoNr = padrao?.codigoNr || texto(entrada.codigoNr) || texto(curso?.codigo) || null;
   const nomeTreinamento =
+    padrao?.nomeTreinamento ||
     texto(entrada.nomeTreinamento) ||
     texto(curso?.titulo_treinamento) ||
     texto(curso?.nome);
@@ -252,46 +408,62 @@ export async function salvarTreinamentoGestao(
         ? "concluido"
         : "rascunho";
 
-  const periodicidadeCatalogo =
-    curso?.periodicidade_meses == null ? null : Number(curso.periodicidade_meses) || null;
-  const dataRealizacao = dataOuNull(entrada.dataInicio) ?? dataOuNull(entrada.dataConclusao);
-  const dataConclusao = dataOuNull(entrada.dataConclusao) ?? dataRealizacao;
+  const dataRealizacao = datasGravadas
+    ? datasGravadas.inicio
+    : padrao
+      ? hoje
+      : (dataOuNull(entrada.dataInicio) ?? dataOuNull(entrada.dataConclusao));
+  const dataConclusao = datasGravadas
+    ? (datasGravadas.conclusao ?? datasGravadas.inicio)
+    : padrao
+      ? hoje
+      : (dataOuNull(entrada.dataConclusao) ?? dataRealizacao);
 
   const ehNr06 = ehCodigoNr06(codigoNr);
-  const modeloNrId = texto(entrada.modeloNrId) || null;
+  const modeloNrId = padrao?.modeloNrId || texto(entrada.modeloNrId) || null;
   const maquinaEquipamento = texto(entrada.maquinaEquipamento) || null;
   const atividadeDesenvolvida = texto(entrada.atividadeDesenvolvida) || null;
-  const classeInstalacaoNr20 = classeNr20OuNull(entrada.classeInstalacaoNr20);
+  const classeInstalacaoNr20 =
+    padrao?.classeInstalacaoNr20 ?? classeNr20OuNull(entrada.classeInstalacaoNr20);
   const cursoNr20 =
+    padrao?.cursoNr20 ??
     cursoNr20OuNull(entrada.cursoNr20) ??
     buscarModeloCertificadoNr(modeloNrId)?.cursoNr20 ??
     (codigoNrCanonico(codigoNr) === "NR20" ? inferirCursoNr20Explicito(nomeTreinamento) : null);
   const tipoTreinamentoResolvido =
-    entrada.tipoTreinamento || tipoOuNull(curso?.tipo_treinamento) || (ehNr06 ? "inicial" : null);
+    padrao?.tipoTreinamento ||
+    entrada.tipoTreinamento ||
+    tipoOuNull(curso?.tipo_treinamento) ||
+    (ehNr06 ? "inicial" : null);
 
-  const { periodicidadeMeses, origemValidade } = resolverPeriodicidadeEOrigem({
-    periodicidadeEntrada: entrada.periodicidadeMeses,
-    origemEntrada: origemValidadeOuNull(entrada.origemValidade),
-  });
+  const { periodicidadeMeses, origemValidade } = padrao
+    ? { periodicidadeMeses: padrao.periodicidadeMeses, origemValidade: padrao.origemValidade }
+    : resolverPeriodicidadeEOrigem({
+        periodicidadeEntrada: entrada.periodicidadeMeses,
+        origemEntrada: origemValidadeOuNull(entrada.origemValidade),
+      });
 
-  const proximo =
-    dataOuNull(entrada.proximoTreinamentoEm) ??
-    calcularProximoTreinamento(dataConclusao, periodicidadeMeses);
+  const proximo = padrao
+    ? calcularProximoTreinamento(dataConclusao, periodicidadeMeses)
+    : (dataOuNull(entrada.proximoTreinamentoEm) ??
+      calcularProximoTreinamento(dataConclusao, periodicidadeMeses));
 
-  const cargaPadrao =
-    entrada.cargaHorariaMinutos ??
-    (curso?.carga_horaria_minutos == null ? null : Number(curso.carga_horaria_minutos));
-  const horarioInicioPadrao =
-    horarioOuNull(entrada.horarioInicio) ||
-    (ehNr06 ? NR06_HORARIO_INICIO_SUGERIDO : null);
-  const horarioFimPadrao =
-    horarioOuNull(entrada.horarioFim) ||
-    (ehNr06 ? NR06_HORARIO_FIM_SUGERIDO : null);
+  const cargaPadrao = padrao
+    ? padrao.cargaHorariaMinutos
+    : (entrada.cargaHorariaMinutos ??
+      (curso?.carga_horaria_minutos == null ? null : Number(curso.carga_horaria_minutos)));
+  const horarioInicioPadrao = padrao
+    ? padrao.horarioInicio
+    : horarioOuNull(entrada.horarioInicio) || (ehNr06 ? NR06_HORARIO_INICIO_SUGERIDO : null);
+  const horarioFimPadrao = padrao
+    ? padrao.horarioFim
+    : horarioOuNull(entrada.horarioFim) || (ehNr06 ? NR06_HORARIO_FIM_SUGERIDO : null);
 
   const instrutoresEntrada = (entrada.instrutores ?? []).filter((item) => item.nome.trim());
   const instrutoresCatalogo = parseInstrutoresNr(curso?.instrutores);
-  const instrutoresResolvidos =
-    instrutoresEntrada.length > 0
+  const instrutoresResolvidos = padrao
+    ? padrao.instrutores
+    : instrutoresEntrada.length > 0
       ? instrutoresEntrada
       : instrutoresCatalogo.length > 0
         ? instrutoresCatalogo
@@ -322,28 +494,40 @@ export async function salvarTreinamentoGestao(
     codigo_nr: codigoNr,
     nome_treinamento: nomeTreinamento,
     conteudo_programatico:
-      texto(entrada.conteudoProgramatico) || texto(curso?.conteudo_programatico) || null,
+      padrao?.conteudoProgramatico ||
+      texto(entrada.conteudoProgramatico) ||
+      texto(curso?.conteudo_programatico) ||
+      null,
     data_inicio: dataRealizacao,
     data_conclusao: dataConclusao,
     carga_horaria_minutos:
       cargaPadrao ?? (ehNr06 ? NR06_CARGA_HORARIA_MINUTOS : null),
     local_realizacao:
-      texto(entrada.localRealizacao) || CERTIFICADO_NR_ORG_NAVARRO.endereco,
+      padrao?.localRealizacao ||
+      texto(entrada.localRealizacao) ||
+      CERTIFICADO_NR_ORG_NAVARRO.endereco,
     horario_inicio: horarioInicioPadrao,
     horario_fim: horarioFimPadrao,
     tipo_treinamento: tipoTreinamentoResolvido,
-    modalidade: texto(entrada.modalidade) || texto(curso?.modalidade) || (ehNr06 ? "Presencial" : null),
+    modalidade:
+      padrao?.modalidade ||
+      texto(entrada.modalidade) ||
+      texto(curso?.modalidade) ||
+      (ehNr06 ? "Presencial" : null),
     instrutores: instrutoresResolvidos,
     responsavel_tecnico_nome:
+      padrao?.responsavelTecnicoNome ||
       texto(entrada.responsavelTecnicoNome) ||
       texto(curso?.responsavel_tecnico_nome) ||
       CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
     responsavel_tecnico_qualificacao: qualificacaoResponsavelNavarro(
-      texto(entrada.responsavelTecnicoQualificacao) ||
+      padrao?.responsavelTecnicoQualificacao ||
+        texto(entrada.responsavelTecnicoQualificacao) ||
         texto(curso?.responsavel_tecnico_qualificacao) ||
         null
     ),
     organizacao_ministrante:
+      padrao?.organizacaoMinistrante ||
       texto(entrada.organizacaoMinistrante) ||
       texto(curso?.organizacao_ministrante) ||
       CERTIFICADO_NR_ORG_NAVARRO.nome,
@@ -370,25 +554,6 @@ export async function salvarTreinamentoGestao(
       if (!payload.nome_treinamento || payload.nome_treinamento.length < 2) {
         return { ok: false, status: 400, error: faltas[0] };
       }
-    }
-  }
-
-  if (entrada.id) {
-    const { data: existente } = await admin
-      .from("gestao_plataforma_treinamentos")
-      .select("id, vigente")
-      .eq("id", entrada.id)
-      .eq("cliente_id", clienteId)
-      .maybeSingle();
-    if (!existente) {
-      return { ok: false, status: 404, error: "Treinamento não encontrado." };
-    }
-    if (existente.vigente === false) {
-      return {
-        ok: false,
-        status: 409,
-        error: "Este treinamento foi removido da ficha e não pode ser alterado.",
-      };
     }
   }
 
@@ -519,6 +684,10 @@ export async function salvarTreinamentoGestao(
       error ?? new Error("banco não devolveu o registro")
     );
     return falhaTreinamento(500, "REGISTRO");
+  }
+
+  if (!entrada.id && padrao && curso?.id) {
+    await gravarPadraoNoCatalogo(admin, String(curso.id), entradaCursoDeLinha(curso), padrao);
   }
 
   const treinamento = mapTreinamentoNrRow(data as Record<string, unknown>);
@@ -947,7 +1116,10 @@ export async function emitirCertificadoTreinamento(params: {
   if (!atual) {
     return falhaTreinamento(404, "NAO_ENCONTRADO", "Treinamento não encontrado.");
   }
-  const registro = mapTreinamentoNrRow(atual as Record<string, unknown>);
+  const completos = await completarTreinamentosIncompletos(admin, [
+    atual as Record<string, unknown>,
+  ]);
+  const registro = mapTreinamentoNrRow(completos[0] ?? (atual as Record<string, unknown>));
   let clienteNome = escopo && escopo.ok ? escopo.escopo.clienteNome : "";
   if (!clienteNome) {
     const { data: cliente } = await admin

@@ -508,6 +508,21 @@ export async function carregarGestaoPlataformas(params: {
     };
   }
 
+  let treinamentosCompletos = treinamentosData ?? [];
+  if (treinamentosCompletos.length > 0) {
+    try {
+      const { completarTreinamentosIncompletos } = await import(
+        "@/services/gestao-plataforma-treinamentos.server"
+      );
+      treinamentosCompletos = await completarTreinamentosIncompletos(
+        admin,
+        treinamentosCompletos
+      );
+    } catch (completarErr) {
+      console.error("[gestao-plataformas] modelo treinamento", completarErr);
+    }
+  }
+
   let colaboradoresPainel = colaboradoresRes.colaboradores;
   try {
     const { listarFichasNascimento } = await import(
@@ -608,7 +623,7 @@ export async function carregarGestaoPlataformas(params: {
           arquivoPath: row.arquivo_path ? texto(row.arquivo_path) : null,
         })
       ),
-      treinamentos: (treinamentosData ?? []).map(mapTreinamentoNrRow),
+      treinamentos: treinamentosCompletos.map(mapTreinamentoNrRow),
       documentosRh: ((documentosData ?? []) as Record<string, unknown>[]).map(
         (row) => ({
           id: String(row.id),

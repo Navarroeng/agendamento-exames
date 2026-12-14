@@ -293,15 +293,6 @@ export function pendenciasEmissaoCertificado(input: {
   const canonico = codigoNrCanonico(input.codigoNr);
   const modelo = buscarModeloCertificadoNr(input.modeloNrId);
 
-  if (canonico === "NR12") {
-    if (!input.maquinaEquipamento?.trim()) {
-      faltas.push("Identificação da máquina/equipamento (NR-12)");
-    }
-    if (!input.atividadeDesenvolvida?.trim()) {
-      faltas.push("Identificação da atividade desenvolvida (NR-12)");
-    }
-  }
-
   if (canonico === "NR18") {
     const ehBasico =
       modelo?.id === "nr18_basico" ||
@@ -338,7 +329,11 @@ export function pendenciasEmissaoCertificado(input: {
           : cursoResolvido === "avancado_2"
             ? "III"
             : null);
-      if (exigeClasse && !classeResolvida) {
+      if (
+        exigeClasse &&
+        !classeResolvida &&
+        (!input.cargaHorariaMinutos || input.cargaHorariaMinutos <= 0)
+      ) {
         faltas.push("Classe da instalação (NR-20, Anexo I – Tabela 1)");
       }
       if (

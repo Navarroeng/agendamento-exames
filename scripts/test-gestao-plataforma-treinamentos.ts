@@ -234,7 +234,8 @@ async function main() {
   );
   assert.match(ficha, /Gerar certificado/);
   assert.match(ficha, /Registrar treinamento/);
-  assert.match(ficha, /Detalhes do treinamento/);
+  assert.doesNotMatch(ficha, /Detalhes do treinamento/);
+  assert.match(ficha, /Conteúdo programático do catálogo/);
   assert.match(ficha, /Data de realização/);
   assert.match(ficha, /Remover treinamento/);
   assert.match(ficha, /Remover treinamento\?/);
@@ -249,7 +250,7 @@ async function main() {
   assert.doesNotMatch(ficha, /apagad[oa]s? do computador/);
   assert.match(ficha, /Vencimento do certificado/);
   assert.match(ficha, /Próximo treinamento previsto/);
-  assert.match(ficha, /todayIsoSaoPaulo/);
+  assert.doesNotMatch(ficha, /todayIsoSaoPaulo/);
   assert.doesNotMatch(ficha, /Rafael/);
   assert.doesNotMatch(ficha, /Ferreira/);
 
@@ -489,6 +490,9 @@ async function main() {
     join(process.cwd(), "services/gestao-plataforma-treinamentos.server.ts"),
     "utf8"
   );
+  assert.match(servicoCpf, /todayIsoSaoPaulo\(\)/);
+  assert.match(servicoCpf, /resolverPadraoCursoNr/);
+  assert.match(servicoCpf, /completarTreinamentosIncompletos/);
   assert.match(servicoCpf, /cpfCompletoParaCertificado\(pessoa\.cpfDigits\)/);
   assert.match(servicoCpf, /MENSAGEM_CPF_CERTIFICADO_INVALIDO/);
   assert.match(servicoCpf, /export async function emitirCertificadoTreinamento/);
@@ -775,14 +779,15 @@ async function main() {
     "Certificado: Válido por 1 ano."
   );
 
-  // Bloqueios obrigatórios: NR12 sem equipamento/atividade, NR20 sem curso, NR35 EAD
-  const faltasNr12 = pendenciasEmissaoCertificado({
+  // NR12 não pede máquina nem atividade por colaborador. NR20 sem curso e NR35 em EAD continuam bloqueadas.
+  const nr12PeloModelo = pendenciasEmissaoCertificado({
     ...completo,
     codigoNr: "NR12",
-    nomeTreinamento: "Segurança em Máquinas",
+    nomeTreinamento: "Segurança no Trabalho em Máquinas e Equipamentos",
+    cargaHorariaMinutos: 480,
+    conteudoProgramatico: "1. Identificação dos equipamentos, perigos e medidas de proteção;",
   });
-  assert.ok(faltasNr12.some((f) => /máquina\/equipamento/i.test(f)));
-  assert.ok(faltasNr12.some((f) => /atividade/i.test(f)));
+  assert.equal(nr12PeloModelo.length, 0);
 
   const faltasNr20 = pendenciasEmissaoCertificado({
     ...completo,
@@ -799,6 +804,101 @@ async function main() {
     modalidade: "EAD",
   });
   assert.ok(faltasNr35Ead.some((f) => /presencial obrigatória na NR-35/i.test(f)));
+
+  const {
+    CAMPOS_PRESERVADOS_NO_REGISTRO,
+    patchRegistroAusente,
+    resolverPadraoCursoNr,
+  } = await import("../lib/treinamento-modelo-catalogo");
+  const { CERTIFICADO_NR_ORG_NAVARRO } = await import("../lib/certificado-nr-modelo-navarro");
+
+  for (const curso of [
+    { nome: "NR06" },
+    { nome: "NR12 - Segurança em Máquinas e Equipamentos" },
+    { nome: "NR18" },
+    { nome: "NR20 - Curso de Iniciação" },
+    { nome: "NR35" },
+  ]) {
+    const resolucao = resolverPadraoCursoNr(curso);
+    assert.equal(resolucao.ok, true, curso.nome);
+    if (!resolucao.ok) continue;
+    const registroModelo = {
+      ...completo,
+      nomeTreinamento: resolucao.padrao.nomeTreinamento,
+      codigoNr: resolucao.padrao.codigoNr,
+      conteudoProgramatico: resolucao.padrao.conteudoProgramatico,
+      cargaHorariaMinutos: resolucao.padrao.cargaHorariaMinutos,
+      modalidade: resolucao.padrao.modalidade,
+      tipoTreinamento: resolucao.padrao.tipoTreinamento,
+      instrutores: resolucao.padrao.instrutores,
+      localRealizacao: resolucao.padrao.localRealizacao,
+      responsavelTecnicoNome: resolucao.padrao.responsavelTecnicoNome,
+      responsavelTecnicoQualificacao: resolucao.padrao.responsavelTecnicoQualificacao,
+      organizacaoMinistrante: resolucao.padrao.organizacaoMinistrante,
+    };
+    assert.equal(aptoParaEmitirCertificado(registroModelo), true, curso.nome);
+    const pdfCurso = await gerarPdfCertificadoNr({
+      ...baseSnapshot,
+      ...registroModelo,
+      dataRealizacao: "2026-12-14",
+      horarioInicio: resolucao.padrao.horarioInicio || "",
+      horarioFim: resolucao.padrao.horarioFim || "",
+      colaboradorNome: "FRANCISCO OLIVEIRA",
+      numeroCertificado: `${resolucao.padrao.codigoNr}-MODELO-DEMO`,
+    });
+    assert.ok(pdfCurso.byteLength > 1000, curso.nome);
+  }
+
+  const francisco = resolverPadraoCursoNr({
+    nome: "NR12 - Segurança em Máquinas e Equipamentos",
+  });
+  assert.equal(francisco.ok, true);
+  if (francisco.ok) {
+    assert.equal(francisco.padrao.modeloNrId, "nr12_maquinas");
+    assert.equal(francisco.padrao.cargaHorariaMinutos, 480);
+    assert.equal(francisco.padrao.instrutores[0]?.nome, CERTIFICADO_NR_ORG_NAVARRO.responsavelNome);
+    const patch = patchRegistroAusente(
+      {
+        nomeTreinamento: "NR12 - Segurança em Máquinas e Equipamentos",
+        codigoNr: null,
+        conteudoProgramatico: null,
+        dataInicio: "2026-12-14",
+        dataConclusao: "2026-12-14",
+        cargaHorariaMinutos: null,
+        modalidade: null,
+        instrutores: [],
+        tipoTreinamento: null,
+        proximoTreinamentoEm: "2027-12-14",
+        periodicidadeMeses: 12,
+        localRealizacao: CERTIFICADO_NR_ORG_NAVARRO.endereco,
+        responsavelTecnicoNome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
+        responsavelTecnicoQualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
+        organizacaoMinistrante: CERTIFICADO_NR_ORG_NAVARRO.nome,
+      },
+      francisco.padrao
+    );
+    for (const campo of CAMPOS_PRESERVADOS_NO_REGISTRO) {
+      assert.equal(patch[campo], undefined, campo);
+    }
+    assert.equal(patch.nome_treinamento, undefined);
+    assert.equal(patch.proximo_treinamento_em, undefined);
+    assert.equal(patch.codigo_nr, "NR12");
+    assert.equal(patch.carga_horaria_minutos, 480);
+    assert.match(String(patch.conteudo_programatico), /Identificação dos equipamentos/);
+  }
+
+  const nr20Generica = resolverPadraoCursoNr({ nome: "NR20" });
+  assert.equal(nr20Generica.ok, false);
+  if (!nr20Generica.ok) assert.match(nr20Generica.lacunas.join(" "), /curso oficial da NR-20/);
+  const nr20SemClasse = resolverPadraoCursoNr({ nome: "NR20 - Curso Básico" });
+  assert.equal(nr20SemClasse.ok, false);
+  if (!nr20SemClasse.ok) assert.match(nr20SemClasse.lacunas.join(" "), /classe da instalação/);
+  const nr20Classe = resolverPadraoCursoNr({ nome: "NR20 - Curso Básico Classe II" });
+  assert.equal(nr20Classe.ok, true);
+  if (nr20Classe.ok) {
+    assert.equal(nr20Classe.padrao.cargaHorariaMinutos, 360);
+    assert.equal(nr20Classe.padrao.classeInstalacaoNr20, "II");
+  }
 
   const migration182 = readFileSync(
     join(process.cwd(), "supabase/migrations/182_certificados_nr_multinr_validade.sql"),

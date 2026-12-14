@@ -2,44 +2,23 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatDateIsoToBR, todayIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import { nomeArquivoCertificadoNr } from "@/lib/certificado-nome-arquivo";
-import {
-  CERTIFICADO_NR_ORG_NAVARRO,
-  ehCodigoNr06,
-  NR06_CARGA_HORARIA_MINUTOS,
-  NR06_HORARIO_FIM_SUGERIDO,
-  NR06_HORARIO_INICIO_SUGERIDO,
-  qualificacaoResponsavelNavarro,
-} from "@/lib/certificado-nr-modelo-navarro";
-import {
-  buscarModeloCertificadoNr,
-  cargaHorariaMinimaNr20Minutos,
-  codigoNrCanonico,
-  CURSO_NR20_LABEL,
-  formatarTopicosNumerados,
-  inferirCursoNr20Explicito,
-  listarModelosPorCodigoNr,
-  modeloIdPorCursoNr20,
-  NR18_AVISO_ESCOPO_BASICO,
-  type ClasseInstalacaoNr20,
-  type CursoNr20Tipo,
-  type OrigemValidadeCertificado,
-} from "@/lib/certificado-nr-modelos";
+import { CURSO_NR20_LABEL } from "@/lib/certificado-nr-modelos";
 import {
   aptoParaEmitirCertificado,
-  calcularProximoTreinamento,
   MENSAGEM_ERRO_TREINAMENTO_NR,
   pendenciasEmissaoCertificado,
   rotuloCargaHorariaMinutos,
   rotuloCatalogoNr,
   SITUACAO_TREINAMENTO_NR_LABEL,
-  TIPOS_TREINAMENTO_NR,
-  TIPO_TREINAMENTO_NR_LABEL,
   treinamentosVigentesNaFicha,
-  type InstrutorTreinamentoNr,
   type TreinamentoNrRegistro,
 } from "@/lib/gestao-plataforma-treinamentos";
+import {
+  mensagemLacunasCatalogo,
+  resolverPadraoCursoNr,
+} from "@/lib/treinamento-modelo-catalogo";
 import {
   cursoAtivo,
   type CertificadoRegistro,
@@ -94,44 +73,6 @@ export function GestaoFichaTreinamentos({
 }) {
   const ativos = useMemo(() => cursos.filter(cursoAtivo), [cursos]);
   const [cursoId, setCursoId] = useState("");
-  const [detalhesAbertos, setDetalhesAbertos] = useState(false);
-  const [codigoNr, setCodigoNr] = useState("");
-  const [nomeTreinamento, setNomeTreinamento] = useState("");
-  const [dataRealizacao, setDataRealizacao] = useState(todayIsoSaoPaulo());
-  const [dataConclusao, setDataConclusao] = useState(todayIsoSaoPaulo());
-  const [cargaHorariaMinutos, setCargaHorariaMinutos] = useState("");
-  const [horarioInicio, setHorarioInicio] = useState<string>("");
-  const [horarioFim, setHorarioFim] = useState<string>("");
-  const [localRealizacao, setLocalRealizacao] = useState<string>(CERTIFICADO_NR_ORG_NAVARRO.endereco);
-  const [tipoTreinamento, setTipoTreinamento] = useState<"" | "inicial" | "periodico" | "eventual">(
-    ""
-  );
-  const [modalidade, setModalidade] = useState("");
-  const [conteudoProgramatico, setConteudoProgramatico] = useState("");
-  const [conteudoEditadoManualmente, setConteudoEditadoManualmente] = useState(false);
-  const [modeloNrId, setModeloNrId] = useState("");
-  const [maquinaEquipamento, setMaquinaEquipamento] = useState("");
-  const [atividadeDesenvolvida, setAtividadeDesenvolvida] = useState("");
-  const [cursoNr20, setCursoNr20] = useState<"" | CursoNr20Tipo>("");
-  const [classeInstalacaoNr20, setClasseInstalacaoNr20] = useState<"" | ClasseInstalacaoNr20>("");
-  const [periodicidadeMeses, setPeriodicidadeMeses] = useState("");
-  const [origemValidade, setOrigemValidade] = useState<"" | OrigemValidadeCertificado>("");
-  const [instrutores, setInstrutores] = useState<InstrutorTreinamentoNr[]>([
-    {
-      nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
-      qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
-    },
-  ]);
-  const [responsavelTecnicoNome, setResponsavelTecnicoNome] = useState<string>(
-    CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
-  );
-  const [responsavelTecnicoQualificacao, setResponsavelTecnicoQualificacao] = useState<string>(
-    `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`
-  );
-  const [organizacaoMinistrante, setOrganizacaoMinistrante] = useState<string>(
-    CERTIFICADO_NR_ORG_NAVARRO.nome
-  );
-  const [proximoTreinamentoEm, setProximoTreinamentoEm] = useState("");
   const [semCobranca, setSemCobranca] = useState(false);
   const [motivoSemCobranca, setMotivoSemCobranca] = useState("");
   const [valorTexto, setValorTexto] = useState("");
@@ -147,222 +88,44 @@ export function GestaoFichaTreinamentos({
     revogarAoFechar: boolean;
   } | null>(null);
   const [confirmacaoRemocao, setConfirmacaoRemocao] = useState<TreinamentoNrRegistro | null>(null);
-  // Mantido entre tentativas que falharam: repetir o envio não cria outro treinamento.
   const requestIdRegistroRef = useRef<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
 
   const daPessoa = treinamentosVigentesNaFicha(treinamentos, colaborador.id);
   const certificadosLegado = certificados.filter((item) => item.colaboradorId === colaborador.id);
-  const nrCanonica = codigoNrCanonico(codigoNr);
-  const modelosDaNr = useMemo(() => listarModelosPorCodigoNr(codigoNr), [codigoNr]);
-  const modeloAtual = buscarModeloCertificadoNr(modeloNrId);
+  const cursoSelecionado = ativos.find((item) => item.id === cursoId) ?? null;
+  const resolucao = useMemo(
+    () => (cursoSelecionado ? resolverPadraoCursoNr(cursoSelecionado) : null),
+    [cursoSelecionado]
+  );
 
-  function podeSobrescreverPrograma(novoConteudo: string): boolean {
-    if (!conteudoProgramatico.trim() || !conteudoEditadoManualmente) return true;
-    if (conteudoProgramatico.trim() === novoConteudo.trim()) return true;
-    return window.confirm(
-      "O conteúdo programático foi editado manualmente. Deseja substituir pelo programa do modelo selecionado?"
-    );
-  }
-
-  function aplicarModeloNr(idModelo: string, opcoes?: { classeOverride?: "" | ClasseInstalacaoNr20; tipoOverride?: "" | "inicial" | "periodico" | "eventual" }) {
-    setModeloNrId(idModelo);
-    const modelo = buscarModeloCertificadoNr(idModelo);
-    if (!modelo) return;
-
-    const novoConteudo = formatarTopicosNumerados(modelo.topicos);
-    if (podeSobrescreverPrograma(novoConteudo)) {
-      setConteudoProgramatico(novoConteudo);
-      setConteudoEditadoManualmente(false);
-    }
-    setNomeTreinamento(modelo.tituloCertificado);
-
-    const tipoFinal = opcoes?.tipoOverride ?? modelo.tipoTreinamentoSugerido ?? tipoTreinamento;
-    if (tipoFinal) setTipoTreinamento(tipoFinal);
-    if (modelo.modalidadeSugerida) setModalidade(modelo.modalidadeSugerida);
-
-    if (modelo.codigoNr === "NR20" && modelo.cursoNr20) {
-      setCursoNr20(modelo.cursoNr20);
-      let classeFinal: "" | ClasseInstalacaoNr20 =
-        opcoes?.classeOverride !== undefined ? opcoes.classeOverride : classeInstalacaoNr20;
-      if (modelo.classesInstalacaoPermitidas?.length === 1) {
-        classeFinal = modelo.classesInstalacaoPermitidas[0];
-        setClasseInstalacaoNr20(classeFinal);
-      } else if (
-        classeFinal &&
-        modelo.classesInstalacaoPermitidas &&
-        !modelo.classesInstalacaoPermitidas.includes(classeFinal)
-      ) {
-        classeFinal = "";
-        setClasseInstalacaoNr20("");
-      }
-      const cargaNr20 = cargaHorariaMinimaNr20Minutos({
-        curso: modelo.cursoNr20,
-        classe: classeFinal || null,
-        tipoTreinamento: tipoFinal || null,
-      });
-      setCargaHorariaMinutos(cargaNr20 ? String(cargaNr20) : "");
-      setPeriodicidadeMeses("12");
-      setOrigemValidade("interno");
-      setProximoTreinamentoEm(
-        calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
-      );
-      return;
-    }
-
-    if (modelo.cargaHorariaMinimaMinutos != null) {
-      setCargaHorariaMinutos(String(modelo.cargaHorariaMinimaMinutos));
-    } else if (modelo.id === "nr35_eventual") {
-      setCargaHorariaMinutos("");
-    }
-
-    // Regra interna solicitada pela Navarro: validade padrão de 12 meses para todos os certificados NR.
-    setPeriodicidadeMeses("12");
-    setOrigemValidade("interno");
-    setProximoTreinamentoEm(
-      calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
-    );
-  }
-
-  function aplicarCatalogo(id: string) {
+  function selecionarCurso(id: string) {
     setCursoId(id);
+    setMensagem("");
+    setPendencias([]);
     const curso = ativos.find((item) => item.id === id);
-    if (!curso) return;
-
-    const codigo = curso.codigo ?? "";
-    const canonico = codigoNrCanonico(codigo) ?? codigoNrCanonico(curso.nome);
-    const codigoEfetivo = codigo || canonico || "";
-    const ehNr06 = ehCodigoNr06(codigoEfetivo);
-
-    setCodigoNr(codigoEfetivo);
-    setNomeTreinamento(curso.tituloTreinamento || curso.nome);
-    setConteudoEditadoManualmente(false);
-    setMaquinaEquipamento("");
-    setAtividadeDesenvolvida("");
-    setCursoNr20("");
-    setClasseInstalacaoNr20("");
-    setModeloNrId("");
-
-    // Nunca herda horários ou carga horária da NR06 para outras NRs.
-    if (ehNr06) {
-      setHorarioInicio(NR06_HORARIO_INICIO_SUGERIDO);
-      setHorarioFim(NR06_HORARIO_FIM_SUGERIDO);
-      setCargaHorariaMinutos(String(curso.cargaHorariaMinutos || NR06_CARGA_HORARIA_MINUTOS));
-      setConteudoProgramatico(curso.conteudoProgramatico ?? "");
-      setTipoTreinamento(curso.tipoTreinamento ?? "inicial");
-      setModalidade(curso.modalidade || "Presencial");
-      const per06 = curso.periodicidadeMeses ?? 12;
-      setPeriodicidadeMeses(String(per06));
-      setOrigemValidade("interno");
-      setProximoTreinamentoEm(calcularProximoTreinamento(dataConclusao || dataRealizacao, per06) ?? "");
-    } else {
-      setHorarioInicio("");
-      setHorarioFim("");
-      setCargaHorariaMinutos(curso.cargaHorariaMinutos ? String(curso.cargaHorariaMinutos) : "");
-      setConteudoProgramatico(curso.conteudoProgramatico ?? "");
-      setTipoTreinamento(curso.tipoTreinamento ?? (canonico === "NR35" ? "inicial" : "inicial"));
-      setModalidade(curso.modalidade || (canonico === "NR18" || canonico === "NR35" ? "Presencial" : ""));
-      const perInterna = 12;
-      setPeriodicidadeMeses(String(perInterna));
-      setOrigemValidade("interno");
-      setProximoTreinamentoEm(
-        calcularProximoTreinamento(dataConclusao || dataRealizacao, perInterna) ?? ""
-      );
-    }
-
-    setInstrutores(
-      curso.instrutores && curso.instrutores.length > 0
-        ? curso.instrutores
-        : ehNr06
-          ? [
-              {
-                nome: CERTIFICADO_NR_ORG_NAVARRO.responsavelNome,
-                qualificacao: `CREA ${CERTIFICADO_NR_ORG_NAVARRO.crea}`,
-              },
-            ]
-          : []
-    );
-    setResponsavelTecnicoNome(
-      curso.responsavelTecnicoNome || CERTIFICADO_NR_ORG_NAVARRO.responsavelNome
-    );
-    setResponsavelTecnicoQualificacao(
-      qualificacaoResponsavelNavarro(curso.responsavelTecnicoQualificacao)
-    );
-    setOrganizacaoMinistrante(curso.organizacaoMinistrante || CERTIFICADO_NR_ORG_NAVARRO.nome);
-    setLocalRealizacao(CERTIFICADO_NR_ORG_NAVARRO.endereco);
     setSemCobranca(false);
     setMotivoSemCobranca("");
     setValorTexto(
-      precoCatalogoDefinido(curso.valorCentavos)
+      curso && precoCatalogoDefinido(curso.valorCentavos)
         ? (curso.valorCentavos / 100).toFixed(2).replace(".", ",")
         : ""
     );
-
-    // Preenchimento inteligente sem inventar escopo:
-    // - NR20 genérica: NÃO seleciona "Básico" automaticamente. Só aplica se o título indicar o curso.
-    if (canonico === "NR20") {
-      const cursoExplicito = inferirCursoNr20Explicito(curso.tituloTreinamento || curso.nome);
-      if (cursoExplicito) {
-        const modId = modeloIdPorCursoNr20(cursoExplicito);
-        setCursoNr20(cursoExplicito);
-        setModeloNrId(modId);
-        if (!curso.conteudoProgramatico?.trim()) {
-          const mod = buscarModeloCertificadoNr(modId);
-          if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
-        }
-      }
-      setDetalhesAbertos(true);
-    } else if (canonico === "NR12") {
-      setModeloNrId("nr12_maquinas");
-      if (!curso.conteudoProgramatico?.trim()) {
-        const mod = buscarModeloCertificadoNr("nr12_maquinas");
-        if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
-      }
-      if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos("480");
-      setDetalhesAbertos(true);
-    } else if (canonico === "NR18") {
-      setModeloNrId("nr18_basico");
-      if (!curso.conteudoProgramatico?.trim()) {
-        const mod = buscarModeloCertificadoNr("nr18_basico");
-        if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
-      }
-      if (!curso.cargaHorariaMinutos) setCargaHorariaMinutos("240");
-      setModalidade("Presencial");
-    } else if (canonico === "NR35") {
-      const tipo35 = curso.tipoTreinamento ?? "inicial";
-      const modId =
-        tipo35 === "periodico"
-          ? "nr35_periodico"
-          : tipo35 === "eventual"
-            ? "nr35_eventual"
-            : "nr35_inicial";
-      setModeloNrId(modId);
-      setTipoTreinamento(tipo35);
-      setModalidade("Presencial");
-      if (!curso.conteudoProgramatico?.trim()) {
-        const mod = buscarModeloCertificadoNr(modId);
-        if (mod) setConteudoProgramatico(formatarTopicosNumerados(mod.topicos));
-      }
-      if (tipo35 !== "eventual" && !curso.cargaHorariaMinutos) {
-        setCargaHorariaMinutos("480");
-      }
-    }
   }
 
   async function registrar() {
-    if (!cursoId) {
-      setMensagem("Selecione a NR.");
-      return;
-    }
-    if (!dataRealizacao) {
-      setMensagem("Informe a data de realização.");
+    if (!cursoId || !resolucao?.ok) {
+      setMensagem(
+        resolucao && !resolucao.ok
+          ? mensagemLacunasCatalogo(resolucao.lacunas)
+          : "Selecione a NR."
+      );
       return;
     }
     if (semCobranca && motivoSemCobranca.trim().length < 3) {
       setMensagem("Informe a justificativa de Sem cobrança.");
       return;
     }
-    const cursoSelecionado = ativos.find((item) => item.id === cursoId);
     const valorInformado = reaisTextoParaCentavos(valorTexto);
     const catalogo = precoCatalogoDefinido(cursoSelecionado?.valorCentavos)
       ? cursoSelecionado?.valorCentavos
@@ -384,29 +147,6 @@ export function GestaoFichaTreinamentos({
           cursoId,
           situacao: "concluido",
           confirmarConclusao: true,
-          codigoNr,
-          nomeTreinamento,
-          conteudoProgramatico,
-          dataInicio: dataRealizacao,
-          dataConclusao: dataConclusao || dataRealizacao,
-          cargaHorariaMinutos: cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null,
-          horarioInicio: horarioInicio || null,
-          horarioFim: horarioFim || null,
-          localRealizacao,
-          tipoTreinamento: tipoTreinamento || null,
-          modalidade: modalidade || null,
-          instrutores: instrutores.filter((item) => item.nome.trim()),
-          responsavelTecnicoNome,
-          responsavelTecnicoQualificacao,
-          organizacaoMinistrante,
-          proximoTreinamentoEm: proximoTreinamentoEm || null,
-          periodicidadeMeses: periodicidadeMeses ? Number(periodicidadeMeses) : null,
-          origemValidade: origemValidade || null,
-          modeloNrId: modeloNrId || null,
-          maquinaEquipamento: maquinaEquipamento || null,
-          atividadeDesenvolvida: atividadeDesenvolvida || null,
-          classeInstalacaoNr20: classeInstalacaoNr20 || null,
-          cursoNr20: cursoNr20 || null,
           semCobranca,
           motivoSemCobranca: semCobranca ? motivoSemCobranca.trim() : null,
           valorCobradoCentavos:
@@ -425,10 +165,14 @@ export function GestaoFichaTreinamentos({
       }
       requestIdRegistroRef.current = null;
       setPendencias(json.pendencias ?? []);
-      setMensagem("Treinamento registrado. Gere o certificado quando os dados estiverem completos.");
+      setMensagem(
+        (json.pendencias ?? []).length > 0
+          ? "Treinamento registrado, mas o certificado ainda tem pendências."
+          : "Treinamento registrado."
+      );
+      setCursoId("");
       onRecarregar(json);
     } catch {
-      // Falha de rede: a mesma tentativa pode ser repetida sem duplicar o registro.
       setMensagem(MENSAGEM_ERRO_TREINAMENTO_NR.REGISTRO);
     } finally {
       setEnviando(false);
@@ -588,17 +332,17 @@ export function GestaoFichaTreinamentos({
       <section className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm">
         <h3 className="font-semibold text-[#101D4A]">{"NR's - Certificados"}</h3>
         <p className="text-xs text-slate-500">
-          Selecione a NR, confirme a data de realização e registre o treinamento. O certificado é
-          gerado depois, com os dados do modelo Navarro e do cadastro do colaborador.
+          Selecione a NR e registre o treinamento. Conteúdo, carga horária, modalidade e instrutor
+          vêm do catálogo e ficam gravados no registro.
         </p>
 
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_auto] md:items-end">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <label className={LABEL}>
             Selecionar NR
             <select
               className={`${INPUT} mt-1`}
               value={cursoId}
-              onChange={(event) => aplicarCatalogo(event.target.value)}
+              onChange={(event) => selecionarCurso(event.target.value)}
             >
               <option value="">Selecione no catálogo</option>
               {ativos.map((curso) => (
@@ -608,135 +352,56 @@ export function GestaoFichaTreinamentos({
               ))}
             </select>
           </label>
-          <label className={LABEL}>
-            Data de realização
-            <input
-              className={`${INPUT} mt-1`}
-              type="date"
-              value={dataRealizacao}
-              onChange={(event) => {
-                const novaData = event.target.value;
-                setDataRealizacao(novaData);
-                if (!dataConclusao || dataConclusao === dataRealizacao) {
-                  setDataConclusao(novaData);
-                }
-                const per = periodicidadeMeses ? Number(periodicidadeMeses) : null;
-                setProximoTreinamentoEm(calcularProximoTreinamento(novaData, per) ?? "");
-              }}
-            />
-          </label>
           <button
             type="button"
             className={`${BTN} h-10`}
-            disabled={enviando || salvando || !cursoId || !dataRealizacao}
+            disabled={enviando || salvando || !cursoId || resolucao?.ok !== true}
             onClick={() => void registrar()}
           >
             Registrar treinamento
           </button>
         </div>
 
-        {/* Campos técnicos obrigatórios / seletores de escopo por NR */}
-        {modelosDaNr.length > 1 ? (
-          <div className="grid gap-3 rounded-xl border border-[#DCE5F4] bg-slate-50/70 p-3 md:grid-cols-2">
-            <label className={LABEL}>
-              Modelo / variante oficial ({nrCanonica})
-              <select
-                className={`${INPUT} mt-1`}
-                value={modeloNrId}
-                onChange={(event) => aplicarModeloNr(event.target.value)}
-              >
-                <option value="">
-                  {nrCanonica === "NR20"
-                    ? "Selecione o curso oficial da NR-20"
-                    : "Selecione o modelo oficial"}
-                </option>
-                {modelosDaNr.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.variante}
-                    {m.status === "rascunho" ? " [Rascunho]" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {nrCanonica === "NR20" ? (
-              <label className={LABEL}>
-                Classe da instalação (NR-20, Anexo I)
-                <select
-                  className={`${INPUT} mt-1`}
-                  value={classeInstalacaoNr20}
-                  onChange={(event) => {
-                    const novaClasse = event.target.value as "" | ClasseInstalacaoNr20;
-                    setClasseInstalacaoNr20(novaClasse);
-                    if (cursoNr20) {
-                      const carga = cargaHorariaMinimaNr20Minutos({
-                        curso: cursoNr20,
-                        classe: novaClasse || null,
-                        tipoTreinamento: tipoTreinamento || null,
-                      });
-                      if (carga) setCargaHorariaMinutos(String(carga));
-                      setPeriodicidadeMeses("12");
-                      setOrigemValidade("interno");
-                      setProximoTreinamentoEm(
-                        calcularProximoTreinamento(dataConclusao || dataRealizacao, 12) ?? ""
-                      );
-                    }
-                  }}
-                >
-                  <option value="">Selecione a classe</option>
-                  {(modeloAtual?.classesInstalacaoPermitidas ?? ["I", "II", "III"]).map((cl) => (
-                    <option key={cl} value={cl}>
-                      Classe {cl}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-
-            {modeloAtual ? (
-              <p className="md:col-span-2 text-xs text-slate-600">
-                {modeloAtual.orientacaoTecnica}{" "}
-                <span className="text-[11px] text-slate-500">
-                  ({modeloAtual.fonteOficial.itemAnexo})
-                </span>
-              </p>
-            ) : nrCanonica === "NR20" ? (
-              <p className="md:col-span-2 text-xs text-amber-800">
-                Defina explicitamente o curso oficial da NR-20 (Iniciação, Básico, Intermediário,
-                Avançado I/II ou Específico) e a classe da instalação antes da emissão.
+        {resolucao?.ok ? (
+          <div className="space-y-2 rounded-xl border border-[#DCE5F4] bg-slate-50/70 p-3 text-sm text-[#101D4A]">
+            <p className="font-medium">
+              {resolucao.padrao.codigoNr} — {resolucao.padrao.nomeTreinamento}
+            </p>
+            <p className="text-xs text-slate-600">
+              {rotuloCargaHorariaMinutos(resolucao.padrao.cargaHorariaMinutos)} ·{" "}
+              {resolucao.padrao.modalidade} · {resolucao.padrao.instrutores[0]?.nome}
+              {resolucao.padrao.instrutores[0]?.qualificacao
+                ? ` (${resolucao.padrao.instrutores[0].qualificacao})`
+                : ""}
+              {" · "}validade interna de 1 ano, contada na emissão
+            </p>
+            <p className="text-xs text-slate-500">
+              Data de realização: o dia do registro, no horário de São Paulo. Emissão e reemissão
+              não alteram essa data.
+            </p>
+            {resolucao.padrao.escopoAviso ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {resolucao.padrao.escopoAviso}
               </p>
             ) : null}
+            <details>
+              <summary className="cursor-pointer text-xs font-medium text-slate-600">
+                Conteúdo programático do catálogo
+              </summary>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-xs text-slate-600">
+                {resolucao.padrao.conteudoProgramatico}
+              </pre>
+            </details>
           </div>
-        ) : null}
-
-        {nrCanonica === "NR12" ? (
-          <div className="grid gap-3 rounded-xl border border-[#DCE5F4] bg-slate-50/70 p-3 md:grid-cols-2">
-            <label className={LABEL}>
-              Máquina / equipamento (obrigatório NR-12)
-              <input
-                className={`${INPUT} mt-1`}
-                value={maquinaEquipamento}
-                onChange={(e) => setMaquinaEquipamento(e.target.value)}
-                placeholder="Ex.: Roçadeira costal / Trator agrícola MF-4275"
-              />
-            </label>
-            <label className={LABEL}>
-              Atividade desenvolvida (obrigatório NR-12)
-              <input
-                className={`${INPUT} mt-1`}
-                value={atividadeDesenvolvida}
-                onChange={(e) => setAtividadeDesenvolvida(e.target.value)}
-                placeholder="Ex.: Operação, inspeção e limpeza de rotina"
-              />
-            </label>
+        ) : resolucao && !resolucao.ok ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p className="font-medium">Falta configurar no catálogo</p>
+            <ul className="mt-1 list-disc pl-5">
+              {resolucao.lacunas.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
           </div>
-        ) : null}
-
-        {nrCanonica === "NR18" &&
-        (modeloNrId === "nr18_basico" || /\bb[aá]sic[oa]\b/i.test(nomeTreinamento)) ? (
-          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            {NR18_AVISO_ESCOPO_BASICO}
-          </p>
         ) : null}
 
         <div className="grid gap-3 md:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
@@ -780,258 +445,6 @@ export function GestaoFichaTreinamentos({
           </div>
         </div>
 
-        <button
-          type="button"
-          className={BTN_SEC}
-          onClick={() => setDetalhesAbertos((atual) => !atual)}
-        >
-          {detalhesAbertos ? "Ocultar detalhes" : "Detalhes do treinamento"}
-        </button>
-
-        {detalhesAbertos ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className={`${LABEL} md:col-span-2`}>
-              Conteúdo programático (editável antes da emissão)
-              <textarea
-                className="mt-1 min-h-[120px] w-full rounded-xl border border-[#DCE5F4] bg-white px-3 py-2 text-sm text-[#101D4A]"
-                value={conteudoProgramatico}
-                onChange={(event) => {
-                  setConteudoProgramatico(event.target.value);
-                  setConteudoEditadoManualmente(true);
-                }}
-              />
-            </label>
-            <label className={LABEL}>
-              Código da NR
-              <input className={`${INPUT} mt-1`} value={codigoNr} onChange={(e) => setCodigoNr(e.target.value)} />
-            </label>
-            <label className={LABEL}>
-              Nome do treinamento
-              <input
-                className={`${INPUT} mt-1`}
-                value={nomeTreinamento}
-                onChange={(e) => setNomeTreinamento(e.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Data de conclusão
-              <input
-                className={`${INPUT} mt-1`}
-                type="date"
-                value={dataConclusao}
-                onChange={(event) => {
-                  setDataConclusao(event.target.value);
-                  const per = periodicidadeMeses ? Number(periodicidadeMeses) : null;
-                  setProximoTreinamentoEm(
-                    calcularProximoTreinamento(event.target.value, per) ?? ""
-                  );
-                }}
-              />
-            </label>
-            <label className={LABEL}>
-              Carga horária efetiva (minutos)
-              <input
-                className={`${INPUT} mt-1`}
-                inputMode="numeric"
-                value={cargaHorariaMinutos}
-                onChange={(event) => setCargaHorariaMinutos(event.target.value.replace(/\D/g, ""))}
-              />
-              <span className="mt-1 block text-[11px] text-slate-500">
-                {rotuloCargaHorariaMinutos(cargaHorariaMinutos ? Number(cargaHorariaMinutos) : null)}
-              </span>
-            </label>
-            <label className={LABEL}>
-              Local de realização
-              <input
-                className={`${INPUT} mt-1`}
-                value={localRealizacao}
-                onChange={(event) => setLocalRealizacao(event.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Horário de início (opcional)
-              <input
-                className={`${INPUT} mt-1`}
-                type="time"
-                value={horarioInicio}
-                onChange={(event) => setHorarioInicio(event.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Horário de término (opcional)
-              <input
-                className={`${INPUT} mt-1`}
-                type="time"
-                value={horarioFim}
-                onChange={(event) => setHorarioFim(event.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Tipo
-              <select
-                className={`${INPUT} mt-1`}
-                value={tipoTreinamento}
-                onChange={(event) => {
-                  const novoTipo = event.target.value as typeof tipoTreinamento;
-                  setTipoTreinamento(novoTipo);
-                  if (nrCanonica === "NR35" && novoTipo) {
-                    const modId =
-                      novoTipo === "periodico"
-                        ? "nr35_periodico"
-                        : novoTipo === "eventual"
-                          ? "nr35_eventual"
-                          : "nr35_inicial";
-                    aplicarModeloNr(modId, { tipoOverride: novoTipo });
-                  } else if (nrCanonica === "NR20" && cursoNr20) {
-                    const carga = cargaHorariaMinimaNr20Minutos({
-                      curso: cursoNr20,
-                      classe: classeInstalacaoNr20 || null,
-                      tipoTreinamento: novoTipo || null,
-                    });
-                    if (carga) setCargaHorariaMinutos(String(carga));
-                  }
-                }}
-              >
-                <option value="">Selecione</option>
-                {TIPOS_TREINAMENTO_NR.map((tipo) => (
-                  <option key={tipo} value={tipo}>
-                    {TIPO_TREINAMENTO_NR_LABEL[tipo]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={LABEL}>
-              Modalidade
-              <input
-                className={`${INPUT} mt-1`}
-                value={modalidade}
-                onChange={(event) => setModalidade(event.target.value)}
-                placeholder="Presencial, EAD…"
-              />
-            </label>
-            <label className={LABEL}>
-              Periodicidade aplicável (meses — deixe vazio se não houver prazo fixo)
-              <input
-                className={`${INPUT} mt-1`}
-                inputMode="numeric"
-                value={periodicidadeMeses}
-                onChange={(event) => {
-                  const limpo = event.target.value.replace(/\D/g, "");
-                  setPeriodicidadeMeses(limpo);
-                  const num = limpo ? Number(limpo) : null;
-                  if (!num) setOrigemValidade("");
-                  else if (!origemValidade) setOrigemValidade("interno");
-                  setProximoTreinamentoEm(
-                    calcularProximoTreinamento(dataConclusao || dataRealizacao, num) ?? ""
-                  );
-                }}
-                placeholder="Sem prazo periódico fixo"
-              />
-            </label>
-            <label className={LABEL}>
-              Origem da validade
-              <select
-                className={`${INPUT} mt-1`}
-                value={origemValidade}
-                onChange={(event) =>
-                  setOrigemValidade(event.target.value as "" | OrigemValidadeCertificado)
-                }
-              >
-                <option value="">Sem prazo periódico fixo</option>
-                <option value="normativo">Prazo normativo (exigência da NR)</option>
-                <option value="interno">Prazo interno da organização</option>
-              </select>
-            </label>
-            <div className="space-y-2 md:col-span-2">
-              <p className={LABEL}>Instrutores</p>
-              {instrutores.map((item, indice) => (
-                <div key={indice} className="grid gap-2 md:grid-cols-[1fr_1fr_auto]">
-                  <input
-                    className={INPUT}
-                    placeholder="Nome"
-                    value={item.nome}
-                    onChange={(event) =>
-                      setInstrutores((atual) =>
-                        atual.map((linha, i) =>
-                          i === indice ? { ...linha, nome: event.target.value } : linha
-                        )
-                      )
-                    }
-                  />
-                  <input
-                    className={INPUT}
-                    placeholder="Qualificação"
-                    value={item.qualificacao}
-                    onChange={(event) =>
-                      setInstrutores((atual) =>
-                        atual.map((linha, i) =>
-                          i === indice ? { ...linha, qualificacao: event.target.value } : linha
-                        )
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className={BTN_SEC}
-                    onClick={() =>
-                      setInstrutores((atual) => atual.filter((_, i) => i !== indice))
-                    }
-                  >
-                    Remover
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className={BTN_SEC}
-                onClick={() =>
-                  setInstrutores((atual) => [...atual, { nome: "", qualificacao: "" }])
-                }
-              >
-                Incluir instrutor
-              </button>
-            </div>
-            <label className={LABEL}>
-              Responsável técnico
-              <input
-                className={`${INPUT} mt-1`}
-                value={responsavelTecnicoNome}
-                onChange={(e) => setResponsavelTecnicoNome(e.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Qualificação do responsável técnico
-              <input
-                className={`${INPUT} mt-1`}
-                value={responsavelTecnicoQualificacao}
-                onChange={(e) => setResponsavelTecnicoQualificacao(e.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Organização que ministrou
-              <input
-                className={`${INPUT} mt-1`}
-                value={organizacaoMinistrante}
-                onChange={(e) => setOrganizacaoMinistrante(e.target.value)}
-              />
-            </label>
-            <label className={LABEL}>
-              Próximo treinamento previsto
-              <input
-                className={`${INPUT} mt-1`}
-                type="date"
-                value={proximoTreinamentoEm}
-                onChange={(e) => setProximoTreinamentoEm(e.target.value)}
-              />
-            </label>
-            <p className="md:col-span-2 text-[11px] text-slate-500">
-              Dados fixos do modelo: {CERTIFICADO_NR_ORG_NAVARRO.nome} · CNPJ{" "}
-              {CERTIFICADO_NR_ORG_NAVARRO.cnpj} · {CERTIFICADO_NR_ORG_NAVARRO.endereco}. Nome, CPF,
-              cargo e empresa vêm do cadastro do colaborador/cliente.
-            </p>
-          </div>
-        ) : null}
-
         {mensagem ? <p className="text-sm text-[#101D4A]">{mensagem}</p> : null}
         {pendencias.length > 0 ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -1050,6 +463,14 @@ export function GestaoFichaTreinamentos({
         {daPessoa.map((item) => {
           const podeEmitir = aptoParaEmitirCertificado(item);
           const faltas = pendenciasEmissaoCertificado(item);
+          const cursoDoItem = ativos.find((curso) => curso.id === item.cursoId);
+          const lacunaCatalogo = resolverPadraoCursoNr(
+            cursoDoItem ?? {
+              codigo: item.codigoNr,
+              nome: item.nomeTreinamento,
+              tituloTreinamento: item.nomeTreinamento,
+            }
+          );
           const temArquivo =
             Boolean(item.arquivoAssinadoPath) ||
             Boolean(item.arquivoGeradoPath) ||
@@ -1102,10 +523,11 @@ export function GestaoFichaTreinamentos({
                   Próximo treinamento previsto: {formatDateIsoToBR(item.proximoTreinamentoEm)}
                 </p>
               ) : null}
-              {!podeEmitir && faltas.length > 0 ? (
+              {!podeEmitir && (!lacunaCatalogo.ok || faltas.length > 0) ? (
                 <p className="mt-1 text-xs text-amber-700">
-                  Pendências: {faltas.slice(0, 3).join("; ")}
-                  {faltas.length > 3 ? "…" : ""}
+                  {!lacunaCatalogo.ok
+                    ? mensagemLacunasCatalogo(lacunaCatalogo.lacunas)
+                    : `Pendências: ${faltas.slice(0, 3).join("; ")}${faltas.length > 3 ? "…" : ""}`}
                 </p>
               ) : null}
               {item.arquivoGeradoPath && (item.cpfImpressoCompleto === false || !item.codigoValidacao) ? (
