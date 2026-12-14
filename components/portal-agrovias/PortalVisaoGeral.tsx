@@ -1,28 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { NavIcon, type NavIconKey } from "@/components/ui/icons/OutlineIcons";
-import type { AbaVisao, ExameVisao, VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
+import {
+  agruparExamesVisaoPorData,
+  limitarGruposExamesVisao,
+  rotuloCabecalhoGrupoExame,
+  type AbaVisao,
+  type ExameVisao,
+  type VisaoPortalAgrovias,
+} from "@/lib/portal-agrovias-visao";
 import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocumentosPendentes";
 
 const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
 const LIMITE = 5;
-
-const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
-
-function CaixaData({ iso, hoje }: { iso: string; hoje: string }) {
-  const [ano, mes, dia] = iso.split("-");
-  const indice = Number(mes) - 1;
-  const rotuloMes = MESES[indice] ?? "";
-  const mesmoAno = ano === hoje.slice(0, 4);
-  return (
-    <span className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-[#F7F4EC] leading-none">
-      <span className="text-lg font-bold text-[#101D4A]">{mesmoAno ? String(Number(dia)) : rotuloMes}</span>
-      <span className="mt-0.5 text-[10px] font-bold tracking-wide text-[#C4A15A]">{mesmoAno ? rotuloMes : ano}</span>
-    </span>
-  );
-}
 
 function CartaoIndicador({
   icone,
@@ -84,11 +76,88 @@ function quantidade(total: number, um: string, varios: string): string {
   return `${total} ${total === 1 ? um : varios}`;
 }
 
-function quandoExame(exame: ExameVisao): string {
+function horarioExame(exame: ExameVisao): string {
   if (exame.situacao === "Agendado" && exame.horario) {
-    return `${exame.horario.replace(":", "h")} · Agendado`;
+    return exame.horario.replace(":", "h");
   }
-  return exame.situacao;
+  return "Horário a definir";
+}
+
+function CabecalhoDiaExames({ data, quantidadeAgendamentos }: { data: string; quantidadeAgendamentos: number }) {
+  const rotulo = rotuloCabecalhoGrupoExame(data);
+  if (!rotulo) return null;
+  return (
+    <div className="flex items-center gap-3 border-b border-[#E6EAF2] bg-[#F7F4EC] px-3 py-2.5">
+      <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-white leading-none shadow-sm">
+        <span className="text-xl font-bold text-[#101D4A]">{rotulo.dia}</span>
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-bold capitalize text-[#101D4A]">{rotulo.mesAno}</p>
+        <p className="text-xs font-semibold text-[#C4A15A]">
+          {rotulo.diaSemana}
+          {" · "}
+          {quantidade(quantidadeAgendamentos, "agendamento", "agendamentos")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ListaProximosExames({
+  exames,
+  onAbrirPessoa,
+}: {
+  exames: ExameVisao[];
+  onAbrirPessoa: (id: string, aba: AbaVisao) => void;
+}) {
+  const [expandido, setExpandido] = useState(false);
+  const grupos = useMemo(() => agruparExamesVisaoPorData(exames), [exames]);
+  const { visiveis, ocultos } = useMemo(
+    () => (expandido ? { visiveis: grupos, ocultos: 0 } : limitarGruposExamesVisao(grupos, LIMITE)),
+    [expandido, grupos]
+  );
+
+  return (
+    <div className="mt-3 space-y-3">
+      {visiveis.map((grupo) => (
+        <section key={grupo.data} className="overflow-hidden rounded-xl border border-[#E6EAF2]">
+          <CabecalhoDiaExames data={grupo.data} quantidadeAgendamentos={grupo.exames.length} />
+          <ul className="divide-y divide-[#E6EAF2]">
+            {grupo.exames.map((exame) => (
+              <li key={exame.id} className="px-3 py-2.5">
+                {exame.colaboradorId ? (
+                  <button
+                    type="button"
+                    className="break-words text-left text-sm font-semibold text-[#101D4A] hover:underline"
+                    onClick={() => onAbrirPessoa(exame.colaboradorId ?? "", "agendamentos")}
+                  >
+                    {exame.colaborador}
+                  </button>
+                ) : (
+                  <span className="break-words text-sm font-semibold text-[#101D4A]">{exame.colaborador}</span>
+                )}
+                <p className="break-words text-sm text-slate-500">{exame.tipoExame}</p>
+                <p className="text-sm text-[#101D4A]">
+                  {horarioExame(exame)}
+                  {" · "}
+                  {exame.situacao}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {ocultos > 0 ? (
+        <button
+          type="button"
+          className="text-sm font-semibold text-[#C4A15A] underline-offset-2 hover:underline"
+          onClick={() => setExpandido(true)}
+        >
+          Ver mais ({quantidade(ocultos, "agendamento", "agendamentos")})
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function PortalVisaoGeral({
@@ -164,28 +233,7 @@ export function PortalVisaoGeral({
           ) : exames.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">Nenhum exame previsto.</p>
           ) : (
-            <ul className="mt-2 divide-y divide-[#E6EAF2]">
-              {exames.slice(0, LIMITE).map((exame) => (
-                <li key={exame.id} className="flex items-center gap-3 py-3">
-                  <CaixaData iso={exame.data} hoje={visao.hoje} />
-                  <div className="min-w-0">
-                    {exame.colaboradorId ? (
-                      <button
-                        type="button"
-                        className="break-words text-left font-semibold text-[#101D4A] hover:underline"
-                        onClick={() => abrirPessoa(exame.colaboradorId ?? "", "agendamentos")}
-                      >
-                        {exame.colaborador}
-                      </button>
-                    ) : (
-                      <span className="break-words font-semibold text-[#101D4A]">{exame.colaborador}</span>
-                    )}
-                    <p className="break-words text-sm text-slate-500">{exame.tipoExame}</p>
-                    <p className="text-sm text-[#101D4A]">{quandoExame(exame)}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <ListaProximosExames exames={exames} onAbrirPessoa={abrirPessoa} />
           )}
         </section>
         <section className={CARTAO}>

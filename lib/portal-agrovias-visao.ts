@@ -55,9 +55,114 @@ export type ExameVisao = {
   colaboradorId: string | null;
   tipoExame: string;
   situacao: "Programado" | "Agendado";
+  /** Calendário YYYY-MM-DD (America/Sao_Paulo), sem deslocar fuso. */
   data: string;
   horario: string | null;
 };
+
+export type GrupoExamesVisao = {
+  data: string;
+  exames: ExameVisao[];
+};
+
+const MESES_EXTENSO = [
+  "janeiro",
+  "fevereiro",
+  "março",
+  "abril",
+  "maio",
+  "junho",
+  "julho",
+  "agosto",
+  "setembro",
+  "outubro",
+  "novembro",
+  "dezembro",
+] as const;
+
+const DIAS_SEMANA = [
+  "Domingo",
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado",
+] as const;
+
+/** Interpreta YYYY-MM-DD como data de calendário, sem timezone do navegador. */
+export function partesDataCalendarioIso(iso: string): {
+  ano: number;
+  mes: number;
+  dia: number;
+  diaSemana: number;
+} | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!match) return null;
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  if (!ano || mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+  const utc = new Date(Date.UTC(ano, mes - 1, dia, 12, 0, 0));
+  if (utc.getUTCFullYear() !== ano || utc.getUTCMonth() !== mes - 1 || utc.getUTCDate() !== dia) {
+    return null;
+  }
+  return { ano, mes, dia, diaSemana: utc.getUTCDay() };
+}
+
+export function rotuloCabecalhoGrupoExame(iso: string): {
+  dia: string;
+  mesAno: string;
+  diaSemana: string;
+} | null {
+  const partes = partesDataCalendarioIso(iso);
+  if (!partes) return null;
+  return {
+    dia: String(partes.dia),
+    mesAno: `${MESES_EXTENSO[partes.mes - 1]} ${partes.ano}`,
+    diaSemana: DIAS_SEMANA[partes.diaSemana] ?? "",
+  };
+}
+
+export function agruparExamesVisaoPorData(exames: readonly ExameVisao[]): GrupoExamesVisao[] {
+  const mapa = new Map<string, ExameVisao[]>();
+  for (const exame of exames) {
+    const lista = mapa.get(exame.data) ?? [];
+    lista.push(exame);
+    mapa.set(exame.data, lista);
+  }
+  return Array.from(mapa.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([data, itens]) => ({
+      data,
+      exames: [...itens].sort(
+        (a, b) =>
+          (a.horario ?? "99:99").localeCompare(b.horario ?? "99:99") ||
+          a.colaborador.localeCompare(b.colaborador, "pt-BR") ||
+          a.id.localeCompare(b.id)
+      ),
+    }));
+}
+
+/** Limita pela quantidade de itens sem cortar um dia no meio. */
+export function limitarGruposExamesVisao(
+  grupos: readonly GrupoExamesVisao[],
+  limite: number
+): { visiveis: GrupoExamesVisao[]; ocultos: number } {
+  if (grupos.length === 0) return { visiveis: [], ocultos: 0 };
+  if (limite <= 0) {
+    return { visiveis: [], ocultos: grupos.reduce((n, grupo) => n + grupo.exames.length, 0) };
+  }
+  const visiveis: GrupoExamesVisao[] = [];
+  let total = 0;
+  for (const grupo of grupos) {
+    if (visiveis.length > 0 && total + grupo.exames.length > limite) break;
+    visiveis.push(grupo);
+    total += grupo.exames.length;
+  }
+  const ocultos = grupos.slice(visiveis.length).reduce((n, grupo) => n + grupo.exames.length, 0);
+  return { visiveis, ocultos };
+}
 
 export type ObraEquipeVisao = {
   id: string;
@@ -219,7 +324,11 @@ function montarExames(params: {
     });
   }
   return linhas.sort(
-    (a, b) => a.data.localeCompare(b.data) || a.colaborador.localeCompare(b.colaborador, "pt-BR") || a.id.localeCompare(b.id)
+    (a, b) =>
+      a.data.localeCompare(b.data) ||
+      (a.horario ?? "99:99").localeCompare(b.horario ?? "99:99") ||
+      a.colaborador.localeCompare(b.colaborador, "pt-BR") ||
+      a.id.localeCompare(b.id)
   );
 }
 
