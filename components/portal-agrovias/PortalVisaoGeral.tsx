@@ -1,15 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { NavIcon, type NavIconKey } from "@/components/ui/icons/OutlineIcons";
 import type { AbaVisao, ExameVisao, VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
-import {
-  buscarDetalheObraPortal,
-  PainelObraPortal,
-} from "@/components/portal-agrovias/PortalListasAgrovias";
 import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocumentosPendentes";
-import type { ObraDetalhePortal } from "@/lib/portal-agrovias-obras";
 
 const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
 const LIMITE = 5;
@@ -102,7 +97,6 @@ export function PortalVisaoGeral({
   fichaAberta,
   recargaPendencias = 0,
   onAbrirColaborador,
-  onBaixar,
   onAtualizarVisao,
   onDocumentoRhAlterado,
 }: {
@@ -111,58 +105,15 @@ export function PortalVisaoGeral({
   fichaAberta: boolean;
   recargaPendencias?: number;
   onAbrirColaborador: (id: string, aba: AbaVisao | "obras") => void;
-  onBaixar: (caminho: string) => void;
   onAtualizarVisao?: () => void;
   onDocumentoRhAlterado?: (colaboradorId: string, categoria?: string | null) => void;
 }) {
   const [lista, setLista] = useState<"pendencias" | null>(null);
-  const [obraId, setObraId] = useState<string | null>(null);
-  const [detalhe, setDetalhe] = useState<ObraDetalhePortal | null>(null);
-  const [documentosDisponiveis, setDocumentosDisponiveis] = useState(true);
-  const [obraEstado, setObraEstado] = useState<"idle" | "carregando" | "ok" | "falha">("idle");
-  const [obraErro, setObraErro] = useState("");
-  const pedidoObra = useRef(0);
-
-  function abrirObra(id: string) {
-    const pedido = ++pedidoObra.current;
-    setLista(null);
-    setObraId(id);
-    setDetalhe(null);
-    setObraEstado("carregando");
-    setObraErro("");
-    setDocumentosDisponiveis(true);
-    void buscarDetalheObraPortal(id)
-      .then((resultado) => {
-        if (pedido !== pedidoObra.current) return;
-        setDetalhe(resultado.obra);
-        setDocumentosDisponiveis(resultado.documentosDisponiveis);
-        setObraEstado("ok");
-      })
-      .catch((falha: unknown) => {
-        if (pedido !== pedidoObra.current) return;
-        setObraEstado("falha");
-        setObraErro(falha instanceof Error ? falha.message : "Não foi possível carregar a obra.");
-      });
-  }
 
   function abrirPessoa(id: string, aba: AbaVisao) {
     setLista(null);
     onAbrirColaborador(id, aba);
   }
-
-  useEffect(() => {
-    if (!obraId || fichaAberta) return;
-    function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setObraId(null);
-      setDetalhe(null);
-      setObraEstado("idle");
-    }
-    window.addEventListener("keydown", aoTeclar, true);
-    return () => window.removeEventListener("keydown", aoTeclar, true);
-  }, [obraId, fichaAberta]);
 
   if (carregando && !visao) {
     return <p className="text-sm text-slate-500">Carregando…</p>;
@@ -265,9 +216,12 @@ export function PortalVisaoGeral({
                       {quantidade(obra.aguardando, "aguardando liberação", "aguardando liberação")}
                     </p>
                   </div>
-                  <button type="button" className="shrink-0 text-sm font-semibold text-[#C4A15A]" onClick={() => abrirObra(obra.id)}>
+                  <Link
+                    href={`/portal-agrovias/obras/${encodeURIComponent(obra.id)}`}
+                    className="shrink-0 text-sm font-semibold text-[#C4A15A]"
+                  >
                     Ver obra →
-                  </button>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -285,22 +239,6 @@ export function PortalVisaoGeral({
           onDocumentoRhAlterado?.(colaboradorId, categoria);
         }}
       />
-      {obraId ? (
-        <PainelObraPortal
-          sobreModal={fichaAberta}
-          estado={obraEstado}
-          erro={obraErro}
-          detalhe={detalhe}
-          documentosDisponiveis={documentosDisponiveis}
-          onFechar={() => {
-            setObraId(null);
-            setDetalhe(null);
-            setObraEstado("idle");
-          }}
-          onColaborador={(id) => onAbrirColaborador(id, "obras")}
-          onBaixar={onBaixar}
-        />
-      ) : null}
     </div>
   );
 }
