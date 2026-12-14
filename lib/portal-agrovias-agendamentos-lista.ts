@@ -2,6 +2,7 @@ import { isAgendamentoCancelado } from "@/lib/contrato-agendamentos";
 import { isValidCPF, normalizeCpfDigits } from "@/lib/cpf";
 import { formatHorarioDisplay } from "@/lib/format-datetime";
 import {
+  isOrdemChegadaPortal,
   localAtendimentoPortal,
   type EnderecoClinicaPortal,
 } from "@/lib/portal-agrovias-agendamentos";
@@ -18,8 +19,10 @@ export type AgendamentoListaPortal = {
   tipoExame: string;
   data: string;
   horario: string | null;
-  /** Bairro · cidade (ou parcial). Nunca o nome da clínica. */
+  /** Bairro · São Paulo ou Cidade · UF. Nunca o nome da clínica. */
   local: string;
+  /** Configuração efetiva da clínica vinculada (tipo_atendimento). */
+  ordemChegada: boolean;
 };
 
 export type FiltroAgendamentosPortal = {
@@ -85,13 +88,10 @@ export function periodoPadraoAgendamentosPortal(
 
 function enderecoDoAgendamento(
   item: AgendamentoFontePortal,
-  enderecosPorId: ReadonlyMap<string, EnderecoClinicaPortal | null>,
-  enderecosPorNome: ReadonlyMap<string, EnderecoClinicaPortal | null>
+  enderecosPorId: ReadonlyMap<string, EnderecoClinicaPortal | null>
 ): EnderecoClinicaPortal | null {
   const id = String(item.clinicaId ?? "").trim();
   if (id && enderecosPorId.has(id)) return enderecosPorId.get(id) ?? null;
-  const nome = String(item.clinicaNome ?? "").trim();
-  if (nome && enderecosPorNome.has(nome)) return enderecosPorNome.get(nome) ?? null;
   return null;
 }
 
@@ -99,12 +99,12 @@ export function montarAgendamentosListaPortal(params: {
   agendamentos: readonly AgendamentoFontePortal[];
   pessoas: readonly OpcaoColaboradorAgendamento[];
   enderecosPorId?: ReadonlyMap<string, EnderecoClinicaPortal | null>;
+  /** @deprecated Mantido só para compatibilidade de testes; a lista usa apenas clinica_id. */
   enderecosPorNome?: ReadonlyMap<string, EnderecoClinicaPortal | null>;
 }): AgendamentoListaPortal[] {
   const porCpf = new Map<string, string>();
   const porNome = new Map<string, string[]>();
   const enderecosPorId = params.enderecosPorId ?? new Map();
-  const enderecosPorNome = params.enderecosPorNome ?? new Map();
   for (const pessoa of params.pessoas) {
     const cpf = normalizeCpfDigits(pessoa.cpfDigits);
     if (cpf && isValidCPF(cpf) && !porCpf.has(cpf)) porCpf.set(cpf, pessoa.id);
@@ -130,7 +130,7 @@ export function montarAgendamentosListaPortal(params: {
     const data = isoData(item.data);
     if (!data) continue;
     vistos.add(item.id);
-    const endereco = enderecoDoAgendamento(item, enderecosPorId, enderecosPorNome);
+    const endereco = enderecoDoAgendamento(item, enderecosPorId);
     linhas.push({
       id: item.id,
       colaborador: String(item.colaborador ?? "").trim() || "Colaborador",
@@ -140,6 +140,7 @@ export function montarAgendamentosListaPortal(params: {
       data,
       horario: horarioCurto(item.horario),
       local: localAtendimentoPortal(endereco),
+      ordemChegada: isOrdemChegadaPortal(endereco),
     });
   }
   return linhas;

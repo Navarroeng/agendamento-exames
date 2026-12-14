@@ -18,9 +18,10 @@ import {
   type TipoDocumentoSstPortal,
 } from "@/lib/portal-agrovias-consulta";
 import {
-  indexarEnderecosClinicasPortal,
+  mapearEnderecoClinicaPortal,
   montarAtendimentosFichaPortal,
   payloadAtendimentoSemClinica,
+  type EnderecoClinicaPortal,
 } from "@/lib/portal-agrovias-agendamentos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ExameRecord } from "@/lib/types";
@@ -465,6 +466,7 @@ export async function complementosFichaPortal(params: {
     status?: string | null;
     data_agendamento?: string | null;
     horario?: string | null;
+    clinica_id?: string | null;
     clinica_nome?: string | null;
     envio_esocial?: boolean | string | null;
     data_envio_esocial?: string | null;
@@ -485,18 +487,18 @@ export async function complementosFichaPortal(params: {
       return alvo && digits === alvo;
     })
     .map((item) => item.id);
-  const nomesClinica = abas.has("agendamentos")
+  const idsClinica = abas.has("agendamentos")
     ? Array.from(
         new Set(
           params.agendamentosDetalhe
-            .map((item) => String(item.clinica_nome ?? "").trim())
+            .map((item) => String(item.clinica_id ?? "").trim())
             .filter(Boolean)
         )
       )
     : [];
 
   const cpfDigits = params.cpf.replace(/\D/g, "");
-  const [asosRes, porFantasia, porRazao, examesRes, periodicosCpf, periodicosNome] = await Promise.all([
+  const [asosRes, clinicasRes, examesRes, periodicosCpf, periodicosNome] = await Promise.all([
     abas.has("asos")
       ? idsPessoa.length
         ? admin
@@ -506,17 +508,11 @@ export async function complementosFichaPortal(params: {
             .in("agendamento_id", idsPessoa.slice(0, 200))
         : Promise.resolve({ data: [], error: null })
       : Promise.resolve({ data: [], error: null }),
-    nomesClinica.length
+    idsClinica.length
       ? admin
           .from("clinicas")
-          .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
-          .in("nome_fantasia", nomesClinica)
-      : Promise.resolve({ data: [], error: null }),
-    nomesClinica.length
-      ? admin
-          .from("clinicas")
-          .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
-          .in("razao_social", nomesClinica)
+          .select("id, rua, numero, bairro, cidade, estado, cep, tipo_atendimento")
+          .in("id", idsClinica.slice(0, 200))
       : Promise.resolve({ data: [], error: null }),
     abas.has("agendamentos")
       ? admin.from("exames").select("id, nome, preparo").eq("ativo", true).limit(500)
@@ -550,11 +546,11 @@ export async function complementosFichaPortal(params: {
           agendamentoId: String(row.agendamento_id),
           arquivoNome: String(row.arquivo_nome ?? "aso.pdf"),
         }));
-  const clinicas = [
-    ...(((porFantasia.data ?? []) as Record<string, unknown>[]) ?? []),
-    ...(((porRazao.data ?? []) as Record<string, unknown>[]) ?? []),
-  ];
-  const enderecosPorClinica = indexarEnderecosClinicasPortal(clinicas, nomesClinica);
+  const enderecosPorClinica = new Map<string, EnderecoClinicaPortal | null>();
+  for (const row of (clinicasRes.data ?? []) as Record<string, unknown>[]) {
+    const id = String(row.id ?? "").trim();
+    if (id) enderecosPorClinica.set(id, mapearEnderecoClinicaPortal(row));
+  }
   const catalogo = ((examesRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
     id: String(row.id),
     nome: String(row.nome ?? ""),

@@ -28,6 +28,7 @@ type DetalheAgendamento = {
   dataIso: string | null;
   dataLabel: string | null;
   horarioLabel: string | null;
+  ordemChegada?: boolean;
   tipoExame: string;
   endereco: string | null;
   enderecoLinhas: { linha1: string | null; linha2: string | null };
@@ -328,7 +329,12 @@ export function PortalAgendamentosLista({
                       {grupo.itens.map((item) => (
                         <tr key={item.id}>
                           <td className="px-4 py-3 font-medium tabular-nums text-[#101D4A]">
-                            {horarioExibicaoAgendamento(item.horario)}
+                            <span className="block">{horarioExibicaoAgendamento(item.horario)}</span>
+                            {item.ordemChegada ? (
+                              <span className="mt-0.5 block text-xs font-normal text-slate-500">
+                                Ordem de chegada
+                              </span>
+                            ) : null}
                           </td>
                           <td className="px-4 py-3 font-semibold uppercase text-[#101D4A]">{item.colaborador}</td>
                           <td className="px-4 py-3 text-[#101D4A]">{item.tipoExame}</td>
@@ -355,6 +361,9 @@ export function PortalAgendamentosLista({
                       <p className="text-sm text-[#101D4A]">
                         {horarioExibicaoAgendamento(item.horario)} · {item.tipoExame}
                       </p>
+                      {item.ordemChegada ? (
+                        <p className="text-xs text-slate-500">Ordem de chegada</p>
+                      ) : null}
                       <p className="text-sm text-slate-600">{localExibicaoAgendamento(item.local)}</p>
                       <button
                         type="button"
@@ -459,6 +468,9 @@ function DetalheAgendamentoPortal({
                 : "Horário não informado"}
             </span>
           </p>
+          {detalhe.ordemChegada ? (
+            <p className="pl-[23px] text-[12px] leading-4 text-white/75">Ordem de chegada</p>
+          ) : null}
         </div>
 
         <div className="min-w-0 space-y-3">

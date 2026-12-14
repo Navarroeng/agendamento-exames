@@ -30,6 +30,8 @@ export type EnderecoClinicaPortal = {
   cidade?: string | null;
   estado?: string | null;
   cep?: string | null;
+  /** Configuração da clínica: horario_agendado | ordem_chegada */
+  tipoAtendimento?: string | null;
 };
 
 const SITUACAO: Record<string, string> = {
@@ -37,48 +39,8 @@ const SITUACAO: Record<string, string> = {
   aso_retido: "ASO retido",
 };
 
-export function linhasEnderecoAtendimentoPortal(
-  endereco: EnderecoClinicaPortal | null | undefined
-): { linha1: string | null; linha2: string | null } {
-  if (!endereco) return { linha1: null, linha2: null };
-  const cidadeUf =
-    endereco.cidade && endereco.estado
-      ? `${String(endereco.cidade).trim()}/${String(endereco.estado).trim()}`
-      : String(endereco.cidade ?? endereco.estado ?? "").trim() || null;
-  const linha1 = [
-    String(endereco.rua ?? "").trim() || null,
-    String(endereco.numero ?? "").trim() ? `nº ${String(endereco.numero).trim()}` : null,
-    String(endereco.complemento ?? "").trim() || null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const linha2 = [
-    String(endereco.bairro ?? "").trim() || null,
-    cidadeUf,
-    String(endereco.cep ?? "").trim() ? `CEP ${String(endereco.cep).trim()}` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  return { linha1: linha1 || null, linha2: linha2 || null };
-}
-
-export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string | null {
-  const linhas = linhasEnderecoAtendimentoPortal(endereco);
-  const texto = [linhas.linha1, linhas.linha2].filter(Boolean).join(", ");
-  return texto || null;
-}
-
-/** Bairro · cidade para a listagem do portal — nunca usa nome da clínica. */
-export function localAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string {
-  const bairro = String(endereco?.bairro ?? "").trim();
-  const cidade = String(endereco?.cidade ?? "").trim();
-  if (bairro && cidade) return `${bairro} · ${cidade}`;
-  if (bairro) return bairro;
-  if (cidade) return cidade;
-  return "Local não informado";
-}
-
-export function chaveClinicaPortal(valor: string | null | undefined): string {
+/** Compara localidade ignorando maiúsculas, acentos e espaços extras. */
+export function chaveLocalidadePortal(valor: string | null | undefined): string {
   return String(valor ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -87,8 +49,89 @@ export function chaveClinicaPortal(valor: string | null | undefined): string {
     .replace(/\s+/g, " ");
 }
 
+/** Capitaliza palavras para exibição, sem inventar acentos. */
+export function rotuloEnderecoPortal(valor: string | null | undefined): string {
+  const bruto = String(valor ?? "").trim().replace(/\s+/g, " ");
+  if (!bruto) return "";
+  return bruto
+    .toLocaleLowerCase("pt-BR")
+    .replace(/(^|[\s./-])([a-zA-ZÀ-ÿ0-9])/g, (_, sep: string, ch: string) => `${sep}${ch.toLocaleUpperCase("pt-BR")}`);
+}
+
+export function isCidadeSaoPauloCapital(cidade: string | null | undefined): boolean {
+  return chaveLocalidadePortal(cidade) === "sao paulo";
+}
+
+export function formatCepPortal(cep: string | null | undefined): string | null {
+  const digits = String(cep ?? "").replace(/\D/g, "");
+  if (digits.length === 8) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  const bruto = String(cep ?? "").trim();
+  return bruto || null;
+}
+
+export function isOrdemChegadaPortal(
+  endereco: Pick<EnderecoClinicaPortal, "tipoAtendimento"> | null | undefined
+): boolean {
+  return String(endereco?.tipoAtendimento ?? "").trim() === "ordem_chegada";
+}
+
+export function linhasEnderecoAtendimentoPortal(
+  endereco: EnderecoClinicaPortal | null | undefined
+): { linha1: string | null; linha2: string | null } {
+  if (!endereco) return { linha1: null, linha2: null };
+  const rua = rotuloEnderecoPortal(endereco.rua);
+  const numero = String(endereco.numero ?? "").trim();
+  const complemento = String(endereco.complemento ?? "").trim();
+  const bairro = rotuloEnderecoPortal(endereco.bairro);
+  const cidadeBruta = String(endereco.cidade ?? "").trim();
+  const cidade = isCidadeSaoPauloCapital(cidadeBruta)
+    ? "São Paulo"
+    : rotuloEnderecoPortal(cidadeBruta);
+  const estado = String(endereco.estado ?? "").trim().toUpperCase();
+  const cidadeUf =
+    cidade && estado ? `${cidade}/${estado}` : cidade || estado || null;
+  const cep = formatCepPortal(endereco.cep);
+  const linha1 = [rua || null, numero || null, complemento || null].filter(Boolean).join(", ");
+  const linha2 = [bairro || null, cidadeUf, cep ? `CEP ${cep}` : null].filter(Boolean).join(" — ");
+  return { linha1: linha1 || null, linha2: linha2 || null };
+}
+
+export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string | null {
+  const linhas = linhasEnderecoAtendimentoPortal(endereco);
+  const texto = [linhas.linha1, linhas.linha2].filter(Boolean).join(" — ");
+  return texto || null;
+}
+
+/**
+ * Local da listagem — nunca usa nome da clínica.
+ * São Paulo (capital): Bairro · São Paulo
+ * Demais cidades: Cidade · UF
+ */
+export function localAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string {
+  const bairro = rotuloEnderecoPortal(endereco?.bairro);
+  const cidadeBruta = String(endereco?.cidade ?? "").trim();
+  const estado = String(endereco?.estado ?? "").trim().toUpperCase();
+  if (isCidadeSaoPauloCapital(cidadeBruta)) {
+    if (bairro) return `${bairro} · São Paulo`;
+    return "São Paulo";
+  }
+  const cidade = rotuloEnderecoPortal(cidadeBruta);
+  if (cidade && estado) return `${cidade} · ${estado}`;
+  if (cidade) return cidade;
+  if (bairro) return bairro;
+  return "Local não informado";
+}
+
+export function chaveClinicaPortal(valor: string | null | undefined): string {
+  return chaveLocalidadePortal(valor);
+}
+
 export function mapearEnderecoClinicaPortal(row: Record<string, unknown> | null | undefined): EnderecoClinicaPortal | null {
   if (!row) return null;
+  const temAlgumCampo = ["rua", "numero", "bairro", "cidade", "estado", "cep"].some((campo) =>
+    String(row[campo] ?? "").trim()
+  );
+  if (!temAlgumCampo && !row.tipo_atendimento) return null;
   return {
     rua: row.rua ? String(row.rua) : null,
     numero: row.numero ? String(row.numero) : null,
@@ -97,6 +140,7 @@ export function mapearEnderecoClinicaPortal(row: Record<string, unknown> | null 
     cidade: row.cidade ? String(row.cidade) : null,
     estado: row.estado ? String(row.estado) : null,
     cep: row.cep ? String(row.cep) : null,
+    tipoAtendimento: row.tipo_atendimento ? String(row.tipo_atendimento) : null,
   };
 }
 
@@ -167,6 +211,7 @@ export function montarAtendimentosFichaPortal(params: {
     status?: string | null;
     data_agendamento?: string | null;
     horario?: string | null;
+    clinica_id?: string | null;
     clinica_nome?: string | null;
     agendamento_exames?: readonly { id?: string | null; tipo_exame?: string | null }[] | null;
   }[];
@@ -233,8 +278,8 @@ export function montarAtendimentosFichaPortal(params: {
     const data = dataIso(agendamento.data_agendamento);
     if (!data) continue;
 
-    const clinicaChave = String(agendamento.clinica_nome ?? "").trim();
-    const enderecoFonte = clinicaChave ? params.enderecosPorClinica.get(clinicaChave) ?? null : null;
+    const clinicaId = String(agendamento.clinica_id ?? "").trim();
+    const enderecoFonte = clinicaId ? params.enderecosPorClinica.get(clinicaId) ?? null : null;
     const enderecoLinhas = linhasEnderecoAtendimentoPortal(enderecoFonte);
     const endereco = formatarEnderecoAtendimentoPortal(enderecoFonte);
     const exames = (agendamento.agendamento_exames ?? [])
