@@ -62,6 +62,19 @@ export function isCidadeSaoPauloCapital(cidade: string | null | undefined): bool
   return chaveLocalidadePortal(cidade) === "sao paulo";
 }
 
+/** Cidades com grafia canônica na listagem (cadastro costuma vir sem acento). */
+const CIDADE_EXIBICAO: Record<string, string> = {
+  "sao paulo": "São Paulo",
+  "sao roque": "São Roque",
+};
+
+export function cidadeExibicaoPortal(cidade: string | null | undefined): string {
+  const bruto = String(cidade ?? "").trim();
+  if (!bruto) return "";
+  const canon = CIDADE_EXIBICAO[chaveLocalidadePortal(bruto)];
+  return canon || rotuloEnderecoPortal(bruto);
+}
+
 export function formatCepPortal(cep: string | null | undefined): string | null {
   const digits = String(cep ?? "").replace(/\D/g, "");
   if (digits.length === 8) return `${digits.slice(0, 5)}-${digits.slice(5)}`;
@@ -83,10 +96,7 @@ export function linhasEnderecoAtendimentoPortal(
   const numero = String(endereco.numero ?? "").trim();
   const complemento = String(endereco.complemento ?? "").trim();
   const bairro = rotuloEnderecoPortal(endereco.bairro);
-  const cidadeBruta = String(endereco.cidade ?? "").trim();
-  const cidade = isCidadeSaoPauloCapital(cidadeBruta)
-    ? "São Paulo"
-    : rotuloEnderecoPortal(cidadeBruta);
+  const cidade = cidadeExibicaoPortal(endereco.cidade);
   const estado = String(endereco.estado ?? "").trim().toUpperCase();
   const cidadeUf =
     cidade && estado ? `${cidade}/${estado}` : cidade || estado || null;
@@ -115,11 +125,20 @@ export function localAtendimentoPortal(endereco: EnderecoClinicaPortal | null | 
     if (bairro) return `${bairro} · São Paulo`;
     return "São Paulo";
   }
-  const cidade = rotuloEnderecoPortal(cidadeBruta);
+  const cidade = cidadeExibicaoPortal(cidadeBruta);
   if (cidade && estado) return `${cidade} · ${estado}`;
   if (cidade) return cidade;
   if (bairro) return bairro;
   return "Local não informado";
+}
+
+/** Distingue falha de consulta de cadastro sem endereço. */
+export function rotuloLocalPortal(params: {
+  endereco: EnderecoClinicaPortal | null | undefined;
+  erroConsulta?: boolean;
+}): string {
+  if (params.erroConsulta) return "Não foi possível carregar o local";
+  return localAtendimentoPortal(params.endereco);
 }
 
 export function chaveClinicaPortal(valor: string | null | undefined): string {

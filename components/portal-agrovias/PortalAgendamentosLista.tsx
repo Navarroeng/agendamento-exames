@@ -33,6 +33,7 @@ type DetalheAgendamento = {
   endereco: string | null;
   enderecoLinhas: { linha1: string | null; linha2: string | null };
   mapaUrl: string | null;
+  localErro?: boolean;
   exames: { id: string; nome: string }[];
   preparos: { nome: string; preparo: string }[];
 };
@@ -338,7 +339,9 @@ export function PortalAgendamentosLista({
                           </td>
                           <td className="px-4 py-3 font-semibold uppercase text-[#101D4A]">{item.colaborador}</td>
                           <td className="px-4 py-3 text-[#101D4A]">{item.tipoExame}</td>
-                          <td className="px-4 py-3 text-slate-600">{localExibicaoAgendamento(item.local)}</td>
+                          <td className="px-4 py-3 text-slate-600">
+                            {localExibicaoAgendamento(item.local, item.localErro)}
+                          </td>
                           <td className="px-4 py-3">
                             <button
                               type="button"
@@ -364,7 +367,9 @@ export function PortalAgendamentosLista({
                       {item.ordemChegada ? (
                         <p className="text-xs text-slate-500">Ordem de chegada</p>
                       ) : null}
-                      <p className="text-sm text-slate-600">{localExibicaoAgendamento(item.local)}</p>
+                      <p className="text-sm text-slate-600">
+                        {localExibicaoAgendamento(item.local, item.localErro)}
+                      </p>
                       <button
                         type="button"
                         className="rounded-xl border border-[#E6EAF2] bg-white px-3 py-1.5 text-sm font-semibold text-[#101D4A]"
@@ -516,7 +521,11 @@ function DetalheAgendamentoPortal({
                     </div>
                   </>
                 ) : (
-                  <p className="mt-1 text-[13px] text-slate-500">Local de atendimento ainda não informado</p>
+                  <p className="mt-1 text-[13px] text-slate-500">
+                    {detalhe.localErro
+                      ? "Não foi possível carregar o local de atendimento"
+                      : "Local de atendimento ainda não informado"}
+                  </p>
                 )}
               </div>
             </div>

@@ -59,6 +59,7 @@ import {
 } from "@/services/colaborador-exigencias-rh.server";
 import { montarAgendamentosListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
 import {
+  chaveClinicaPortal,
   formatarEnderecoAtendimentoPortal,
   isOrdemChegadaPortal,
   linhasEnderecoAtendimentoPortal,
@@ -464,6 +465,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
         })),
         enderecosPorId: enderecos.porId,
         enderecosPorNome: enderecos.porNome,
+        erroConsultaEnderecos: enderecos.erroConsulta,
       });
     }
   }
@@ -503,7 +505,42 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
 
 /** Campos reais de clinicas — sem complemento (coluna inexistente; derrubava o SELECT). */
 const SELECT_CLINICA_ENDERECO =
-  "id, rua, numero, bairro, cidade, estado, cep, tipo_atendimento";
+  "id, nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep, tipo_atendimento";
+const SELECT_CLINICA_ENDERECO_SEM_TIPO =
+  "id, nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep";
+
+function colunaClinicaAusente(erro: { message?: string; code?: string } | null | undefined): boolean {
+  const msg = String(erro?.message ?? "").toLowerCase();
+  return erro?.code === "42703" || msg.includes("does not exist") || msg.includes("column");
+}
+
+async function selecionarClinicasPortal(
+  admin: ReturnType<typeof createAdminClient>,
+  filtro: { ids?: string[]; ativas?: boolean }
+): Promise<{ data: Record<string, unknown>[]; error: { message?: string; code?: string } | null }> {
+  const ids = (filtro.ids ?? []).filter(Boolean).slice(0, 200);
+  if (!ids.length && !filtro.ativas) return { data: [], error: null };
+
+  const primaria = ids.length
+    ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("id", ids)
+    : admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).eq("status", "ativa").limit(500);
+  const res = await primaria;
+  if (!res.error) {
+    return { data: (res.data ?? []) as Record<string, unknown>[], error: null };
+  }
+  if (!colunaClinicaAusente(res.error)) {
+    return { data: [], error: res.error };
+  }
+  console.error("[portal-agrovias] clinicas select fallback", res.error.message);
+  const fallback = ids.length
+    ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO_SEM_TIPO).in("id", ids)
+    : admin.from("clinicas").select(SELECT_CLINICA_ENDERECO_SEM_TIPO).eq("status", "ativa").limit(500);
+  const segundo = await fallback;
+  return {
+    data: (segundo.data ?? []) as Record<string, unknown>[],
+    error: segundo.error,
+  };
+}
 
 async function carregarEnderecosClinicasPortal(
   admin: ReturnType<typeof createAdminClient>,
@@ -511,27 +548,64 @@ async function carregarEnderecosClinicasPortal(
 ): Promise<{
   porId: Map<string, EnderecoClinicaPortal | null>;
   porNome: Map<string, EnderecoClinicaPortal | null>;
+  erroConsulta: boolean;
 }> {
   const ids = Array.from(
     new Set(agendamentos.map((item) => String(item.clinicaId ?? "").trim()).filter(Boolean))
   );
-  // Somente por clinica_id (lote). Sem busca por nome — evita falha silenciosa e nome fantasia.
-  const porIdRes = ids.length
-    ? await admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("id", ids.slice(0, 200))
-    : { data: [], error: null };
-  if (porIdRes.error) {
-    console.error("[portal-agrovias] clinicas endereco", porIdRes.error.message);
-  }
+  const nomes = Array.from(
+    new Set(agendamentos.map((item) => String(item.clinicaNome ?? "").trim()).filter(Boolean))
+  );
+
   const porId = new Map<string, EnderecoClinicaPortal | null>();
   for (const id of ids) porId.set(id, null);
-  for (const row of (porIdRes.data ?? []) as Record<string, unknown>[]) {
-    const id = String(row.id ?? "").trim();
-    if (id) porId.set(id, mapearEnderecoClinicaPortal(row));
+
+  let erroConsulta = false;
+  if (ids.length) {
+    const porIdRes = await selecionarClinicasPortal(admin, { ids });
+    if (porIdRes.error) {
+      console.error("[portal-agrovias] clinicas por id", porIdRes.error.message);
+      erroConsulta = true;
+    }
+    for (const row of porIdRes.data) {
+      const id = String(row.id ?? "").trim();
+      if (id) porId.set(id, mapearEnderecoClinicaPortal(row));
+    }
   }
-  return {
-    porId,
-    porNome: new Map(),
-  };
+
+  // Fallback em lote por nome normalizado: muitos agendamentos têm clinica_nome sem clinica_id.
+  const precisaNome =
+    nomes.length > 0 &&
+    agendamentos.some((item) => {
+      const id = String(item.clinicaId ?? "").trim();
+      if (id && porId.get(id)) return false;
+      return Boolean(String(item.clinicaNome ?? "").trim());
+    });
+
+  const porNome = new Map<string, EnderecoClinicaPortal | null>();
+  for (const nome of nomes) porNome.set(nome, null);
+
+  if (precisaNome) {
+    const porNomeRes = await selecionarClinicasPortal(admin, { ativas: true });
+    if (porNomeRes.error) {
+      console.error("[portal-agrovias] clinicas por nome", porNomeRes.error.message);
+      erroConsulta = true;
+    } else {
+      const indice = porNomeRes.data.map((row) => ({
+        fantasia: chaveClinicaPortal(row.nome_fantasia ? String(row.nome_fantasia) : ""),
+        razao: chaveClinicaPortal(row.razao_social ? String(row.razao_social) : ""),
+        endereco: mapearEnderecoClinicaPortal(row),
+      }));
+      for (const nome of nomes) {
+        const alvo = chaveClinicaPortal(nome);
+        if (!alvo) continue;
+        const achada = indice.find((item) => item.fantasia === alvo || item.razao === alvo);
+        porNome.set(nome, achada?.endereco ?? null);
+      }
+    }
+  }
+
+  return { porId, porNome, erroConsulta };
 }
 
 export async function detalheAgendamentoPortal(agendamentoId: string) {
@@ -559,10 +633,18 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
     return { ok: false as const, status: 404, error: "Agendamento não encontrado." };
   }
   const clinicaId = row.clinica_id ? String(row.clinica_id).trim() : "";
+  const clinicaNome = row.clinica_nome ? String(row.clinica_nome).trim() : "";
   const enderecos = await carregarEnderecosClinicasPortal(admin, [
-    { id: String(row.id), clinicaId: clinicaId || null, clinicaNome: null },
+    {
+      id: String(row.id),
+      clinicaId: clinicaId || null,
+      clinicaNome: clinicaNome || null,
+    },
   ]);
-  const enderecoFonte = (clinicaId ? enderecos.porId.get(clinicaId) : null) ?? null;
+  const enderecoFonte =
+    (clinicaId ? enderecos.porId.get(clinicaId) : null) ??
+    (clinicaNome ? enderecos.porNome.get(clinicaNome) : null) ??
+    null;
   const examesBrutos = Array.isArray(row.agendamento_exames)
     ? (row.agendamento_exames as Record<string, unknown>[])
     : [];
@@ -610,9 +692,10 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
       horarioLabel,
       ordemChegada: isOrdemChegadaPortal(enderecoFonte),
       tipoExame: String(row.aso ?? "").trim() || "Exame",
-      endereco,
+      endereco: enderecos.erroConsulta && !endereco ? null : endereco,
       enderecoLinhas: linhasEnderecoAtendimentoPortal(enderecoFonte),
       mapaUrl: urlMapaEnderecoPortal(endereco),
+      localErro: Boolean(enderecos.erroConsulta && !enderecoFonte),
       exames,
       preparos,
     },
