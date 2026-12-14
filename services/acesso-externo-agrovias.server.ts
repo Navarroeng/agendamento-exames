@@ -60,10 +60,13 @@ import {
 import { montarAgendamentosListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
 import {
   formatarEnderecoAtendimentoPortal,
+  indexarEnderecosClinicasPortal,
   linhasEnderecoAtendimentoPortal,
+  mapearEnderecoClinicaPortal,
   urlMapaEnderecoPortal,
   type EnderecoClinicaPortal,
 } from "@/lib/portal-agrovias-agendamentos";
+import type { AgendamentoFontePortal } from "@/lib/portal-agrovias-consulta";
 import { collectExamesComPreparo } from "@/lib/exame-preparo";
 import { isAgendamentoCancelado } from "@/lib/contrato-agendamentos";
 import { formatHorarioDisplay } from "@/lib/format-datetime";
@@ -438,6 +441,26 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   const obrasVisaoOk = !alocacoesResumo.error && !obrasRes.error;
   const consultaOk = consulta?.examesOk === true;
 
+  let agendamentosLista: ReturnType<typeof montarAgendamentosListaPortal> | null | undefined;
+  if (secao === "agendamentos") {
+    if (!consultaOk) {
+      agendamentosLista = null;
+    } else {
+      const agendamentos = consulta?.agendamentos ?? [];
+      const enderecos = await carregarEnderecosClinicasPortal(admin, agendamentos);
+      agendamentosLista = montarAgendamentosListaPortal({
+        agendamentos,
+        pessoas: colaboradores.map((linha) => ({
+          id: linha.id,
+          nome: linha.nome,
+          cpfDigits: linha.cpfDigits,
+        })),
+        enderecosPorId: enderecos.porId,
+        enderecosPorNome: enderecos.porNome,
+      });
+    }
+  }
+
   return {
     ok: true as const,
     secao,
@@ -449,19 +472,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
       secao === "colaboradores" || secao === "visao" ? consultaColaboradores?.opcoes ?? null : undefined,
     documentosSst: secao === "documentos" || secao === "visao" ? consulta?.documentos ?? [] : undefined,
     periodicos: secao === "periodicos" || secao === "visao" ? consulta?.periodicos ?? [] : undefined,
-    agendamentosLista:
-      secao === "agendamentos"
-        ? consultaOk
-          ? montarAgendamentosListaPortal({
-              agendamentos: consulta?.agendamentos ?? [],
-              pessoas: colaboradores.map((linha) => ({
-                id: linha.id,
-                nome: linha.nome,
-                cpfDigits: linha.cpfDigits,
-              })),
-            })
-          : null
-        : undefined,
+    agendamentosLista,
     hoje: secao === "agendamentos" ? hoje : undefined,
     plataformas: secao === "plataformas" || secao === "obras" || secao === "visao" ? listas?.plataformas ?? null : undefined,
     obras: secao === "obras" || secao === "plataformas" || secao === "visao" ? listas?.obras ?? null : undefined,
@@ -483,6 +494,49 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   };
 }
 
+const SELECT_CLINICA_ENDERECO =
+  "id, nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep";
+
+async function carregarEnderecosClinicasPortal(
+  admin: ReturnType<typeof createAdminClient>,
+  agendamentos: readonly AgendamentoFontePortal[]
+): Promise<{
+  porId: Map<string, EnderecoClinicaPortal | null>;
+  porNome: Map<string, EnderecoClinicaPortal | null>;
+}> {
+  const ids = Array.from(
+    new Set(agendamentos.map((item) => String(item.clinicaId ?? "").trim()).filter(Boolean))
+  );
+  const nomes = Array.from(
+    new Set(agendamentos.map((item) => String(item.clinicaNome ?? "").trim()).filter(Boolean))
+  );
+  const [porIdRes, porFantasia, porRazao] = await Promise.all([
+    ids.length
+      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("id", ids.slice(0, 200))
+      : Promise.resolve({ data: [], error: null }),
+    nomes.length
+      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("nome_fantasia", nomes.slice(0, 200))
+      : Promise.resolve({ data: [], error: null }),
+    nomes.length
+      ? admin.from("clinicas").select(SELECT_CLINICA_ENDERECO).in("razao_social", nomes.slice(0, 200))
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const porId = new Map<string, EnderecoClinicaPortal | null>();
+  for (const id of ids) porId.set(id, null);
+  for (const row of (porIdRes.data ?? []) as Record<string, unknown>[]) {
+    const id = String(row.id ?? "").trim();
+    if (id) porId.set(id, mapearEnderecoClinicaPortal(row));
+  }
+  const clinicasNome = [
+    ...(((porFantasia.data ?? []) as Record<string, unknown>[]) ?? []),
+    ...(((porRazao.data ?? []) as Record<string, unknown>[]) ?? []),
+  ];
+  return {
+    porId,
+    porNome: indexarEnderecosClinicasPortal(clinicasNome, nomes),
+  };
+}
+
 export async function detalheAgendamentoPortal(agendamentoId: string) {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
@@ -493,7 +547,7 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
   const { data, error } = await admin
     .from("agendamentos")
     .select(
-      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, agendamento_exames(id, tipo_exame)"
+      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_id, clinica_nome, agendamento_exames(id, tipo_exame)"
     )
     .eq("id", id)
     .eq("cliente_id", clienteId)
@@ -507,37 +561,15 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
   if (isAgendamentoCancelado(row.status ? String(row.status) : null)) {
     return { ok: false as const, status: 404, error: "Agendamento não encontrado." };
   }
+  const clinicaId = row.clinica_id ? String(row.clinica_id).trim() : "";
   const clinicaNome = row.clinica_nome ? String(row.clinica_nome).trim() : "";
-  let enderecoFonte: EnderecoClinicaPortal | null = null;
-  if (clinicaNome) {
-    const [porFantasia, porRazao] = await Promise.all([
-      admin
-        .from("clinicas")
-        .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
-        .eq("nome_fantasia", clinicaNome)
-        .limit(1),
-      admin
-        .from("clinicas")
-        .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
-        .eq("razao_social", clinicaNome)
-        .limit(1),
-    ]);
-    const clinicaRow =
-      ((porFantasia.data ?? [])[0] as Record<string, unknown> | undefined) ??
-      ((porRazao.data ?? [])[0] as Record<string, unknown> | undefined) ??
-      null;
-    if (clinicaRow) {
-      enderecoFonte = {
-        rua: clinicaRow.rua ? String(clinicaRow.rua) : null,
-        numero: clinicaRow.numero ? String(clinicaRow.numero) : null,
-        complemento: clinicaRow.complemento ? String(clinicaRow.complemento) : null,
-        bairro: clinicaRow.bairro ? String(clinicaRow.bairro) : null,
-        cidade: clinicaRow.cidade ? String(clinicaRow.cidade) : null,
-        estado: clinicaRow.estado ? String(clinicaRow.estado) : null,
-        cep: clinicaRow.cep ? String(clinicaRow.cep) : null,
-      };
-    }
-  }
+  const enderecos = await carregarEnderecosClinicasPortal(admin, [
+    { id: String(row.id), clinicaId: clinicaId || null, clinicaNome: clinicaNome || null },
+  ]);
+  const enderecoFonte =
+    (clinicaId ? enderecos.porId.get(clinicaId) : null) ??
+    (clinicaNome ? enderecos.porNome.get(clinicaNome) : null) ??
+    null;
   const examesBrutos = Array.isArray(row.agendamento_exames)
     ? (row.agendamento_exames as Record<string, unknown>[])
     : [];
@@ -584,7 +616,6 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
       dataLabel: /^\d{4}-\d{2}-\d{2}$/.test(dataIso) ? labelDataPortal(dataIso) : null,
       horarioLabel,
       tipoExame: String(row.aso ?? "").trim() || "Exame",
-      clinica: clinicaNome || null,
       endereco,
       enderecoLinhas: linhasEnderecoAtendimentoPortal(enderecoFonte),
       mapaUrl: urlMapaEnderecoPortal(endereco),

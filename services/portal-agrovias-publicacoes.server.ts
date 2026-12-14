@@ -18,9 +18,9 @@ import {
   type TipoDocumentoSstPortal,
 } from "@/lib/portal-agrovias-consulta";
 import {
+  indexarEnderecosClinicasPortal,
   montarAtendimentosFichaPortal,
   payloadAtendimentoSemClinica,
-  type EnderecoClinicaPortal,
 } from "@/lib/portal-agrovias-agendamentos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ExameRecord } from "@/lib/types";
@@ -333,6 +333,7 @@ function mapAgendamento(row: Record<string, unknown>): AgendamentoFontePortal {
     status: row.status ? String(row.status) : null,
     data: iso(row.data_agendamento),
     horario: row.horario ? String(row.horario) : null,
+    clinicaId: row.clinica_id ? String(row.clinica_id) : null,
     clinicaNome: row.clinica_nome ? String(row.clinica_nome) : null,
     envioEsocial: row.envio_esocial as boolean | string | null,
     dataEnvioEsocial: iso(row.data_envio_esocial),
@@ -342,7 +343,7 @@ function mapAgendamento(row: Record<string, unknown>): AgendamentoFontePortal {
 }
 
 const SELECT_AGENDAMENTO =
-  "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado";
+  "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_id, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado";
 
 export async function consultaPortalAgrovias(clienteId: string, clienteNome: string) {
   const admin = createAdminClient();
@@ -485,13 +486,13 @@ export async function complementosFichaPortal(params: {
     nomesClinica.length
       ? admin
           .from("clinicas")
-          .select("nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep")
+          .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
           .in("nome_fantasia", nomesClinica)
       : Promise.resolve({ data: [], error: null }),
     nomesClinica.length
       ? admin
           .from("clinicas")
-          .select("nome_fantasia, razao_social, rua, numero, bairro, cidade, estado, cep")
+          .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
           .in("razao_social", nomesClinica)
       : Promise.resolve({ data: [], error: null }),
     abas.has("agendamentos")
@@ -530,27 +531,7 @@ export async function complementosFichaPortal(params: {
     ...(((porFantasia.data ?? []) as Record<string, unknown>[]) ?? []),
     ...(((porRazao.data ?? []) as Record<string, unknown>[]) ?? []),
   ];
-  const enderecosPorClinica = new Map<string, EnderecoClinicaPortal | null>();
-  for (const nome of nomesClinica) {
-    const clinica = clinicas.find((row) => {
-      const fantasia = String(row.nome_fantasia ?? "").trim();
-      const razao = String(row.razao_social ?? "").trim();
-      return fantasia === nome || razao === nome;
-    });
-    enderecosPorClinica.set(
-      nome,
-      clinica
-        ? {
-            rua: clinica.rua ? String(clinica.rua) : null,
-            numero: clinica.numero ? String(clinica.numero) : null,
-            bairro: clinica.bairro ? String(clinica.bairro) : null,
-            cidade: clinica.cidade ? String(clinica.cidade) : null,
-            estado: clinica.estado ? String(clinica.estado) : null,
-            cep: clinica.cep ? String(clinica.cep) : null,
-          }
-        : null
-    );
-  }
+  const enderecosPorClinica = indexarEnderecosClinicasPortal(clinicas, nomesClinica);
   const catalogo = ((examesRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
     id: String(row.id),
     nome: String(row.nome ?? ""),
