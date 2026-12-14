@@ -526,15 +526,10 @@ function ModalRegistro({
   const [colaboradores, setColaboradores] = useState<ColaboradorOpcao[]>([]);
   const [colaboradorId, setColaboradorId] = useState("");
   const [cursoId, setCursoId] = useState("");
-  const [dataRealizacao, setDataRealizacao] = useState("");
   const [valor, setValor] = useState("");
   const [semCobranca, setSemCobranca] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [observacao, setObservacao] = useState("");
-  const [detalhes, setDetalhes] = useState(false);
-  const [conteudo, setConteudo] = useState("");
-  const [modalidade, setModalidade] = useState("Presencial");
-  const [localRealizacao, setLocalRealizacao] = useState("");
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [requestId, setRequestId] = useState("");
@@ -566,8 +561,8 @@ function ModalRegistro({
 
   async function salvar() {
     const colaborador = colaboradores.find((item) => item.id === colaboradorId);
-    if (!clienteId || !colaborador || !cursoId || !dataRealizacao) {
-      setErro("Informe empresa, colaborador, NR e data de realização.");
+    if (!clienteId || !colaborador || !cursoId) {
+      setErro("Informe empresa, colaborador e NR.");
       return;
     }
     if (!requestId) {
@@ -586,14 +581,10 @@ function ModalRegistro({
           colaboradorId,
           colaboradorNome: colaborador.nome,
           cursoId,
-          dataRealizacao,
           semCobranca,
           motivoSemCobranca: motivo,
           valorCobradoCentavos: semCobranca ? null : valor,
           observacao,
-          conteudoProgramatico: conteudo || null,
-          modalidade,
-          localRealizacao: localRealizacao || null,
         }),
       });
       const json = (await resposta.json()) as { error?: string };
@@ -631,9 +622,7 @@ function ModalRegistro({
               {cursos.map((item) => <option key={item.id} value={item.id}>{rotuloCurso(item)}</option>)}
             </select>
           </label>
-          <label className="text-xs font-medium text-slate-600">Data de realização
-            <input className="field-input mt-1 w-full" type="date" value={dataRealizacao} onChange={(event) => setDataRealizacao(event.target.value)} />
-          </label>
+          <p className="text-xs text-slate-500">Data de realização: o dia do registro, no horário de São Paulo. Conteúdo, carga horária, modalidade e instrutor vêm do catálogo.</p>
           <label className="text-xs font-medium text-slate-600">Valor a cobrar
             <input className="field-input mt-1 w-full" value={valor} disabled={semCobranca || (!podeAjustar && preco != null)} onChange={(event) => setValor(event.target.value)} placeholder={preco == null ? "Catálogo sem preço" : ""} />
           </label>
@@ -645,16 +634,6 @@ function ModalRegistro({
             <label className="text-xs font-medium text-slate-600">Justificativa
               <input className="field-input mt-1 w-full" value={motivo} onChange={(event) => setMotivo(event.target.value)} placeholder="Cortesia ou incluído em contrato" />
             </label>
-          ) : null}
-          <button type="button" className="text-left text-xs font-semibold text-[#1d4ed8]" onClick={() => setDetalhes((atual) => !atual)}>
-            {detalhes ? "Ocultar detalhes" : "Detalhes do treinamento"}
-          </button>
-          {detalhes ? (
-            <>
-              <textarea className="field-input min-h-20 w-full" placeholder="Conteúdo programático" value={conteudo} onChange={(event) => setConteudo(event.target.value)} />
-              <input className="field-input w-full" placeholder="Modalidade" value={modalidade} onChange={(event) => setModalidade(event.target.value)} />
-              <input className="field-input w-full" placeholder="Local de realização" value={localRealizacao} onChange={(event) => setLocalRealizacao(event.target.value)} />
-            </>
           ) : null}
           <label className="text-xs font-medium text-slate-600">Observações
             <input className="field-input mt-1 w-full" value={observacao} onChange={(event) => setObservacao(event.target.value)} />
