@@ -1119,8 +1119,10 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(gerencial, /Editar/);
   assert.match(
     gerencial,
-    /xl:grid-cols-\[minmax\(0,13fr\)_minmax\(0,7fr\)\]/
+    /grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-5/
   );
+  assert.match(gerencial, /lg:col-span-3/);
+  assert.match(gerencial, /lg:col-span-2/);
   assert.match(api, /exames: receber\.valor/);
   assert.match(gerencial, /Resultado previsto do mês/);
   assert.match(gerencial, /Faturas de exames/);

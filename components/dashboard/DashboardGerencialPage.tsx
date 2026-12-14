@@ -139,13 +139,15 @@ export function DashboardGerencialPage() {
               </CardLink>
             </div>
 
-            <div className="grid min-w-0 grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]">
-              <ResultadoPrevistoCard
-                resultado={data.resultado}
-                ano={ano}
-                mes={mes}
-                onSaved={() => refresh(true)}
-              />
+            <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-5">
+              <div className="min-w-0 lg:col-span-3">
+                <ResultadoPrevistoCard
+                  resultado={data.resultado}
+                  ano={ano}
+                  mes={mes}
+                  onSaved={() => refresh(true)}
+                />
+              </div>
 
               <RenovadosBand
                 href={data.hrefs.renovados}
@@ -551,7 +553,7 @@ function RenovadosBand({
         ? "1 renovação"
         : `${quantidade} renovações`;
   return (
-    <section className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white px-3 py-2 shadow-[0_4px_18px_rgba(15,23,42,0.04)]">
+    <section className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white px-3 py-2 shadow-[0_4px_18px_rgba(15,23,42,0.04)] lg:col-span-2">
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 text-xs font-semibold leading-snug text-[#64748b]">
           Contratos renovados
