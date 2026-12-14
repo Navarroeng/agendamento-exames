@@ -1,12 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { formatCPF, normalizeCpfDigits } from "@/lib/cpf";
 import { formatDataNascimentoBr } from "@/lib/date-br";
 
 export function textoOuNaoInformado(valor: string | null | undefined): string {
   const texto = String(valor ?? "").trim();
   if (!texto || texto === "—") return "Não informado";
   return texto;
+}
+
+/** CPF completo na ficha autenticada (000.000.000-00). Sem cadastro válido → vazio → “Não informado”. */
+export function cpfExibicaoFichaAutenticada(
+  valor: string | null | undefined
+): string {
+  const digits = normalizeCpfDigits(valor);
+  if (digits.length !== 11) return "";
+  return formatCPF(digits);
 }
 
 export function IconePessoaFicha({ className }: { className?: string }) {
@@ -42,6 +52,10 @@ function LinhaDado({ rotulo, valor }: { rotulo: string; valor: string }) {
 
 export type FichaIdentificacaoDados = {
   nome: string;
+  /** Dígitos ou formatado do cadastro — preferido na ficha autenticada. */
+  cpf?: string | null;
+  cpfDigits?: string | null;
+  /** Legado; não é usado para exibir CPF completo na ficha autenticada. */
   cpfMascarado?: string | null;
   dataNascimento?: string | null;
   cargo?: string | null;
@@ -58,6 +72,7 @@ export function FichaIdentificacaoCard({
   const [urlComFalha, setUrlComFalha] = useState<string | null>(null);
   const fotoUrl = colaborador.fotoUrl || null;
   const exibirFoto = Boolean(fotoUrl) && urlComFalha !== fotoUrl;
+  const cpfExibicao = cpfExibicaoFichaAutenticada(colaborador.cpf ?? colaborador.cpfDigits);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white shadow-sm">
@@ -83,7 +98,7 @@ export function FichaIdentificacaoCard({
             {textoOuNaoInformado(colaborador.nome)}
           </p>
           <dl className="mt-2">
-            <LinhaDado rotulo="CPF" valor={textoOuNaoInformado(colaborador.cpfMascarado)} />
+            <LinhaDado rotulo="CPF" valor={textoOuNaoInformado(cpfExibicao)} />
             <LinhaDado
               rotulo="Data de nascimento"
               valor={textoOuNaoInformado(formatDataNascimentoBr(colaborador.dataNascimento))}

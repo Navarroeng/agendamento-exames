@@ -6,6 +6,7 @@ import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/do
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import { cpfExibicaoFichaAutenticada } from "@/components/ficha-colaborador/FichaIdentificacao";
 import {
   exigenciasAtivasDoColaborador,
   indexarExigenciasPorColaborador,
@@ -270,7 +271,7 @@ function PainelObra({
           <section className="space-y-2">
             <h3 className="text-sm font-semibold text-[#0b1f4d]">Dados cadastrais</h3>
             <p className="text-sm text-slate-600">
-              {colaborador.cpfMascarado} · admissão{" "}
+              {cpfExibicaoFichaAutenticada(colaborador.cpfDigits) || "Não informado"} · admissão{" "}
               {colaborador.dataAdmissaoLabel ?? "não informada"}
             </p>
             <button type="button" className="btn" onClick={onEditarCadastro}>

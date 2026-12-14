@@ -32,7 +32,6 @@ import {
 import type { ColaboradorListaPortal, OpcoesFiltroColaboradorPortal } from "@/lib/portal-agrovias-colaboradores";
 import type { ObraListaPortal, PlataformaListaPortal } from "@/lib/portal-agrovias-obras";
 import { caixaFichaNoConteudo } from "@/lib/portal-agrovias-ficha";
-import { mascararCpfPortal } from "@/lib/portal-colaboradores";
 import {
   chaveCachePortal,
   gravarSecaoCachePortal,
@@ -113,6 +112,8 @@ type Ficha = {
     id: string;
     nome: string;
     cargo: string;
+    cpf?: string | null;
+    cpfDigits?: string | null;
     cpfMascarado?: string | null;
     dataNascimento?: string | null;
   };
@@ -357,7 +358,8 @@ export function PortalAgroviasPage() {
         id: pessoa.id,
         nome: pessoa.nome,
         cargo: pessoa.cargo,
-        cpfMascarado: mascararCpfPortal(pessoa.cpf),
+        cpf: pessoa.cpf || null,
+        cpfDigits: pessoa.cpf || null,
         dataNascimento: null,
       };
     }
