@@ -16,7 +16,6 @@ import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocu
 
 const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
 const LIMITE = 5;
-const MESES_CURTOS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"] as const;
 const GRADE_EXAMES =
   "grid grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] items-center gap-x-3";
 
@@ -90,18 +89,15 @@ function CabecalhoDiaExames({ data, quantidadeAgendamentos }: { data: string; qu
   const partes = partesDataCalendarioIso(data);
   if (!rotulo || !partes) return null;
   return (
-    <div className="flex items-center gap-2.5 border-b border-[#E6EAF2] bg-[#F8F7F4] px-3 py-2">
-      <span className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-lg border border-[#EDE8DC] bg-white leading-none">
-        <span className="text-lg font-bold tabular-nums text-[#101D4A]">
+    <div className="flex items-center gap-2 border-b border-[#E6EAF2] bg-[#F8F7F4] px-3 py-1.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#EDE8DC] bg-white">
+        <span className="text-base font-bold leading-none tabular-nums text-[#101D4A]">
           {String(partes.dia).padStart(2, "0")}
-        </span>
-        <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-[#C4A15A]">
-          {MESES_CURTOS[partes.mes - 1]} {partes.ano}
         </span>
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold capitalize leading-tight text-[#101D4A]">{rotulo.mesAno}</p>
-        <p className="mt-0.5 text-xs font-medium text-[#8A6B2E]">
+        <p className="mt-0.5 text-xs font-medium leading-tight text-[#8A6B2E]">
           {rotulo.diaSemana}
           {" · "}
           {quantidade(quantidadeAgendamentos, "agendamento", "agendamentos")}
