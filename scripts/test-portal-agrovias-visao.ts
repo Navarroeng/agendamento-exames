@@ -405,6 +405,10 @@ assert.match(visaoUi, /ModalDocumentosPendentes/);
 assert.match(visaoUi, /Documentos pendentes/);
 assert.match(visaoUi, /Próximos exames/);
 assert.match(visaoUi, /Equipe por obra/);
+assert.match(visaoUi, /quantidade\(obra\.vinculados/);
+assert.match(visaoUi, /quantidade\(obra\.liberados/);
+assert.doesNotMatch(visaoUi, /obra\.aguardando/);
+assert.doesNotMatch(visaoUi, /aguardando liberação/);
 assert.match(visaoUi, /sidebar:grid-cols-2/);
 assert.doesNotMatch(visaoUi, /Pendências para acompanhar/);
 
