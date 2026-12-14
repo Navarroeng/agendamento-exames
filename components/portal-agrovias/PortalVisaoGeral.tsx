@@ -119,7 +119,7 @@ function NomeColaboradorExame({
   onAbrirPessoa: (id: string, aba: AbaVisao) => void;
 }) {
   const classe =
-    "min-w-0 break-words text-left text-sm font-medium leading-snug text-[#101D4A] @[26rem]:line-clamp-2";
+    "min-w-0 break-words text-left text-sm font-medium leading-snug text-[#101D4A] @[20rem]:line-clamp-2";
   if (exame.colaboradorId) {
     return (
       <button
@@ -163,7 +163,7 @@ function ListaProximosExames({
         >
           <CabecalhoDiaExames data={grupo.data} quantidadeAgendamentos={grupo.exames.length} />
           <div
-            className={`hidden ${GRADE_EXAMES} border-b border-[#EEF1F6] bg-[#FAFBFD] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 @[26rem]:grid`}
+            className={`hidden ${GRADE_EXAMES} border-b border-[#EEF1F6] bg-[#FAFBFD] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 @[20rem]:grid`}
             aria-hidden="true"
           >
             <span>Colaborador</span>
@@ -174,12 +174,12 @@ function ListaProximosExames({
             {grupo.exames.map((exame) => (
               <li
                 key={exame.id}
-                className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3 py-2 @[26rem]:grid @[26rem]:grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] @[26rem]:items-center @[26rem]:gap-x-3"
+                className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3 py-2 @[20rem]:grid @[20rem]:grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] @[20rem]:items-center @[20rem]:gap-x-3"
               >
                 <NomeColaboradorExame exame={exame} onAbrirPessoa={onAbrirPessoa} />
-                <div className="flex min-w-0 items-baseline justify-between gap-3 @[26rem]:contents">
+                <div className="flex min-w-0 items-baseline justify-between gap-3 @[20rem]:contents">
                   <p className="min-w-0 break-words text-sm leading-snug text-slate-500">{exame.tipoExame}</p>
-                  <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-[#101D4A] @[26rem]:text-right">
+                  <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-[#101D4A] @[20rem]:text-right">
                     {horarioExame(exame)}
                   </p>
                 </div>
