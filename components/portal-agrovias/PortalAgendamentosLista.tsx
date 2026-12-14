@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { IconMapPin, IconSearch } from "@/components/ui/icons/OutlineIcons";
+import { IconCalendar, IconClock, IconMapPin, IconSearch } from "@/components/ui/icons/OutlineIcons";
 import { Modal } from "@/components/ui/Modal";
 import {
   agruparAgendamentosListaPorData,
-  clinicaExibicaoAgendamento,
   filtrarAgendamentosListaPortal,
   horarioExibicaoAgendamento,
+  localExibicaoAgendamento,
   periodoPadraoAgendamentosPortal,
   TIPOS_EXAME_OCUPACIONAL_PORTAL,
   type AbaAgendamentosPortal,
@@ -29,7 +29,6 @@ type DetalheAgendamento = {
   dataLabel: string | null;
   horarioLabel: string | null;
   tipoExame: string;
-  clinica: string | null;
   endereco: string | null;
   enderecoLinhas: { linha1: string | null; linha2: string | null };
   mapaUrl: string | null;
@@ -39,11 +38,6 @@ type DetalheAgendamento = {
 
 function quantidade(total: number, um: string, varios: string): string {
   return `${total} ${total === 1 ? um : varios}`;
-}
-
-function textoOuNaoInformado(valor: string | null | undefined): string {
-  const texto = String(valor ?? "").trim();
-  return texto || "Não informado";
 }
 
 export function PortalAgendamentosLista({
@@ -326,19 +320,19 @@ export function PortalAgendamentosLista({
                         <th className="px-4 py-2">Horário</th>
                         <th className="px-4 py-2">Colaborador</th>
                         <th className="px-4 py-2">Exame</th>
-                        <th className="px-4 py-2">Clínica</th>
+                        <th className="px-4 py-2">Local</th>
                         <th className="px-4 py-2">Ações</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E6EAF2]">
                       {grupo.itens.map((item) => (
                         <tr key={item.id}>
-                          <td className="px-4 py-3 font-medium text-[#101D4A]">
+                          <td className="px-4 py-3 font-medium tabular-nums text-[#101D4A]">
                             {horarioExibicaoAgendamento(item.horario)}
                           </td>
                           <td className="px-4 py-3 font-semibold uppercase text-[#101D4A]">{item.colaborador}</td>
                           <td className="px-4 py-3 text-[#101D4A]">{item.tipoExame}</td>
-                          <td className="px-4 py-3 text-slate-600">{clinicaExibicaoAgendamento(item.clinica)}</td>
+                          <td className="px-4 py-3 text-slate-600">{localExibicaoAgendamento(item.local)}</td>
                           <td className="px-4 py-3">
                             <button
                               type="button"
@@ -361,7 +355,7 @@ export function PortalAgendamentosLista({
                       <p className="text-sm text-[#101D4A]">
                         {horarioExibicaoAgendamento(item.horario)} · {item.tipoExame}
                       </p>
-                      <p className="text-sm text-slate-600">{clinicaExibicaoAgendamento(item.clinica)}</p>
+                      <p className="text-sm text-slate-600">{localExibicaoAgendamento(item.local)}</p>
                       <button
                         type="button"
                         className="rounded-xl border border-[#E6EAF2] bg-white px-3 py-1.5 text-sm font-semibold text-[#101D4A]"
@@ -395,89 +389,166 @@ export function PortalAgendamentosLista({
       ) : null}
 
       {detalheId ? (
-        <Modal
-          open
-          title="Detalhes do agendamento"
-          onClose={() => setDetalheId(null)}
-        >
+        <Modal open title="Detalhes do agendamento" size="wide" onClose={() => setDetalheId(null)}>
           {detalheEstado === "carregando" ? <p className="text-sm text-slate-500">Carregando…</p> : null}
           {detalheEstado === "falha" ? <p className="text-sm text-rose-700">{detalheErro}</p> : null}
           {detalheEstado === "ok" && detalhe ? (
-            <div className="space-y-4 text-sm text-[#101D4A]">
-              <p>
-                <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Colaborador</span>
-                {detalhe.colaboradorId ? (
-                  <button
-                    type="button"
-                    className="font-semibold underline"
-                    onClick={() => {
-                      setDetalheId(null);
-                      onAbrirColaborador(detalhe.colaboradorId!);
-                    }}
-                  >
-                    {detalhe.colaborador}
-                  </button>
-                ) : (
-                  <span className="font-semibold">{detalhe.colaborador}</span>
-                )}
-              </p>
-              <p>
-                <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Data e horário</span>
-                {textoOuNaoInformado(detalhe.dataLabel)} · {textoOuNaoInformado(detalhe.horarioLabel)}
-              </p>
-              <p>
-                <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Tipo de exame</span>
-                {detalhe.tipoExame}
-              </p>
-              <div>
-                <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Clínica e endereço</span>
-                <p className="font-medium">{textoOuNaoInformado(detalhe.clinica)}</p>
-                {detalhe.enderecoLinhas.linha1 ? <p>{detalhe.enderecoLinhas.linha1}</p> : null}
-                {detalhe.enderecoLinhas.linha2 ? <p className="text-slate-600">{detalhe.enderecoLinhas.linha2}</p> : null}
-                {!detalhe.endereco ? <p className="text-slate-500">Não informado</p> : null}
-                {detalhe.mapaUrl ? (
-                  <a
-                    href={detalhe.mapaUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-[#384393] underline"
-                  >
-                    <IconMapPin size={14} />
-                    Ver no mapa
-                  </a>
-                ) : null}
-              </div>
-              <div>
-                <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Exames previstos</span>
-                {detalhe.exames.length === 0 ? (
-                  <p className="text-slate-500">Não informado</p>
-                ) : (
-                  <ul className="mt-1 list-disc space-y-1 pl-5">
-                    {detalhe.exames.map((exame) => (
-                      <li key={exame.id}>{exame.nome}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              {detalhe.preparos.length > 0 ? (
-                <div>
-                  <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Orientações e preparo
-                  </span>
-                  <ul className="mt-2 space-y-2">
-                    {detalhe.preparos.map((item) => (
-                      <li key={`${item.nome}-${item.preparo}`} className="rounded-xl bg-[#F4F7FB] px-3 py-2">
-                        <p className="font-semibold">{item.nome}</p>
-                        <p className="mt-1 whitespace-pre-wrap text-slate-600">{item.preparo}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
+            <DetalheAgendamentoPortal
+              detalhe={detalhe}
+              onAbrirColaborador={(id) => {
+                setDetalheId(null);
+                onAbrirColaborador(id);
+              }}
+            />
           ) : null}
         </Modal>
       ) : null}
     </div>
+  );
+}
+
+function DetalheAgendamentoPortal({
+  detalhe,
+  onAbrirColaborador,
+}: {
+  detalhe: DetalheAgendamento;
+  onAbrirColaborador: (id: string) => void;
+}) {
+  const [copia, setCopia] = useState<"ok" | "erro" | null>(null);
+  const quantidadeExames = detalhe.exames.length;
+
+  async function copiarEndereco() {
+    if (!detalhe.endereco) return;
+    try {
+      await navigator.clipboard.writeText(detalhe.endereco);
+      setCopia("ok");
+    } catch {
+      setCopia("erro");
+    }
+    window.setTimeout(() => setCopia(null), 1800);
+  }
+
+  return (
+    <article className="rounded-2xl border border-[#E6EAF2] bg-white p-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)] sm:p-4">
+      <header className="border-b border-[#EEF2F8] pb-3">
+        {detalhe.colaboradorId ? (
+          <button
+            type="button"
+            className="min-w-0 text-left text-base font-bold leading-6 text-[#101D4A] hover:underline"
+            onClick={() => onAbrirColaborador(detalhe.colaboradorId!)}
+          >
+            {detalhe.colaborador}
+          </button>
+        ) : (
+          <p className="min-w-0 text-base font-bold leading-6 text-[#101D4A]">{detalhe.colaborador}</p>
+        )}
+        <p className="mt-1 text-sm font-medium text-slate-500">{detalhe.tipoExame}</p>
+      </header>
+
+      <div className="mt-3 grid items-start gap-3 sidebar:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+        <div className="space-y-1.5 rounded-xl bg-[#101D4A] px-3 py-2.5 text-white">
+          <p className="flex items-start gap-2 text-sm font-semibold leading-5">
+            <IconCalendar size={15} className="mt-0.5 shrink-0 text-[#C4A15A]" />
+            <span className="min-w-0 break-words">{detalhe.dataLabel || "Data não informada"}</span>
+          </p>
+          <p className="flex items-start gap-2 text-[13px] leading-4 text-white/90">
+            <IconClock size={15} className="mt-0.5 shrink-0 text-[#C4A15A]" />
+            <span className="min-w-0 break-words">
+              {detalhe.horarioLabel
+                ? detalhe.horarioLabel.replace(":", "h")
+                : "Horário não informado"}
+            </span>
+          </p>
+        </div>
+
+        <div className="min-w-0 space-y-3">
+          <section className="rounded-xl bg-[#F4F7FB] px-3 py-2.5">
+            <div className="flex items-start gap-2">
+              <IconMapPin size={15} className="mt-0.5 shrink-0 text-[#C4A15A]" />
+              <div className="min-w-0 flex-1">
+                <h4 className="text-[13px] font-semibold text-[#101D4A]">Local de atendimento</h4>
+                {detalhe.endereco ? (
+                  <>
+                    {detalhe.enderecoLinhas.linha1 ? (
+                      <p className="mt-1 break-words text-[13px] leading-5 text-[#101D4A]">
+                        {detalhe.enderecoLinhas.linha1}
+                      </p>
+                    ) : null}
+                    {detalhe.enderecoLinhas.linha2 ? (
+                      <p className="break-words text-[13px] leading-5 text-slate-600">
+                        {detalhe.enderecoLinhas.linha2}
+                      </p>
+                    ) : null}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[#DCE5F4] bg-white px-2.5 py-1 text-xs font-semibold text-[#101D4A] hover:bg-[#F8F6F1]"
+                        onClick={() => void copiarEndereco()}
+                      >
+                        {copia === "ok"
+                          ? "Endereço copiado"
+                          : copia === "erro"
+                            ? "Não foi possível copiar"
+                            : "Copiar endereço"}
+                      </button>
+                      {detalhe.mapaUrl ? (
+                        <a
+                          href={detalhe.mapaUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-lg border border-[#DCE5F4] bg-white px-2.5 py-1 text-xs font-semibold text-[#101D4A] hover:bg-[#F8F6F1]"
+                        >
+                          Ver no mapa
+                        </a>
+                      ) : null}
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-1 text-[13px] text-slate-500">Local de atendimento ainda não informado</p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-xl bg-[#F4F7FB] px-3 py-2.5">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h4 className="text-[13px] font-semibold text-[#101D4A]">Exames previstos</h4>
+              <span className="text-[12px] text-slate-500">
+                {quantidadeExames === 1 ? "1 exame" : `${quantidadeExames} exames`}
+              </span>
+            </div>
+            {quantidadeExames > 0 ? (
+              <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2">
+                {detalhe.exames.map((exame) => (
+                  <li key={exame.id} className="flex items-start gap-2 text-[13px] leading-4 text-[#101D4A]">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C4A15A]" aria-hidden />
+                    <span className="min-w-0 break-words">{exame.nome}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-[13px] text-slate-500">Exames ainda não informados</p>
+            )}
+          </section>
+
+          {detalhe.preparos.length > 0 ? (
+            <section className="space-y-2">
+              <h4 className="text-[13px] font-semibold text-[#101D4A]">Orientações e preparo</h4>
+              <ul className="space-y-2">
+                {detalhe.preparos.map((item) => (
+                  <li
+                    key={`${item.nome}:${item.preparo}`}
+                    className="rounded-xl border border-[#E6EAF2] bg-white px-3 py-2.5"
+                  >
+                    <p className="text-[13px] font-semibold text-[#101D4A]">{item.nome}</p>
+                    <p className="mt-1.5 whitespace-pre-line text-[13px] leading-5 text-slate-600">{item.preparo}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </article>
   );
 }

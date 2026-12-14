@@ -68,6 +68,60 @@ export function formatarEnderecoAtendimentoPortal(endereco: EnderecoClinicaPorta
   return texto || null;
 }
 
+/** Bairro · cidade para a listagem do portal — nunca usa nome da clínica. */
+export function localAtendimentoPortal(endereco: EnderecoClinicaPortal | null | undefined): string {
+  const bairro = String(endereco?.bairro ?? "").trim();
+  const cidade = String(endereco?.cidade ?? "").trim();
+  if (bairro && cidade) return `${bairro} · ${cidade}`;
+  if (bairro) return bairro;
+  if (cidade) return cidade;
+  return "Local não informado";
+}
+
+export function chaveClinicaPortal(valor: string | null | undefined): string {
+  return String(valor ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+export function mapearEnderecoClinicaPortal(row: Record<string, unknown> | null | undefined): EnderecoClinicaPortal | null {
+  if (!row) return null;
+  return {
+    rua: row.rua ? String(row.rua) : null,
+    numero: row.numero ? String(row.numero) : null,
+    complemento: row.complemento ? String(row.complemento) : null,
+    bairro: row.bairro ? String(row.bairro) : null,
+    cidade: row.cidade ? String(row.cidade) : null,
+    estado: row.estado ? String(row.estado) : null,
+    cep: row.cep ? String(row.cep) : null,
+  };
+}
+
+export function indexarEnderecosClinicasPortal(
+  clinicas: readonly Record<string, unknown>[],
+  chaves: readonly string[]
+): Map<string, EnderecoClinicaPortal | null> {
+  const porChave = new Map<string, EnderecoClinicaPortal | null>();
+  const porNome = clinicas.map((row) => ({
+    fantasia: chaveClinicaPortal(row.nome_fantasia ? String(row.nome_fantasia) : ""),
+    razao: chaveClinicaPortal(row.razao_social ? String(row.razao_social) : ""),
+    endereco: mapearEnderecoClinicaPortal(row),
+  }));
+  for (const chave of chaves) {
+    const alvo = chaveClinicaPortal(chave);
+    if (!alvo) {
+      porChave.set(chave, null);
+      continue;
+    }
+    const achada = porNome.find((item) => item.fantasia === alvo || item.razao === alvo);
+    porChave.set(chave, achada?.endereco ?? null);
+  }
+  return porChave;
+}
+
 export function urlMapaEnderecoPortal(endereco: string | null | undefined): string | null {
   const texto = String(endereco ?? "").trim();
   if (!texto) return null;

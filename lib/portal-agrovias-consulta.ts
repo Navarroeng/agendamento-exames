@@ -62,6 +62,7 @@ export type AgendamentoFontePortal = {
   status?: string | null;
   data?: string | null;
   horario?: string | null;
+  clinicaId?: string | null;
   clinicaNome?: string | null;
   envioEsocial?: boolean | string | null;
   dataEnvioEsocial?: string | null;
