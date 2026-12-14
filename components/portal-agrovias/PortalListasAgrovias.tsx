@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { IconEye, IconSearch } from "@/components/ui/icons/OutlineIcons";
 import { Modal } from "@/components/ui/Modal";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
@@ -23,6 +24,16 @@ function dataTexto(iso: string | null | undefined): string {
 
 function rotuloQuantidade(total: number): string {
   return total === 1 ? "1 obra vinculada" : `${total} obras vinculadas`;
+}
+
+function obraIdDoCaminho(pathname: string): string | null {
+  const trecho = pathname.match(/^\/portal-agrovias\/obras\/([^/]+)\/?$/);
+  if (!trecho?.[1]) return null;
+  try {
+    return decodeURIComponent(trecho[1]);
+  } catch {
+    return trecho[1];
+  }
 }
 
 async function lerJson<T extends { error?: string }>(resposta: Response, fallback: string): Promise<T> {
@@ -62,8 +73,10 @@ export function PortalListasAgrovias({
   onAbrirColaborador: (id: string) => void;
   onBaixar: (caminho: string) => void;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const obraId = secao === "obras" ? obraIdDoCaminho(pathname) : null;
   const [plataformaId, setPlataformaId] = useState<string | null>(null);
-  const [obraId, setObraId] = useState<string | null>(null);
   const [detalhe, setDetalhe] = useState<ObraDetalhePortal | null>(null);
   const [documentosDisponiveis, setDocumentosDisponiveis] = useState(true);
   const [obraEstado, setObraEstado] = useState<"idle" | "carregando" | "ok" | "falha">("idle");
@@ -74,12 +87,11 @@ export function PortalListasAgrovias({
   const [situacao, setSituacao] = useState<SituacaoListaObraPortal>("");
   const listaRef = useRef<HTMLDivElement>(null);
   const rolagemRef = useRef(0);
+  const obraIdAnterior = useRef<string | null>(null);
+  const pedidoObra = useRef(0);
 
   useEffect(() => {
     setPlataformaId(null);
-    setObraId(null);
-    setDetalhe(null);
-    setObraEstado("idle");
   }, [secao]);
 
   useEffect(() => {
@@ -89,6 +101,46 @@ export function PortalListasAgrovias({
       setFiltrosAbertos(true);
     }
   }, []);
+
+  useEffect(() => {
+    const anterior = obraIdAnterior.current;
+    if (!anterior && obraId) {
+      rolagemRef.current = listaRef.current?.scrollTop ?? window.scrollY;
+    }
+    if (anterior && !obraId) {
+      requestAnimationFrame(() => {
+        if (listaRef.current) listaRef.current.scrollTop = rolagemRef.current;
+      });
+    }
+    obraIdAnterior.current = obraId;
+  }, [obraId]);
+
+  useEffect(() => {
+    if (!obraId) {
+      setDetalhe(null);
+      setObraEstado("idle");
+      setObraErro("");
+      setDocumentosDisponiveis(true);
+      return;
+    }
+    const pedido = ++pedidoObra.current;
+    setDetalhe(null);
+    setObraEstado("carregando");
+    setObraErro("");
+    setDocumentosDisponiveis(true);
+    void buscarDetalheObraPortal(obraId)
+      .then((resultado) => {
+        if (pedido !== pedidoObra.current) return;
+        setDetalhe(resultado.obra);
+        setDocumentosDisponiveis(resultado.documentosDisponiveis);
+        setObraEstado("ok");
+      })
+      .catch((falha: unknown) => {
+        if (pedido !== pedidoObra.current) return;
+        setObraEstado("falha");
+        setObraErro(falha instanceof Error ? falha.message : "Não foi possível carregar a obra.");
+      });
+  }, [obraId]);
 
   const plataforma = plataformas?.find((item) => item.id === plataformaId) ?? null;
   const filtrosAtivos = Number(Boolean(busca.trim())) + Number(Boolean(plataformaFiltro)) + Number(Boolean(situacao));
@@ -100,44 +152,27 @@ export function PortalListasAgrovias({
   });
 
   function abrirObra(id: string) {
-    rolagemRef.current = listaRef.current?.scrollTop ?? window.scrollY;
-    setObraId(id);
-    setDetalhe(null);
-    setObraEstado("carregando");
-    setObraErro("");
-    setDocumentosDisponiveis(true);
-    void buscarDetalheObraPortal(id)
-      .then((resultado) => {
-        setDetalhe(resultado.obra);
-        setDocumentosDisponiveis(resultado.documentosDisponiveis);
-        setObraEstado("ok");
-      })
-      .catch((falha: unknown) => {
-        setObraEstado("falha");
-        setObraErro(falha instanceof Error ? falha.message : "Não foi possível carregar a obra.");
-      });
+    setPlataformaId(null);
+    router.push(`/portal-agrovias/obras/${encodeURIComponent(id)}`);
   }
 
-  function fecharObra() {
-    setObraId(null);
-    setDetalhe(null);
-    setObraEstado("idle");
-    requestAnimationFrame(() => {
-      if (listaRef.current) listaRef.current.scrollTop = rolagemRef.current;
-    });
+  function voltarParaObras() {
+    router.push("/portal-agrovias/obras");
   }
 
-  useEffect(() => {
-    if (!obraId || fichaAberta) return;
-    function aoTeclar(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      fecharObra();
-    }
-    window.addEventListener("keydown", aoTeclar, true);
-    return () => window.removeEventListener("keydown", aoTeclar, true);
-  }, [obraId, fichaAberta]);
+  if (secao === "obras" && obraId) {
+    return (
+      <PaginaDetalheObraPortal
+        estado={obraEstado}
+        erro={obraErro}
+        detalhe={detalhe}
+        documentosDisponiveis={documentosDisponiveis}
+        onVoltar={voltarParaObras}
+        onColaborador={onAbrirColaborador}
+        onBaixar={onBaixar}
+      />
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -183,8 +218,8 @@ export function PortalListasAgrovias({
           title={plataforma.nome}
           subtitle={plataforma.situacao}
           onClose={() => setPlataformaId(null)}
-          closeOnEscape={!obraId && !fichaAberta}
-          closeOnOverlayClick={!obraId && !fichaAberta}
+          closeOnEscape={!fichaAberta}
+          closeOnOverlayClick={!fichaAberta}
         >
           <div className="space-y-4">
             {plataforma.linkAcesso ? (
@@ -234,19 +269,6 @@ export function PortalListasAgrovias({
             </div>
           </div>
         </Modal>
-      ) : null}
-
-      {obraId ? (
-        <PainelObraPortal
-          sobreModal={Boolean(plataforma)}
-          estado={obraEstado}
-          erro={obraErro}
-          detalhe={detalhe}
-          documentosDisponiveis={documentosDisponiveis}
-          onFechar={fecharObra}
-          onColaborador={onAbrirColaborador}
-          onBaixar={onBaixar}
-        />
       ) : null}
     </div>
   );
@@ -452,97 +474,137 @@ function FiltroObras({
   );
 }
 
-export function PainelObraPortal({
-  sobreModal,
+export function PaginaDetalheObraPortal({
   estado,
   erro,
   detalhe,
   documentosDisponiveis,
-  onFechar,
+  onVoltar,
   onColaborador,
   onBaixar,
 }: {
-  sobreModal: boolean;
   estado: "idle" | "carregando" | "ok" | "falha";
   erro: string;
   detalhe: ObraDetalhePortal | null;
   documentosDisponiveis: boolean;
-  onFechar: () => void;
+  onVoltar: () => void;
   onColaborador: (id: string) => void;
   onBaixar: (caminho: string) => void;
 }) {
   return (
-    <aside className={`fixed inset-0 ${sobreModal ? "z-[70]" : "z-40"} flex flex-col overflow-y-auto bg-white sidebar:inset-y-4 sidebar:left-auto sidebar:right-4 sidebar:w-[440px] sidebar:rounded-2xl sidebar:border sidebar:border-[#e8edf5] sidebar:shadow-xl`}>
-      <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[#e8edf5] bg-white px-4 py-4">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Obra</p>
-          <h2 className="truncate text-lg font-bold text-[#0b1f4d]">{detalhe?.nome ?? "Detalhes da obra"}</h2>
-        </div>
-        <button type="button" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-2xl text-[#0b1f4d] hover:bg-[#f8f6f1]" aria-label="Fechar obra" onClick={onFechar}>
-          ×
-        </button>
-      </header>
-      <div className="space-y-5 px-4 py-4">
-        {estado === "carregando" ? <p className="text-sm text-slate-500">Carregando obra…</p> : null}
-        {estado === "falha" ? <p className="text-sm text-rose-700">{erro}</p> : null}
+    <div className="w-full min-w-0 space-y-4">
+      <button
+        type="button"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-[#384393] hover:underline"
+        onClick={onVoltar}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12.5 4.5 7 10l5.5 5.5" />
+          <path d="M7.5 10h9" />
+        </svg>
+        Voltar para obras
+      </button>
+
+      <header className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white px-4 py-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)] sm:px-5">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Obra</p>
+        <h1 className="mt-1 break-words text-xl font-bold text-[#0b1f4d] sm:text-2xl">
+          {detalhe?.nome ?? (estado === "carregando" ? "Carregando obra…" : "Detalhes da obra")}
+        </h1>
         {estado === "ok" && detalhe ? (
-          <>
-            <section className="space-y-1 text-sm text-[#0b1f4d]">
-              <p>{detalhe.plataforma ?? "Sem plataforma"}</p>
-              <p className="text-slate-600">Início previsto: {dataTexto(detalhe.inicioPrevisto)}</p>
-              <p className="text-slate-600">
-                {detalhe.vinculados} vinculados · {detalhe.liberados} liberados ·{" "}
-                {detalhe.pendencias === 0 ? "Nenhuma pendência" : `${detalhe.pendencias} ${detalhe.pendencias === 1 ? "pendência" : "pendências"}`}
-              </p>
+          <div className="mt-3 grid gap-3 text-sm text-[#0b1f4d] sm:grid-cols-2 lg:grid-cols-5">
+            <p className="min-w-0 break-words sm:col-span-2 lg:col-span-1">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Plataforma</span>
+              {detalhe.plataforma ?? "Sem plataforma"}
+            </p>
+            <p className="min-w-0">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Início previsto</span>
+              {dataTexto(detalhe.inicioPrevisto)}
+            </p>
+            <p className="min-w-0">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Vinculados</span>
+              {detalhe.vinculados}
+            </p>
+            <p className="min-w-0">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Liberados</span>
+              {detalhe.liberados}
+            </p>
+            <p className="min-w-0">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Aguardando liberação</span>
+              {detalhe.pendencias === 0 ? "Nenhum" : detalhe.pendencias}
+            </p>
+          </div>
+        ) : null}
+      </header>
+
+      {estado === "carregando" ? <p className="text-sm text-slate-500">Carregando obra…</p> : null}
+      {estado === "falha" ? <p className="text-sm text-rose-700">{erro}</p> : null}
+
+      {estado === "ok" && detalhe ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ListaPessoas
+              titulo="Equipe atual"
+              periodos={detalhe.equipe}
+              vazio="Nenhum colaborador vinculado."
+              onColaborador={onColaborador}
+            />
+            <ListaPessoas
+              titulo="Histórico de alocações"
+              periodos={detalhe.historico}
+              vazio="Nenhuma alocação encerrada."
+              onColaborador={onColaborador}
+            />
+          </div>
+
+          {detalhe.requisitos.length > 0 ? (
+            <section className="rounded-2xl border border-[#e8edf5] bg-white p-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)] sm:p-5">
+              <h2 className="text-base font-bold text-[#0b1f4d]">Requisitos da obra</h2>
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                {detalhe.requisitos.map((requisito) => (
+                  <li key={requisito.id} className="min-w-0 rounded-xl border border-[#e8edf5] px-3 py-3 text-sm">
+                    <p className="break-words font-medium text-[#0b1f4d]">{requisito.titulo}</p>
+                    <p className="text-xs text-slate-600">
+                      {requisito.aplicacao} · {requisito.situacao}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Prazo: {dataTexto(requisito.prazo)} · Validade: {dataTexto(requisito.validade)} · Postagem:{" "}
+                      {dataTexto(requisito.postadoEm)}
+                    </p>
+                    {requisito.motivoRecusa ? (
+                      <p className="text-xs text-rose-700">Motivo da recusa: {requisito.motivoRecusa}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </section>
-            <ListaPessoas titulo="Equipe atual" periodos={detalhe.equipe} vazio="Nenhum colaborador vinculado." onColaborador={onColaborador} />
-            <ListaPessoas titulo="Histórico de alocações" periodos={detalhe.historico} vazio="Nenhuma alocação encerrada." onColaborador={onColaborador} />
-            <section>
-              <h3 className="text-sm font-semibold text-[#0b1f4d]">Requisitos</h3>
-              {detalhe.requisitos.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">Nenhum requisito nesta obra.</p>
-              ) : (
-                <ul className="mt-2 space-y-3">
-                  {detalhe.requisitos.map((requisito) => (
-                    <li key={requisito.id} className="rounded-xl border border-[#e8edf5] px-3 py-2 text-sm">
-                      <p className="font-medium text-[#0b1f4d]">{requisito.titulo}</p>
-                      <p className="text-xs text-slate-600">
-                        {requisito.aplicacao} · {requisito.situacao}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        Prazo: {dataTexto(requisito.prazo)} · Validade: {dataTexto(requisito.validade)} · Postagem: {dataTexto(requisito.postadoEm)}
-                      </p>
-                      {requisito.motivoRecusa ? (
-                        <p className="text-xs text-rose-700">Motivo da recusa: {requisito.motivoRecusa}</p>
-                      ) : null}
+          ) : null}
+
+          {documentosDisponiveis ? (
+            detalhe.documentos.length > 0 ? (
+              <section className="rounded-2xl border border-[#e8edf5] bg-white p-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)] sm:p-5">
+                <h2 className="text-base font-bold text-[#0b1f4d]">Documentos publicados</h2>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {detalhe.documentos.map((documento) => (
+                    <li key={documento.caminho} className="min-w-0">
+                      <button
+                        type="button"
+                        className="break-words text-left text-sm text-[#384393] underline"
+                        onClick={() => onBaixar(documento.caminho)}
+                      >
+                        {documento.nome}
+                      </button>
+                      <p className="text-xs text-slate-500">Publicado em {dataTexto(documento.publicadoEm)}</p>
                     </li>
                   ))}
                 </ul>
-              )}
-            </section>
-            {documentosDisponiveis ? (
-              detalhe.documentos.length > 0 ? (
-                <section>
-                  <h3 className="text-sm font-semibold text-[#0b1f4d]">Documentos publicados</h3>
-                  <ul className="mt-2 space-y-2">
-                    {detalhe.documentos.map((documento) => (
-                      <li key={documento.caminho}>
-                        <button type="button" className="text-left text-sm text-[#384393] underline" onClick={() => onBaixar(documento.caminho)}>
-                          {documento.nome}
-                        </button>
-                        <p className="text-xs text-slate-500">Publicado em {dataTexto(documento.publicadoEm)}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null
-            ) : (
-              <p className="text-sm text-rose-700">Não foi possível carregar os documentos publicados.</p>
-            )}
-          </>
-        ) : null}
-      </div>
-    </aside>
+              </section>
+            ) : null
+          ) : (
+            <p className="text-sm text-rose-700">Não foi possível carregar os documentos publicados.</p>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -558,14 +620,14 @@ function ListaPessoas({
   onColaborador: (id: string) => void;
 }) {
   return (
-    <section>
-      <h3 className="text-sm font-semibold text-[#0b1f4d]">{titulo}</h3>
+    <section className="min-w-0 rounded-2xl border border-[#e8edf5] bg-white p-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)] sm:p-5">
+      <h2 className="text-base font-bold text-[#0b1f4d]">{titulo}</h2>
       {periodos.length === 0 ? <p className="mt-2 text-sm text-slate-500">{vazio}</p> : null}
-      <ul className="mt-2 space-y-2">
+      <ul className="mt-3 grid gap-2">
         {periodos.map((periodo) => {
           const pessoa = periodo as ObraDetalhePortal["equipe"][number] & { podeAbrir?: boolean };
           return (
-            <li key={periodo.id}>
+            <li key={periodo.id} className="min-w-0">
               <button
                 type="button"
                 data-ficha-colaborador={periodo.colaboradorId}
@@ -573,8 +635,10 @@ function ListaPessoas({
                 disabled={pessoa.podeAbrir === false}
                 onClick={() => onColaborador(periodo.colaboradorId)}
               >
-                <span className="block font-medium text-[#0b1f4d]">{periodo.nome}</span>
-                <span className="block text-xs text-slate-500">{periodo.cargo || "Cargo não informado"} · {periodo.situacao}</span>
+                <span className="block break-words font-medium text-[#0b1f4d]">{periodo.nome}</span>
+                <span className="block break-words text-xs text-slate-500">
+                  {periodo.cargo || "Cargo não informado"} · {periodo.situacao}
+                </span>
                 <span className="block text-xs text-slate-600">
                   Início das atividades: {dataTexto(periodo.inicio)} · Fim das atividades: {dataTexto(periodo.fim)}
                 </span>
