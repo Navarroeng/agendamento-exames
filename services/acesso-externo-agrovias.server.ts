@@ -839,7 +839,8 @@ export async function fichaPortalAgrovias(
     id: colaborador.id,
     nome: colaborador.nome,
     cargo: colaborador.cargo,
-    cpfMascarado: colaborador.cpfMascarado,
+    cpf: colaborador.cpfDigits || null,
+    cpfDigits: colaborador.cpfDigits || null,
     dataNascimento: colaborador.dataNascimento ?? null,
     fotoUrl,
   };
