@@ -57,6 +57,17 @@ import {
   carregarExigenciasRhCliente,
   carregarExigenciasRhColaborador,
 } from "@/services/colaborador-exigencias-rh.server";
+import { montarAgendamentosListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
+import {
+  formatarEnderecoAtendimentoPortal,
+  linhasEnderecoAtendimentoPortal,
+  urlMapaEnderecoPortal,
+  type EnderecoClinicaPortal,
+} from "@/lib/portal-agrovias-agendamentos";
+import { collectExamesComPreparo } from "@/lib/exame-preparo";
+import { isAgendamentoCancelado } from "@/lib/contrato-agendamentos";
+import { formatHorarioDisplay } from "@/lib/format-datetime";
+import { labelDataPortal } from "@/lib/portal-agrovias-consulta";
 import {
   complementosFichaPortal,
   consultaPortalAgrovias,
@@ -74,6 +85,7 @@ export type SecaoPortalAgroviasApi =
   | "colaboradores"
   | "documentos"
   | "periodicos"
+  | "agendamentos"
   | "plataformas"
   | "obras";
 
@@ -250,9 +262,14 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   await fecharPeriodosSePreciso(admin, clienteId, hoje);
 
   const precisaRoster =
-    secao === "visao" || secao === "colaboradores" || secao === "plataformas" || secao === "obras";
+    secao === "visao" ||
+    secao === "colaboradores" ||
+    secao === "agendamentos" ||
+    secao === "plataformas" ||
+    secao === "obras";
   const precisaListas = secao === "visao" || secao === "colaboradores" || secao === "plataformas" || secao === "obras";
-  const precisaConsulta = secao === "visao" || secao === "documentos" || secao === "periodicos";
+  const precisaConsulta =
+    secao === "visao" || secao === "documentos" || secao === "periodicos" || secao === "agendamentos";
   const precisaVisaoExtra = secao === "visao";
   // Liberação por obra e pendências usam as exigências individuais de RH.
   const precisaDocumental = secao === "visao" || secao === "plataformas" || secao === "obras";
@@ -432,6 +449,20 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
       secao === "colaboradores" || secao === "visao" ? consultaColaboradores?.opcoes ?? null : undefined,
     documentosSst: secao === "documentos" || secao === "visao" ? consulta?.documentos ?? [] : undefined,
     periodicos: secao === "periodicos" || secao === "visao" ? consulta?.periodicos ?? [] : undefined,
+    agendamentosLista:
+      secao === "agendamentos"
+        ? consultaOk
+          ? montarAgendamentosListaPortal({
+              agendamentos: consulta?.agendamentos ?? [],
+              pessoas: colaboradores.map((linha) => ({
+                id: linha.id,
+                nome: linha.nome,
+                cpfDigits: linha.cpfDigits,
+              })),
+            })
+          : null
+        : undefined,
+    hoje: secao === "agendamentos" ? hoje : undefined,
     plataformas: secao === "plataformas" || secao === "obras" || secao === "visao" ? listas?.plataformas ?? null : undefined,
     obras: secao === "obras" || secao === "plataformas" || secao === "visao" ? listas?.obras ?? null : undefined,
     visao:
@@ -449,6 +480,117 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             agendamentos: consultaOk ? consulta?.agendamentos ?? null : null,
           })
         : undefined,
+  };
+}
+
+export async function detalheAgendamentoPortal(agendamentoId: string) {
+  const acesso = await resolverAcessoExternoAgrovias();
+  if (!acesso.ok) return acesso;
+  const id = agendamentoId.trim();
+  if (!id) return { ok: false as const, status: 400, error: "Agendamento não informado." };
+  const admin = createAdminClient();
+  const clienteId = acesso.acesso.clienteId;
+  const { data, error } = await admin
+    .from("agendamentos")
+    .select(
+      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, agendamento_exames(id, tipo_exame)"
+    )
+    .eq("id", id)
+    .eq("cliente_id", clienteId)
+    .maybeSingle();
+  if (error) {
+    console.error("[portal-agrovias] detalhe agendamento", error.message);
+    return { ok: false as const, status: 503, error: "Não foi possível abrir o agendamento." };
+  }
+  if (!data) return { ok: false as const, status: 404, error: "Agendamento não encontrado." };
+  const row = data as Record<string, unknown>;
+  if (isAgendamentoCancelado(row.status ? String(row.status) : null)) {
+    return { ok: false as const, status: 404, error: "Agendamento não encontrado." };
+  }
+  const clinicaNome = row.clinica_nome ? String(row.clinica_nome).trim() : "";
+  let enderecoFonte: EnderecoClinicaPortal | null = null;
+  if (clinicaNome) {
+    const [porFantasia, porRazao] = await Promise.all([
+      admin
+        .from("clinicas")
+        .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
+        .eq("nome_fantasia", clinicaNome)
+        .limit(1),
+      admin
+        .from("clinicas")
+        .select("nome_fantasia, razao_social, rua, numero, complemento, bairro, cidade, estado, cep")
+        .eq("razao_social", clinicaNome)
+        .limit(1),
+    ]);
+    const clinicaRow =
+      ((porFantasia.data ?? [])[0] as Record<string, unknown> | undefined) ??
+      ((porRazao.data ?? [])[0] as Record<string, unknown> | undefined) ??
+      null;
+    if (clinicaRow) {
+      enderecoFonte = {
+        rua: clinicaRow.rua ? String(clinicaRow.rua) : null,
+        numero: clinicaRow.numero ? String(clinicaRow.numero) : null,
+        complemento: clinicaRow.complemento ? String(clinicaRow.complemento) : null,
+        bairro: clinicaRow.bairro ? String(clinicaRow.bairro) : null,
+        cidade: clinicaRow.cidade ? String(clinicaRow.cidade) : null,
+        estado: clinicaRow.estado ? String(clinicaRow.estado) : null,
+        cep: clinicaRow.cep ? String(clinicaRow.cep) : null,
+      };
+    }
+  }
+  const examesBrutos = Array.isArray(row.agendamento_exames)
+    ? (row.agendamento_exames as Record<string, unknown>[])
+    : [];
+  const exames = examesBrutos
+    .map((exame) => ({
+      id: String(exame.id ?? ""),
+      nome: String(exame.tipo_exame ?? "").trim(),
+    }))
+    .filter((exame) => exame.id && exame.nome);
+  const { data: catalogo } = await admin.from("exames").select("id, nome, preparo").eq("ativo", true).limit(500);
+  const preparos = collectExamesComPreparo(
+    exames.map((exame) => ({ exame_id: "", tipo_exame: exame.nome })),
+    ((catalogo ?? []) as { id?: string; nome?: string; preparo?: string | null }[]).map((item) => ({
+      id: String(item.id ?? ""),
+      nome: String(item.nome ?? ""),
+      preparo: item.preparo ?? null,
+    })) as never
+  );
+  const endereco = formatarEnderecoAtendimentoPortal(enderecoFonte);
+  const dataIso = String(row.data_agendamento ?? "").trim().slice(0, 10);
+  const horarioBruto = row.horario ? String(row.horario).trim() : "";
+  const horarioLabel = horarioBruto ? formatHorarioDisplay(horarioBruto).slice(0, 5) || horarioBruto : null;
+  const colaboradores = await rosterDoCliente(clienteId);
+  const cpfDigits = String(row.colaborador_cpf ?? "").replace(/\D/g, "");
+  const nome = String(row.colaborador ?? "").trim();
+  const colaboradorId =
+    colaboradores.find((linha) => linha.cpfDigits === cpfDigits && cpfDigits.length === 11)?.id ??
+    (nome
+      ? colaboradores.filter((linha) => linha.nome.trim().toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR"))
+          .length === 1
+        ? colaboradores.find(
+            (linha) => linha.nome.trim().toLocaleLowerCase("pt-BR") === nome.toLocaleLowerCase("pt-BR")
+          )?.id ?? null
+        : null
+      : null);
+
+  return {
+    ok: true as const,
+    detalhe: {
+      id: String(row.id),
+      colaborador: nome || "Colaborador",
+      colaboradorId,
+      dataIso: /^\d{4}-\d{2}-\d{2}$/.test(dataIso) ? dataIso : null,
+      dataLabel: /^\d{4}-\d{2}-\d{2}$/.test(dataIso) ? labelDataPortal(dataIso) : null,
+      horarioLabel,
+      tipoExame: String(row.aso ?? "").trim() || "Exame",
+      clinica: clinicaNome || null,
+      endereco,
+      enderecoLinhas: linhasEnderecoAtendimentoPortal(enderecoFonte),
+      mapaUrl: urlMapaEnderecoPortal(endereco),
+      exames,
+      preparos,
+    },
   };
 }
 

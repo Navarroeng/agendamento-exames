@@ -7,6 +7,7 @@ export type SecaoPortalAgrovias =
   | "colaboradores"
   | "documentos"
   | "periodicos"
+  | "agendamentos"
   | "plataformas"
   | "obras";
 

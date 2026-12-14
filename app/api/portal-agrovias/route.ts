@@ -12,6 +12,7 @@ const SECOES = new Set<SecaoPortalAgroviasApi>([
   "colaboradores",
   "documentos",
   "periodicos",
+  "agendamentos",
   "plataformas",
   "obras",
 ]);

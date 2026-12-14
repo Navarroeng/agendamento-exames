@@ -77,10 +77,8 @@ function quantidade(total: number, um: string, varios: string): string {
 }
 
 function horarioExame(exame: ExameVisao): string {
-  if (exame.situacao === "Agendado" && exame.horario) {
-    return exame.horario.replace(":", "h");
-  }
-  return "Horário a definir";
+  if (exame.horario) return exame.horario.replace(":", "h");
+  return "Não informado";
 }
 
 function CabecalhoDiaExames({ data, quantidadeAgendamentos }: { data: string; quantidadeAgendamentos: number }) {
@@ -137,11 +135,7 @@ function ListaProximosExames({
                   <span className="break-words text-sm font-semibold text-[#101D4A]">{exame.colaborador}</span>
                 )}
                 <p className="break-words text-sm text-slate-500">{exame.tipoExame}</p>
-                <p className="text-sm text-[#101D4A]">
-                  {horarioExame(exame)}
-                  {" · "}
-                  {exame.situacao}
-                </p>
+                <p className="text-sm text-[#101D4A]">{horarioExame(exame)}</p>
               </li>
             ))}
           </ul>
@@ -222,11 +216,9 @@ export function PortalVisaoGeral({
         <section className={CARTAO}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#101D4A]">Próximos exames</h2>
-            {exames && exames.length > LIMITE ? (
-              <Link href="/portal-agrovias/periodicos" className="text-sm font-semibold text-[#C4A15A]">
-                Ver todos
-              </Link>
-            ) : null}
+            <Link href="/portal-agrovias/agendamentos" className="text-sm font-semibold text-[#C4A15A]">
+              Ver todos os agendamentos
+            </Link>
           </div>
           {exames === null ? (
             <p className="mt-3 text-sm text-rose-700">Não foi possível carregar os exames.</p>

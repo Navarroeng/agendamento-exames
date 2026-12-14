@@ -348,7 +348,6 @@ assert.deepEqual(
   [
     ["Ana Lima", "Agendado", "2026-12-09", "09:00", "c1"],
     ["Visitante", "Agendado", "2026-12-10", "14:30", null],
-    ["Bruno Souza", "Programado", "2026-12-15", null, "c2"],
   ]
 );
 
@@ -398,15 +397,22 @@ assert.doesNotMatch(visaoUi, /Vencimentos em 30 dias/);
 assert.doesNotMatch(visaoUi, /Dados ilustrativos/);
 assert.match(menu, /label: "Visão geral"/);
 assert.match(menu, /href: "\/portal-agrovias\/colaboradores"/);
+assert.match(menu, /label: "Agendamentos"/);
+assert.match(menu, /href: "\/portal-agrovias\/agendamentos"/);
 assert.match(layout, /PortalAgroviasPage/);
 assert.match(servidor, /consultarDocumentosRhVisao/);
 assert.match(servidor, /listarDocumentosPendentesPortal/);
+assert.match(servidor, /montarAgendamentosListaPortal/);
+assert.match(servidor, /detalheAgendamentoPortal/);
 assert.match(visaoUi, /ModalDocumentosPendentes/);
 assert.match(visaoUi, /Documentos pendentes/);
 assert.match(visaoUi, /Próximos exames/);
 assert.match(visaoUi, /agruparExamesVisaoPorData/);
+assert.match(visaoUi, /Ver todos os agendamentos/);
+assert.match(visaoUi, /\/portal-agrovias\/agendamentos/);
 assert.match(visaoUi, /Ver mais/);
 assert.doesNotMatch(visaoUi, /CaixaData/);
+assert.doesNotMatch(visaoUi, /exame\.situacao/);
 assert.match(visaoUi, /Equipe por obra/);
 assert.match(visaoUi, /quantidade\(obra\.vinculados/);
 assert.match(visaoUi, /quantidade\(obra\.liberados/);
@@ -414,5 +420,7 @@ assert.doesNotMatch(visaoUi, /obra\.aguardando/);
 assert.doesNotMatch(visaoUi, /aguardando liberação/);
 assert.match(visaoUi, /sidebar:grid-cols-2/);
 assert.doesNotMatch(visaoUi, /Pendências para acompanhar/);
+assert.match(pagina, /secao === "agendamentos"/);
+assert.match(pagina, /PortalAgendamentosLista/);
 
 console.log("portal visao ok");

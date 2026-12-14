@@ -292,27 +292,16 @@ function montarExames(params: {
   agendamentos: readonly AgendamentoFontePortal[];
   pessoas: ReturnType<typeof indicePessoas>;
 }): ExameVisao[] {
-  const ocupados = new Set(
-    params.periodicos.flatMap((linha) => (linha.agendamentoId ? [linha.agendamentoId] : []))
-  );
+  // Mesma base da página Agendamentos: só registros cadastrados (não programados).
+  void params.periodicos;
+  const vistos = new Set<string>();
   const linhas: ExameVisao[] = [];
-  for (const periodico of params.periodicos) {
-    const data = dataIso(periodico.situacao === "Agendado" ? periodico.data : periodico.previsao);
-    if (!data || data < params.hoje) continue;
-    linhas.push({
-      id: `pf:${periodico.id}`,
-      colaborador: periodico.colaborador.trim() || "Colaborador",
-      colaboradorId: params.pessoas.resolver(periodico.colaboradorCpf, periodico.colaborador),
-      tipoExame: periodico.tipoExame.trim() || "Exame",
-      situacao: periodico.situacao,
-      data,
-      horario: periodico.situacao === "Agendado" ? horarioCurto(periodico.horario) : null,
-    });
-  }
   for (const agendamento of params.agendamentos) {
-    if (ocupados.has(agendamento.id) || isAgendamentoCancelado(agendamento.status)) continue;
+    if (!agendamento.id || vistos.has(agendamento.id)) continue;
+    if (isAgendamentoCancelado(agendamento.status)) continue;
     const data = dataIso(agendamento.data);
     if (!data || data < params.hoje) continue;
+    vistos.add(agendamento.id);
     linhas.push({
       id: `ag:${agendamento.id}`,
       colaborador: agendamento.colaborador?.trim() || "Colaborador",
@@ -392,10 +381,10 @@ export function montarVisaoPortal(params: {
         })
       : null;
   const exames =
-    params.periodicos !== null && params.agendamentos !== null
+    params.agendamentos !== null
       ? montarExames({
           hoje: params.hoje,
-          periodicos: params.periodicos,
+          periodicos: params.periodicos ?? [],
           agendamentos: params.agendamentos,
           pessoas,
         })
