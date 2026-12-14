@@ -14,10 +14,11 @@ import {
 } from "@/lib/portal-agrovias-visao";
 import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocumentosPendentes";
 
-const CARTAO = "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
+const CARTAO =
+  "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
 const LIMITE = 5;
 const GRADE_EXAMES =
-  "grid grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] items-center gap-x-3";
+  "grid grid-cols-[minmax(0,1.55fr)_minmax(6rem,0.9fr)_4.5rem] items-center gap-x-3";
 
 function CartaoIndicador({
   icone,
@@ -115,7 +116,7 @@ function NomeColaboradorExame({
   onAbrirPessoa: (id: string, aba: AbaVisao) => void;
 }) {
   const classe =
-    "min-w-0 break-words text-left text-sm font-medium leading-snug text-[#101D4A] @[20rem]:line-clamp-2";
+    "min-w-0 break-words text-left text-sm font-semibold leading-snug text-[#101D4A] @[20rem]:line-clamp-2";
   if (exame.colaboradorId) {
     return (
       <button
@@ -170,12 +171,12 @@ function ListaProximosExames({
             {grupo.exames.map((exame) => (
               <li
                 key={exame.id}
-                className="flex min-h-[44px] flex-col justify-center gap-0.5 px-3 py-2 @[20rem]:grid @[20rem]:grid-cols-[minmax(0,1.4fr)_minmax(5.5rem,0.85fr)_4.75rem] @[20rem]:items-center @[20rem]:gap-x-3"
+                className="flex min-h-[46px] flex-col justify-center gap-0.5 px-3 py-2 @[20rem]:grid @[20rem]:grid-cols-[minmax(0,1.55fr)_minmax(6rem,0.9fr)_4.5rem] @[20rem]:items-center @[20rem]:gap-x-3"
               >
                 <NomeColaboradorExame exame={exame} onAbrirPessoa={onAbrirPessoa} />
                 <div className="flex min-w-0 items-baseline justify-between gap-3 @[20rem]:contents">
                   <p className="min-w-0 break-words text-sm leading-snug text-slate-500">{exame.tipoExame}</p>
-                  <p className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums text-[#101D4A] @[20rem]:text-right">
+                  <p className="shrink-0 whitespace-nowrap text-sm font-bold tabular-nums text-[#101D4A] @[20rem]:text-right">
                     {horarioExame(exame)}
                   </p>
                 </div>
@@ -193,6 +194,33 @@ function ListaProximosExames({
           Ver mais ({quantidade(ocultos, "agendamento", "agendamentos")})
         </button>
       ) : null}
+    </div>
+  );
+}
+
+function BlocoMetricaObra({
+  valor,
+  rotuloUm,
+  rotuloVarios,
+  tom,
+}: {
+  valor: number;
+  rotuloUm: string;
+  rotuloVarios: string;
+  tom: "azul" | "neutro" | "verde";
+}) {
+  const fundo =
+    tom === "azul"
+      ? "bg-[#EEF3FB] text-[#101D4A]"
+      : tom === "verde"
+        ? "bg-[#EAF6EF] text-[#14532D]"
+        : "bg-[#F4F6F9] text-[#334155]";
+  return (
+    <div className={`min-w-0 flex-1 rounded-xl px-3 py-2 ${fundo}`}>
+      <p className="text-lg font-bold leading-none tabular-nums">{valor}</p>
+      <p className="mt-1 text-[11px] font-medium leading-tight opacity-80">
+        {valor === 1 ? rotuloUm : rotuloVarios}
+      </p>
     </div>
   );
 }
@@ -255,13 +283,16 @@ export function PortalVisaoGeral({
           onTentarNovamente={onAtualizarVisao}
         />
       </div>
-      <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section className={CARTAO}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#101D4A]">Próximos exames</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <NavIcon iconKey="calendar" size={18} className="shrink-0 text-[#C4A15A]" />
+              <h2 className="text-base font-bold text-[#101D4A]">Próximos exames</h2>
+            </div>
             <Link
               href="/portal-agrovias/agendamentos"
-              className="inline-flex items-center gap-1 text-sm font-semibold text-[#C4A15A] hover:underline"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-[#B8893D] hover:text-[#9A722F] hover:underline"
             >
               Ver todos os agendamentos
               <span aria-hidden="true" className="text-xs font-bold">
@@ -279,9 +310,15 @@ export function PortalVisaoGeral({
         </section>
         <section className={CARTAO}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#101D4A]">Equipe por obra</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <NavIcon iconKey="building" size={18} className="shrink-0 text-[#C4A15A]" />
+              <h2 className="text-base font-bold text-[#101D4A]">Equipe por obra</h2>
+            </div>
             {obras && obras.length > LIMITE ? (
-              <Link href="/portal-agrovias/obras" className="text-sm font-semibold text-[#C4A15A]">
+              <Link
+                href="/portal-agrovias/obras"
+                className="text-sm font-semibold text-[#B8893D] hover:text-[#9A722F] hover:underline"
+              >
                 Ver todas as obras
               </Link>
             ) : null}
@@ -291,24 +328,35 @@ export function PortalVisaoGeral({
           ) : obras.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">Nenhuma obra com equipe vinculada.</p>
           ) : (
-            <ul className="mt-2 divide-y divide-[#E6EAF2]">
+            <ul className="mt-3 divide-y divide-[#E6EAF2]">
               {obras.slice(0, LIMITE).map((obra) => (
-                <li key={obra.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <p className="break-words text-sm font-bold uppercase tracking-wide text-[#101D4A]">{obra.nome}</p>
-                    <p className="break-words text-sm text-slate-500">{obra.plataforma}</p>
-                    <p className="mt-1 break-words text-sm text-[#101D4A]">
-                      {quantidade(obra.vinculados, "vinculado", "vinculados")}
-                      {" · "}
-                      {quantidade(obra.liberados, "liberado", "liberados")}
-                    </p>
+                <li key={obra.id} className="space-y-2.5 py-3 first:pt-1 last:pb-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-bold leading-snug text-[#101D4A]">{obra.nome}</p>
+                      <p className="mt-0.5 break-words text-xs text-slate-500">{obra.plataforma}</p>
+                    </div>
+                    <Link
+                      href={`/portal-agrovias/obras/${encodeURIComponent(obra.id)}`}
+                      className="shrink-0 text-sm font-semibold text-[#B8893D] hover:text-[#9A722F] hover:underline"
+                    >
+                      Ver obra →
+                    </Link>
                   </div>
-                  <Link
-                    href={`/portal-agrovias/obras/${encodeURIComponent(obra.id)}`}
-                    className="shrink-0 text-sm font-semibold text-[#C4A15A]"
-                  >
-                    Ver obra →
-                  </Link>
+                  <div className="flex gap-2">
+                    <BlocoMetricaObra
+                      valor={obra.vinculados}
+                      rotuloUm="vinculado"
+                      rotuloVarios="vinculados"
+                      tom="azul"
+                    />
+                    <BlocoMetricaObra
+                      valor={obra.liberados}
+                      rotuloUm="liberado"
+                      rotuloVarios="liberados"
+                      tom={obra.liberados > 0 ? "verde" : "neutro"}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
