@@ -511,8 +511,8 @@ export function PaginaDetalheObraPortal({
           {detalhe?.nome ?? (estado === "carregando" ? "Carregando obra…" : "Detalhes da obra")}
         </h1>
         {estado === "ok" && detalhe ? (
-          <div className="mt-3 grid gap-3 text-sm text-[#0b1f4d] sm:grid-cols-2 lg:grid-cols-5">
-            <p className="min-w-0 break-words sm:col-span-2 lg:col-span-1">
+          <div className="mt-3 grid gap-3 text-sm text-[#0b1f4d] sm:grid-cols-2 lg:grid-cols-4">
+            <p className="min-w-0 break-words">
               <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Plataforma</span>
               {detalhe.plataforma ?? "Sem plataforma"}
             </p>
@@ -527,10 +527,6 @@ export function PaginaDetalheObraPortal({
             <p className="min-w-0">
               <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Liberados</span>
               {detalhe.liberados}
-            </p>
-            <p className="min-w-0">
-              <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Aguardando liberação</span>
-              {detalhe.pendencias === 0 ? "Nenhum" : detalhe.pendencias}
             </p>
           </div>
         ) : null}
