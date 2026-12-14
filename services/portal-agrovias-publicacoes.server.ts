@@ -333,6 +333,7 @@ function mapAgendamento(row: Record<string, unknown>): AgendamentoFontePortal {
     status: row.status ? String(row.status) : null,
     data: iso(row.data_agendamento),
     horario: row.horario ? String(row.horario) : null,
+    clinicaNome: row.clinica_nome ? String(row.clinica_nome) : null,
     envioEsocial: row.envio_esocial as boolean | string | null,
     dataEnvioEsocial: iso(row.data_envio_esocial),
     esocialRecibo: row.esocial_recibo ? String(row.esocial_recibo) : null,

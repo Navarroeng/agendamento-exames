@@ -23,7 +23,9 @@ import type { AtendimentoFichaPortal } from "@/lib/portal-agrovias-agendamentos"
 import { resultadoUrlRh, type EnvioDocumentoRh, type ResultadoUrlRh } from "@/lib/documentos-rh";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { PortalVisaoGeral } from "@/components/portal-agrovias/PortalVisaoGeral";
+import { PortalAgendamentosLista } from "@/components/portal-agrovias/PortalAgendamentosLista";
 import type { VisaoPortalAgrovias } from "@/lib/portal-agrovias-visao";
+import type { AgendamentoListaPortal } from "@/lib/portal-agrovias-agendamentos-lista";
 import {
   filtrarPeriodicosPortal,
   labelDataPortal,
@@ -158,6 +160,8 @@ type PayloadSecao = {
   opcoesColaboradores?: OpcoesFiltroColaboradorPortal | null;
   documentosSst?: DocumentoSst[];
   periodicos?: PeriodicoPortal[];
+  agendamentosLista?: AgendamentoListaPortal[] | null;
+  hoje?: string;
   plataformas?: PlataformaListaPortal[] | null;
   obras?: ObraListaPortal[] | null;
   visao?: VisaoPortalAgrovias | null;
@@ -165,13 +169,21 @@ type PayloadSecao = {
 };
 
 type Aba = "obras" | "agendamentos" | "cursos" | "rh" | "asos" | "esocial";
-type Secao = "visao" | "colaboradores" | "documentos" | "periodicos" | "plataformas" | "obras";
+type Secao =
+  | "visao"
+  | "colaboradores"
+  | "documentos"
+  | "periodicos"
+  | "agendamentos"
+  | "plataformas"
+  | "obras";
 
 const TITULOS: Record<Secao, string> = {
   visao: "Visão geral",
   colaboradores: "Colaboradores",
   documentos: "Documentos SST",
   periodicos: "Periódicos futuros",
+  agendamentos: "Agendamentos",
   plataformas: "Plataformas",
   obras: "Obras",
 };
@@ -189,6 +201,7 @@ function secaoDoCaminho(pathname: string): Secao {
   if (pathname.startsWith("/portal-agrovias/colaboradores")) return "colaboradores";
   if (pathname.startsWith("/portal-agrovias/documentos")) return "documentos";
   if (pathname.startsWith("/portal-agrovias/periodicos")) return "periodicos";
+  if (pathname.startsWith("/portal-agrovias/agendamentos")) return "agendamentos";
   if (pathname.startsWith("/portal-agrovias/plataformas")) return "plataformas";
   if (pathname.startsWith("/portal-agrovias/obras")) return "obras";
   return "visao";
@@ -199,6 +212,8 @@ export function PortalAgroviasPage() {
   const [opcoesColaboradores, setOpcoesColaboradores] = useState<OpcoesFiltroColaboradorPortal | null>(null);
   const [documentosSst, setDocumentosSst] = useState<DocumentoSst[]>([]);
   const [periodicos, setPeriodicos] = useState<PeriodicoPortal[]>([]);
+  const [agendamentosLista, setAgendamentosLista] = useState<AgendamentoListaPortal[] | null>(null);
+  const [hojeAgendamentos, setHojeAgendamentos] = useState("");
   const [plataformas, setPlataformas] = useState<PlataformaListaPortal[] | null>(null);
   const [obras, setObras] = useState<ObraListaPortal[] | null>(null);
   const [visao, setVisao] = useState<VisaoPortalAgrovias | null>(null);
@@ -244,6 +259,8 @@ export function PortalAgroviasPage() {
     if (json.opcoesColaboradores !== undefined) setOpcoesColaboradores(json.opcoesColaboradores ?? null);
     if (json.documentosSst !== undefined) setDocumentosSst(json.documentosSst ?? []);
     if (json.periodicos !== undefined) setPeriodicos(json.periodicos ?? []);
+    if (json.agendamentosLista !== undefined) setAgendamentosLista(json.agendamentosLista ?? null);
+    if (json.hoje !== undefined) setHojeAgendamentos(json.hoje ?? "");
     if (json.plataformas !== undefined) setPlataformas(json.plataformas ?? null);
     if (json.obras !== undefined) setObras(json.obras ?? null);
     if (json.visao !== undefined) setVisao(json.visao ?? null);
@@ -648,7 +665,7 @@ export function PortalAgroviasPage() {
     <>
       <CabecalhoPortalAgrovias />
       <div className="px-4 pb-8 pt-4 sidebar:px-6">
-        {erro ? <p className="mb-3 text-sm text-rose-700">{erro}</p> : null}
+        {erro && secao !== "agendamentos" ? <p className="mb-3 text-sm text-rose-700">{erro}</p> : null}
         {secao === "documentos" ? (
           <PainelDocumentos documentos={documentosSst} onBaixar={(id) => void baixarPublicacao(`/api/portal-agrovias/sst?id=${encodeURIComponent(id)}`)} />
         ) : null}
@@ -662,6 +679,41 @@ export function PortalAgroviasPage() {
             onMes={setMesPeriodico}
             onSituacao={setSituacaoPeriodico}
           />
+        ) : null}
+        {secao === "agendamentos" ? (
+          <>
+            <PortalAgendamentosLista
+              carregando={carregando}
+              erro={erro}
+              linhas={agendamentosLista}
+              hoje={hojeAgendamentos || visao?.hoje || ""}
+              onTentarNovamente={() => {
+                if (chaveSessao) invalidarSecoesCachePortal(chaveSessao, ["agendamentos"]);
+                secoesProntas.current.agendamentos = false;
+                void carregarLista("agendamentos", () => true, true).catch(() => undefined);
+              }}
+              onAbrirColaborador={(id) => void abrir(id, { aba: "agendamentos" })}
+            />
+            <FichaPortalColaborador
+              aberta={Boolean(fichaId)}
+              modal
+              ficha={fichaVisivel}
+              tituloId={tituloId}
+              fecharRef={fecharRef}
+              fechar={fechar}
+              aba={aba}
+              setAba={(proxima) => void trocarAbaFicha(proxima)}
+              carregandoAba={carregandoAba}
+              abaPronta={Boolean(abasCarregadas[aba])}
+              erroAba={errosAba[aba] ?? null}
+              onTentarNovamente={() => void tentarNovamenteAba()}
+              onAbrirArquivo={abrirArquivo}
+              onEnviar={enviarRh}
+              onRemover={removerRh}
+              onBaixarAso={(id) => void baixarPublicacao(`/api/portal-agrovias/aso?id=${encodeURIComponent(id)}`)}
+              className=""
+            />
+          </>
         ) : null}
         {secao === "plataformas" || secao === "obras" ? (
           <PortalListasAgrovias
