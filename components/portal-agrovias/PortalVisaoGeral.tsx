@@ -212,8 +212,6 @@ export function PortalVisaoGeral({
                       {quantidade(obra.vinculados, "vinculado", "vinculados")}
                       {" · "}
                       {quantidade(obra.liberados, "liberado", "liberados")}
-                      {" · "}
-                      {quantidade(obra.aguardando, "aguardando liberação", "aguardando liberação")}
                     </p>
                   </div>
                   <Link
