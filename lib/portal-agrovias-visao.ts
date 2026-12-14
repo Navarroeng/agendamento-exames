@@ -3,16 +3,17 @@ import { normalizeCpfDigits } from "@/lib/cpf";
 import { formatHorarioDisplay } from "@/lib/format-datetime";
 import {
   alocacaoEmAndamento,
-  liberacoesVigentes,
-  requisitoVenceNaJanela,
   type AlocacaoRegistro,
-  type LiberacaoRegistro,
   type ObraRegistro,
   type PlataformaRegistro,
   type RequisitoRegistro,
   type TipoRequisito,
 } from "@/lib/gestao-plataformas";
 import type { AgendamentoFontePortal, PeriodicoPortal } from "@/lib/portal-agrovias-consulta";
+import {
+  contagemEquipeObraDocumental,
+  type EstadoConfigExigenciasRh,
+} from "@/lib/colaborador-exigencias-rh";
 import {
   montarPendenciasCategoriasRh,
   montarPendenciasRequisitosDocumentais,
@@ -70,26 +71,17 @@ export type ObraEquipeVisao = {
   aguardando: number;
 };
 
-export type VencimentoVisao = {
-  id: string;
-  titulo: string;
-  contexto: string;
-  validade: string;
-  colaboradorId: string | null;
-  obraId: string | null;
-  aba: AbaVisao | null;
-};
-
 export type VisaoPortalAgrovias = {
   hoje: string;
   colaboradoresAtivos: number | null;
+  /** Total de obras cadastradas (não excluídas) da empresa. */
+  obrasCadastradas: number | null;
+  /** Alias de obrasCadastradas (compatibilidade com payload antigo). */
   obrasAndamento: number | null;
   documentosPendentes: number | null;
-  vencimentos30: number | null;
   pendencias: PendenciaVisao[] | null;
   exames: ExameVisao[] | null;
   obras: ObraEquipeVisao[] | null;
-  vencimentos: VencimentoVisao[] | null;
 };
 
 function textoComparavel(valor: string): string {
@@ -156,24 +148,16 @@ function indicePessoas(pessoas: readonly PessoaVisaoFonte[]) {
   };
 }
 
-function equipeAtual(
-  obraId: string,
-  alocacoes: readonly AlocacaoRegistro[],
-  liberacoes: readonly LiberacaoRegistro[],
-  hoje: string
-): { vinculados: number; liberados: number; aguardando: number } {
-  const atuais = alocacoes.filter(
-    (alocacao) => alocacao.obraId === obraId && alocacaoEmAndamento(alocacao, hoje)
-  );
-  const pessoas = new Set(atuais.map((alocacao) => alocacao.colaboradorId));
-  const liberados = liberacoesVigentes({ liberacoes, alocacoes: atuais }).filter(
-    (liberacao) => liberacao.obraId === obraId && pessoas.has(liberacao.colaboradorId)
-  ).length;
-  return {
-    vinculados: pessoas.size,
-    liberados,
-    aguardando: Math.max(0, pessoas.size - liberados),
-  };
+function indexarDocumentosPorColaborador(
+  documentos: readonly DocumentoRhVisaoFonte[]
+): Map<string, DocumentoRhVisaoFonte[]> {
+  const mapa = new Map<string, DocumentoRhVisaoFonte[]>();
+  for (const doc of documentos) {
+    const lista = mapa.get(doc.colaboradorId) ?? [];
+    lista.push(doc);
+    mapa.set(doc.colaboradorId, lista);
+  }
+  return mapa;
 }
 
 function montarPendencias(params: {
@@ -183,6 +167,7 @@ function montarPendencias(params: {
   colaboradores: readonly PessoaVisaoFonte[];
   obras: readonly ObraRegistro[] | null;
   pessoas: ReturnType<typeof indicePessoas>;
+  estadoExigencias: EstadoConfigExigenciasRh;
 }): PendenciaVisao[] {
   const obras = new Map((params.obras ?? []).map((obra) => [obra.id, obra.nome]));
   const linhas: { item: PendenciaVisao; grupo: number; data: string }[] = [];
@@ -196,6 +181,7 @@ function montarPendencias(params: {
       cpfDigits: pessoa.cpfDigits,
     })),
     documentosRh: params.documentosRh,
+    estadoExigencias: params.estadoExigencias,
   });
   const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
   const solicitacoes = montarPendenciasSolicitacoesAvulsas(params.documentosRh, cobertas);
@@ -258,53 +244,6 @@ function montarPendencias(params: {
 }
 
 
-function montarVencimentos(params: {
-  hoje: string;
-  requisitos: readonly RequisitoRegistro[];
-  certificados: readonly CertificadoVisaoFonte[];
-  obras: readonly ObraRegistro[] | null;
-  pessoas: ReturnType<typeof indicePessoas>;
-}): VencimentoVisao[] {
-  const obras = new Map((params.obras ?? []).map((obra) => [obra.id, obra.nome]));
-  const certificadosJaContados = new Set(
-    params.requisitos.flatMap((requisito) =>
-      requisito.certificadoId && requisitoVenceNaJanela(requisito, params.hoje) ? [requisito.certificadoId] : []
-    )
-  );
-  const linhas: VencimentoVisao[] = [];
-  for (const requisito of params.requisitos) {
-    if (!requisitoVenceNaJanela(requisito, params.hoje) || !requisito.validade) continue;
-    linhas.push({
-      id: `req:${requisito.id}`,
-      titulo: requisito.titulo,
-      contexto: requisito.colaboradorId
-        ? params.pessoas.nome(requisito.colaboradorId)
-        : obras.get(requisito.obraId) ?? "Obra",
-      validade: requisito.validade,
-      colaboradorId: requisito.colaboradorId,
-      obraId: requisito.obraId,
-      aba: abaDoTipo(requisito.tipo, requisito.colaboradorId),
-    });
-  }
-  for (const certificado of params.certificados) {
-    if (certificadosJaContados.has(certificado.id)) continue;
-    const validade = dataIso(certificado.validade);
-    if (!validade || !requisitoVenceNaJanela({ validade }, params.hoje)) continue;
-    linhas.push({
-      id: `cert:${certificado.id}`,
-      titulo: certificado.cursoNome.trim() || "Curso",
-      contexto: params.pessoas.nome(certificado.colaboradorId),
-      validade,
-      colaboradorId: certificado.colaboradorId,
-      obraId: null,
-      aba: "cursos",
-    });
-  }
-  return linhas.sort(
-    (a, b) => a.validade.localeCompare(b.validade) || a.titulo.localeCompare(b.titulo, "pt-BR") || a.id.localeCompare(b.id)
-  );
-}
-
 function montarExames(params: {
   hoje: string;
   periodicos: readonly PeriodicoPortal[];
@@ -361,25 +300,30 @@ export function montarVisaoPortal(params: {
   obras: readonly ObraRegistro[] | null;
   plataformas: readonly PlataformaRegistro[] | null;
   alocacoes: readonly AlocacaoRegistro[] | null;
-  liberacoes: readonly LiberacaoRegistro[] | null;
   requisitos: readonly RequisitoRegistro[] | null;
   documentosRh: readonly DocumentoRhVisaoFonte[] | null;
-  certificados: readonly CertificadoVisaoFonte[] | null;
+  estadoExigencias: EstadoConfigExigenciasRh;
   periodicos: readonly PeriodicoPortal[] | null;
   agendamentos: readonly AgendamentoFontePortal[] | null;
 }): VisaoPortalAgrovias {
   const pessoas = indicePessoas(params.colaboradores ?? []);
   const alocacoes = params.alocacoes;
-  const liberacoes = params.liberacoes;
   const obrasFonte = params.obras;
+  const docsPorColaborador = indexarDocumentosPorColaborador(params.documentosRh ?? []);
   const obras =
-    obrasFonte !== null && alocacoes !== null && liberacoes !== null
+    obrasFonte !== null && alocacoes !== null && params.documentosRh !== null
       ? obrasFonte
           .flatMap((obra) => {
             if (!alocacoes.some((alocacao) => alocacao.obraId === obra.id && alocacaoEmAndamento(alocacao, params.hoje))) {
               return [];
             }
-            const equipe = equipeAtual(obra.id, alocacoes, liberacoes, params.hoje);
+            const equipe = contagemEquipeObraDocumental({
+              obraId: obra.id,
+              alocacoes,
+              hoje: params.hoje,
+              estadoExigencias: params.estadoExigencias,
+              documentosPorColaborador: docsPorColaborador,
+            });
             return [{
               id: obra.id,
               nome: obra.nome,
@@ -391,8 +335,12 @@ export function montarVisaoPortal(params: {
           })
           .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id))
       : null;
+  const configOk = params.estadoExigencias.status === "ok";
   const pendencias =
-    params.requisitos !== null && params.documentosRh !== null && params.colaboradores !== null
+    params.requisitos !== null &&
+    params.documentosRh !== null &&
+    params.colaboradores !== null &&
+    configOk
       ? montarPendencias({
           hoje: params.hoje,
           requisitos: params.requisitos,
@@ -400,16 +348,7 @@ export function montarVisaoPortal(params: {
           colaboradores: params.colaboradores,
           obras: params.obras,
           pessoas,
-        })
-      : null;
-  const vencimentos =
-    params.requisitos !== null && params.certificados !== null
-      ? montarVencimentos({
-          hoje: params.hoje,
-          requisitos: params.requisitos,
-          certificados: params.certificados,
-          obras: params.obras,
-          pessoas,
+          estadoExigencias: params.estadoExigencias,
         })
       : null;
   const exames =
@@ -421,17 +360,17 @@ export function montarVisaoPortal(params: {
           pessoas,
         })
       : null;
+  const obrasCadastradas = obrasFonte ? obrasFonte.length : null;
   return {
     hoje: params.hoje,
     colaboradoresAtivos: params.colaboradores
       ? new Set(params.colaboradores.filter((pessoa) => pessoa.situacao === "ativo").map((pessoa) => pessoa.id)).size
       : null,
-    obrasAndamento: obras ? obras.length : null,
+    obrasCadastradas,
+    obrasAndamento: obrasCadastradas,
     documentosPendentes: pendencias ? pendencias.length : null,
-    vencimentos30: vencimentos ? vencimentos.length : null,
     pendencias,
     exames,
     obras,
-    vencimentos,
   };
 }

@@ -64,6 +64,7 @@ import {
   type SituacaoRequisito,
   type TipoRequisito,
 } from "@/lib/gestao-plataformas";
+import type { ExigenciaRhRegistro } from "@/lib/colaborador-exigencias-rh";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 
 type Aba = "visao" | "plataformas" | "colaboradores" | "cursos";
@@ -108,6 +109,7 @@ type Painel = {
   treinamentos?: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos: DocumentoRhEvento[];
+  exigenciasRh?: ExigenciaRhRegistro[] | null;
   acessosExternos: AcessoExternoRegistro[];
   podeConcederAcesso: boolean;
   agendamentos: AgendamentoVinculavel[];
@@ -1023,6 +1025,7 @@ export function GestaoPlataformasPage() {
           treinamentos={painel.treinamentos ?? []}
           documentosRh={painel.documentosRh}
           documentosRhEventos={painel.documentosRhEventos}
+          exigenciasRh={painel.exigenciasRh ?? null}
           eventos={eventos}
           colaboradores={colaboradores}
           salvando={salvando}

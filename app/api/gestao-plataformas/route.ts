@@ -27,6 +27,9 @@ const ACOES = new Set<AcaoGestaoPlataformas["acao"]>([
   "solicitar_documento",
   "conferir_documento",
   "solicitar_reenvio",
+  "incluir_exigencia_rh",
+  "remover_exigencia_rh",
+  "restaurar_exigencia_rh",
   "conceder_acesso",
   "revogar_acesso",
 ]);

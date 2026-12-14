@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ConfigExigenciasRh } from "@/components/documentos-rh/ConfigExigenciasRh";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { PainelAsosAssinados } from "@/components/documentos-rh/PainelAsosAssinados";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
@@ -18,6 +19,11 @@ import {
 } from "@/components/gestao-plataformas/GestaoFichaTreinamentos";
 import { PortalAgendamentosFicha } from "@/components/portal-agrovias/PortalAgendamentosFicha";
 import { montarLinhasAsoAssinadoFicha, opcoesVinculoAsoAssinado } from "@/lib/aso-assinado-ficha";
+import {
+  exigenciasAtivasDoColaborador,
+  indexarExigenciasPorColaborador,
+  type ExigenciaRhRegistro,
+} from "@/lib/colaborador-exigencias-rh";
 import { encontrarFoto3x4Vigente, visaoDocumentoRh } from "@/lib/documentos-rh";
 import type { TreinamentoNrRegistro } from "@/lib/gestao-plataforma-treinamentos";
 import {
@@ -120,6 +126,7 @@ export function GestaoFichaColaborador({
   certificados,
   treinamentos = [],
   documentosRh,
+  exigenciasRh,
   salvando,
   escBloqueado = false,
   onFechar,
@@ -141,6 +148,7 @@ export function GestaoFichaColaborador({
   treinamentos?: TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos?: DocumentoRhEvento[];
+  exigenciasRh?: ExigenciaRhRegistro[] | null;
   salvando: boolean;
   escBloqueado?: boolean;
   onFechar: () => void;
@@ -330,6 +338,16 @@ export function GestaoFichaColaborador({
   });
   const documentosPessoa = documentosRh.filter(
     (item) => item.colaboradorId === colaborador.id
+  );
+  const exigenciasDoColaborador = useMemo(
+    () =>
+      exigenciasRh
+        ? exigenciasAtivasDoColaborador(
+            { status: "ok", porColaborador: indexarExigenciasPorColaborador(exigenciasRh) },
+            colaborador.id
+          )
+        : null,
+    [exigenciasRh, colaborador.id]
   );
   const foto3x4Doc = encontrarFoto3x4Vigente(documentosPessoa, colaborador.id);
   const foto3x4Id = foto3x4Doc?.id ?? null;
@@ -709,9 +727,40 @@ export function GestaoFichaColaborador({
               className="space-y-3 rounded-2xl border border-[#DCE5F4] border-t-[3px] border-t-[#C89219] bg-white p-4 shadow-sm"
             >
               <h3 className="font-semibold text-[#101D4A]">Documentos de RH</h3>
+              <ConfigExigenciasRh
+                colaboradorId={colaborador.id}
+                exigencias={exigenciasRh ?? []}
+                salvando={salvando}
+                onIncluir={async ({ chave, nome }) => {
+                  const ok = await onEnviar({
+                    acao: "incluir_exigencia_rh",
+                    colaboradorId: colaborador.id,
+                    chave: chave ?? null,
+                    nome: nome ?? null,
+                  });
+                  return ok === false ? "Não foi possível incluir a exigência." : null;
+                }}
+                onRemover={async (chave) => {
+                  const ok = await onEnviar({
+                    acao: "remover_exigencia_rh",
+                    colaboradorId: colaborador.id,
+                    chave,
+                  });
+                  return ok === false ? "Não foi possível remover a exigência." : null;
+                }}
+                onRestaurar={async (chave) => {
+                  const ok = await onEnviar({
+                    acao: "restaurar_exigencia_rh",
+                    colaboradorId: colaborador.id,
+                    chave,
+                  });
+                  return ok === false ? "Não foi possível restaurar a exigência." : null;
+                }}
+              />
               <ListaDocumentosRh
                 modo="interno"
                 documentos={documentosPessoa.map(visaoDocumentoRh)}
+                exigencias={exigenciasDoColaborador}
                 opcoesAsoAssinado={opcoesAsoAssinado}
                 salvando={salvando}
                 onEnviar={async (envio) => {

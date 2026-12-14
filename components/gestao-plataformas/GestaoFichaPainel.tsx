@@ -1,10 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ConfigExigenciasRh } from "@/components/documentos-rh/ConfigExigenciasRh";
 import { confirmacaoDocumentoRhAberta, ListaDocumentosRh } from "@/components/documentos-rh/ListaDocumentosRh";
 import { abrirDocumentoRhGestao, postarDocumentoRhGestao, removerDocumentoRhGestao } from "@/components/documentos-rh/envio-gestao";
 import { previaDocumentoRhAberta } from "@/components/documentos-rh/PreviaDocumentoRh";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
+import {
+  exigenciasAtivasDoColaborador,
+  indexarExigenciasPorColaborador,
+  type ExigenciaRhRegistro,
+} from "@/lib/colaborador-exigencias-rh";
 import { visaoDocumentoRh } from "@/lib/documentos-rh";
 import {
   ABRANGENCIA_REQUISITO_LABEL,
@@ -74,6 +80,7 @@ function PainelObra({
   certificados,
   treinamentos = [],
   documentosRh,
+  exigenciasRh,
   eventos,
   colaboradores,
   salvando,
@@ -103,6 +110,7 @@ function PainelObra({
   treinamentos?: import("@/lib/gestao-plataforma-treinamentos").TreinamentoNrRegistro[];
   documentosRh: DocumentoRhRegistro[];
   documentosRhEventos?: DocumentoRhEvento[];
+  exigenciasRh?: ExigenciaRhRegistro[] | null;
   eventos: Evento[];
   colaboradores: ClienteColaboradorLinha[];
   salvando: boolean;
@@ -189,6 +197,13 @@ function PainelObra({
   const documentosPessoa = documentosRh.filter(
     (item) => colaborador && item.colaboradorId === colaborador.id
   );
+  const exigenciasDoColaborador =
+    exigenciasRh && colaborador
+      ? exigenciasAtivasDoColaborador(
+          { status: "ok", porColaborador: indexarExigenciasPorColaborador(exigenciasRh) },
+          colaborador.id
+        )
+      : null;
   const alocacoesVisiveis = alocacoes.filter((item) =>
     obra ? item.obraId === obra.id : item.colaboradorId === colaborador?.id
   );
@@ -339,9 +354,40 @@ function PainelObra({
         {colaborador ? (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold text-[#0b1f4d]">Documentos de RH</h3>
+            <ConfigExigenciasRh
+              colaboradorId={colaborador.id}
+              exigencias={exigenciasRh ?? []}
+              salvando={salvando}
+              onIncluir={async ({ chave, nome }) => {
+                const ok = await onEnviar({
+                  acao: "incluir_exigencia_rh",
+                  colaboradorId: colaborador.id,
+                  chave: chave ?? null,
+                  nome: nome ?? null,
+                });
+                return ok === false ? "Não foi possível incluir a exigência." : null;
+              }}
+              onRemover={async (chave) => {
+                const ok = await onEnviar({
+                  acao: "remover_exigencia_rh",
+                  colaboradorId: colaborador.id,
+                  chave,
+                });
+                return ok === false ? "Não foi possível remover a exigência." : null;
+              }}
+              onRestaurar={async (chave) => {
+                const ok = await onEnviar({
+                  acao: "restaurar_exigencia_rh",
+                  colaboradorId: colaborador.id,
+                  chave,
+                });
+                return ok === false ? "Não foi possível restaurar a exigência." : null;
+              }}
+            />
             <ListaDocumentosRh
               modo="interno"
               documentos={documentosPessoa.map(visaoDocumentoRh)}
+              exigencias={exigenciasDoColaborador}
               salvando={salvando}
               onEnviar={async (envio) => {
                 const resultado = await postarDocumentoRhGestao(colaborador.id, envio);
@@ -671,6 +717,7 @@ export function GestaoFichaPainel(
           treinamentos={props.treinamentos}
           documentosRh={props.documentosRh}
           documentosRhEventos={props.documentosRhEventos}
+          exigenciasRh={props.exigenciasRh}
           salvando={props.salvando}
           escBloqueado={props.escBloqueado}
           hoje={props.hoje}

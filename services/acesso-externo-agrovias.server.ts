@@ -24,9 +24,14 @@ import {
 } from "@/lib/portal-documentos-pendentes";
 import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
 import {
+  colaboradorDocumentacaoLiberada,
+  exigenciasAtivasDoColaborador,
+  type EstadoConfigExigenciasRh,
+} from "@/lib/colaborador-exigencias-rh";
+import type { DocumentoRhPendenciaFonte } from "@/lib/portal-documentos-pendentes";
+import {
   rotuloSituacaoPeriodo,
   situacaoPeriodoAlocacao,
-  liberacoesVigentes,
   type AlocacaoRegistro,
   type LiberacaoRegistro,
   type ObraRegistro,
@@ -44,7 +49,16 @@ import {
 import { marcarDocumentoRhRemovido, registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
 import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
-import { detalheObraPortal, montarListasPortal } from "@/lib/portal-agrovias-obras";
+import {
+  detalheObraPortal,
+  indexarDocumentosRhPorColaborador,
+  montarListasPortal,
+  type LiberacaoDocumentalPortal,
+} from "@/lib/portal-agrovias-obras";
+import {
+  carregarExigenciasRhCliente,
+  carregarExigenciasRhColaborador,
+} from "@/services/colaborador-exigencias-rh.server";
 import {
   complementosFichaPortal,
   consultaPortalAgrovias,
@@ -203,6 +217,32 @@ function mapearRequisitosPortal(rows: Record<string, unknown>[]): RequisitoRegis
   });
 }
 
+const ATOR_SEED_EXIGENCIAS_PORTAL = "sistema";
+
+const ESTADO_EXIGENCIAS_INDISPONIVEL: EstadoConfigExigenciasRh = { status: "indisponivel" };
+
+function mapearDocumentosRhFonte(rows: Record<string, unknown>[]): DocumentoRhPendenciaFonte[] {
+  return rows.flatMap((row) => {
+    const id = String(row.id ?? "");
+    const colaboradorId = String(row.colaborador_id ?? "");
+    const identificacao = String(row.identificacao ?? "").trim();
+    if (!id || !colaboradorId || identificacao.length < 2) return [];
+    return [
+      {
+        id,
+        colaboradorId,
+        identificacao,
+        categoria: row.categoria ? String(row.categoria) : null,
+        situacao: String(row.situacao ?? ""),
+        temArquivo: Boolean(row.arquivo_path),
+        vigente: row.vigente !== false,
+        removidoEm: row.removido_em ? String(row.removido_em) : null,
+        substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
+      },
+    ];
+  });
+}
+
 export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visao") {
   const acesso = await resolverAcessoExternoAgrovias();
   if (!acesso.ok) return acesso;
@@ -216,13 +256,23 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   const precisaListas = secao === "visao" || secao === "colaboradores" || secao === "plataformas" || secao === "obras";
   const precisaConsulta = secao === "visao" || secao === "documentos" || secao === "periodicos";
   const precisaVisaoExtra = secao === "visao";
+  // Liberação por obra e pendências usam as exigências individuais de RH.
+  const precisaDocumental = secao === "visao" || secao === "plataformas" || secao === "obras";
 
   const colaboradores = precisaRoster ? await rosterDoCliente(clienteId) : [];
 
   const consultaPromise = precisaConsulta
     ? consultaPortalAgrovias(clienteId, acesso.acesso.clienteNome)
     : Promise.resolve(null);
-  const [alocacoesResumo, consulta, plataformasRes, obrasRes, requisitosRes, liberacoesRes, rhRes, certificadosRes, cursosRes] =
+  const exigenciasPromise = precisaDocumental
+    ? carregarExigenciasRhCliente({
+        admin,
+        clienteId,
+        colaboradorIds: colaboradores.map((linha) => linha.id),
+        ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+      })
+    : Promise.resolve({ estado: ESTADO_EXIGENCIAS_INDISPONIVEL, linhas: null });
+  const [alocacoesResumo, consulta, plataformasRes, obrasRes, requisitosRes, liberacoesRes, rhRes, exigenciasRes] =
     await Promise.all([
       precisaListas
         ? admin
@@ -259,18 +309,10 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             .select("id, obra_id, colaborador_id, liberado_em, responsavel")
             .eq("cliente_id", clienteId)
         : Promise.resolve({ data: [], error: null }),
-      precisaVisaoExtra
+      precisaDocumental
         ? consultarDocumentosRhVisao(admin, clienteId)
         : Promise.resolve({ data: [], error: null }),
-      precisaVisaoExtra
-        ? admin
-            .from("gestao_plataforma_certificados")
-            .select("id, colaborador_id, curso_id, validade")
-            .eq("cliente_id", clienteId)
-        : Promise.resolve({ data: [], error: null }),
-      precisaVisaoExtra
-        ? admin.from("gestao_plataforma_cursos").select("id, nome").eq("cliente_id", clienteId)
-        : Promise.resolve({ data: [], error: null }),
+      exigenciasPromise,
     ]);
 
   const falhaPlataformas = [
@@ -314,6 +356,20 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
     liberadoEm: String(row.liberado_em ?? "").slice(0, 10),
     responsavel: String(row.responsavel ?? ""),
   }));
+  const documentosRh = rhRes.error
+    ? null
+    : mapearDocumentosRhFonte((rhRes.data ?? []) as unknown as Record<string, unknown>[]);
+  // Sem documentos ou sem configuração, ninguém conta como liberado (nunca "completo por falta de dado").
+  const estadoExigencias: EstadoConfigExigenciasRh =
+    precisaDocumental && documentosRh !== null
+      ? exigenciasRes.estado
+      : ESTADO_EXIGENCIAS_INDISPONIVEL;
+  const documental: LiberacaoDocumentalPortal | undefined = precisaDocumental
+    ? {
+        estadoExigencias,
+        documentosPorColaborador: indexarDocumentosRhPorColaborador(documentosRh ?? []),
+      }
+    : undefined;
   const listas =
     !precisaListas || falhaPlataformas
       ? null
@@ -324,6 +380,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
           alocacoes: alocacoesRegistro,
           liberacoes: liberacoesRegistro,
           requisitos: requisitosRegistro,
+          documental,
         });
   const falhaColaboradores = Boolean(
     alocacoesResumo.error || plataformasRes.error || obrasRes.error || liberacoesRes.error
@@ -363,46 +420,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
       },
     ];
   });
-  const documentosRh = rhRes.error
-    ? null
-    : ((rhRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
-        const id = String(row.id ?? "");
-        const colaboradorId = String(row.colaborador_id ?? "");
-        const identificacao = String(row.identificacao ?? "").trim();
-        if (!id || !colaboradorId || identificacao.length < 2) return [];
-        return [
-          {
-            id,
-            colaboradorId,
-            identificacao,
-            categoria: row.categoria ? String(row.categoria) : null,
-            situacao: String(row.situacao ?? ""),
-            temArquivo: Boolean(row.arquivo_path),
-            vigente: row.vigente !== false,
-            removidoEm: row.removido_em ? String(row.removido_em) : null,
-            substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
-          },
-        ];
-      });
-  const cursosPorId = new Map(
-    ((cursosRes.data ?? []) as Record<string, unknown>[]).map((row) => [String(row.id), String(row.nome ?? "Curso")])
-  );
-  const certificados = certificadosRes.error
-    ? null
-    : ((certificadosRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
-        const id = String(row.id ?? "");
-        const colaboradorId = String(row.colaborador_id ?? "");
-        if (!id || !colaboradorId) return [];
-        return [
-          {
-            id,
-            colaboradorId,
-            validade: row.validade ? String(row.validade).slice(0, 10) : null,
-            cursoNome: cursosPorId.get(String(row.curso_id ?? "")) ?? "Curso",
-          },
-        ];
-      });
-  const obrasVisaoOk = !alocacoesResumo.error && !obrasRes.error && !liberacoesRes.error;
+  const obrasVisaoOk = !alocacoesResumo.error && !obrasRes.error;
   const consultaOk = consulta?.examesOk === true;
 
   return {
@@ -426,10 +444,9 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             obras: obrasVisaoOk ? obrasRegistro : null,
             plataformas: plataformasRes.error ? null : plataformasRegistro,
             alocacoes: obrasVisaoOk ? alocacoesRegistro : null,
-            liberacoes: obrasVisaoOk ? liberacoesRegistro : null,
             requisitos: requisitosRes.error ? null : requisitosRegistro,
             documentosRh,
-            certificados,
+            estadoExigencias,
             periodicos: consultaOk ? consulta?.periodicos ?? null : null,
             agendamentos: consultaOk ? consulta?.agendamentos ?? null : null,
           })
@@ -447,7 +464,13 @@ export async function obraPortalAgrovias(obraId: string) {
   const hoje = todayIsoSaoPaulo();
   await fecharPeriodosSePreciso(admin, clienteId, hoje);
   const colaboradores = await rosterDoCliente(clienteId);
-  const [obraRes, plataformasRes, alocacoesRes, liberacoesRes, requisitosRes, documentosRes, asosRes] =
+  const exigenciasPromise = carregarExigenciasRhCliente({
+    admin,
+    clienteId,
+    colaboradorIds: colaboradores.map((linha) => linha.id),
+    ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+  });
+  const [obraRes, plataformasRes, alocacoesRes, liberacoesRes, requisitosRes, documentosRes, asosRes, rhRes, exigenciasRes] =
     await Promise.all([
       admin
         .from("gestao_plataforma_obras")
@@ -480,6 +503,8 @@ export async function obraPortalAgrovias(obraId: string) {
         .from("gestao_plataforma_asos_publicados")
         .select("id, agendamento_id, arquivo_nome, publicado_em")
         .eq("cliente_id", clienteId),
+      consultarDocumentosRhVisao(admin, clienteId),
+      exigenciasPromise,
     ]);
   if (obraRes.error || !obraRes.data) {
     return { ok: false as const, status: 404, error: "Obra não encontrada." };
@@ -514,7 +539,16 @@ export async function obraPortalAgrovias(obraId: string) {
       })),
   ];
   const pessoas = new Map(colaboradores.map((linha) => [linha.id, linha]));
+  const documentosRhFonte = rhRes.error
+    ? null
+    : mapearDocumentosRhFonte((rhRes.data ?? []) as unknown as Record<string, unknown>[]);
+  const documental: LiberacaoDocumentalPortal = {
+    estadoExigencias:
+      documentosRhFonte !== null ? exigenciasRes.estado : ESTADO_EXIGENCIAS_INDISPONIVEL,
+    documentosPorColaborador: indexarDocumentosRhPorColaborador(documentosRhFonte ?? []),
+  };
   const detalhe = detalheObraPortal({
+    documental,
     obra: {
       id: String(obra.id),
       plataformaId,
@@ -718,7 +752,8 @@ export async function fichaPortalAgrovias(
   const precisaCursos = aba === "cursos";
   const precisaRh = aba === "rh" || aba === "asos";
 
-  const [obrasRes, plataformasRes, alocacoesRes, liberacoesRes, agendamentosRes, cursosRes, certificadosRes, treinamentosRes, documentosRes] =
+  const precisaExigencias = precisaObras || aba === "rh";
+  const [obrasRes, plataformasRes, alocacoesRes, agendamentosRes, cursosRes, certificadosRes, treinamentosRes, documentosRes, exigenciasRes] =
     await Promise.all([
       precisaObras
         ? admin.from("gestao_plataforma_obras").select("id, plataforma_id, nome").eq("cliente_id", clienteId)
@@ -730,13 +765,6 @@ export async function fichaPortalAgrovias(
         ? admin
             .from("gestao_plataforma_alocacoes")
             .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
-            .eq("cliente_id", clienteId)
-            .eq("colaborador_id", colaborador.id)
-        : Promise.resolve({ data: [], error: null }),
-      precisaObras
-        ? admin
-            .from("gestao_plataforma_liberacoes")
-            .select("id, obra_id, colaborador_id, liberado_em, responsavel")
             .eq("cliente_id", clienteId)
             .eq("colaborador_id", colaborador.id)
         : Promise.resolve({ data: [], error: null }),
@@ -771,7 +799,17 @@ export async function fichaPortalAgrovias(
             .eq("vigente", true)
         : Promise.resolve({ data: [], error: null }),
       consultarDocumentosRhPortal(admin, clienteId, colaborador.id),
+      precisaExigencias
+        ? carregarExigenciasRhColaborador({
+            admin,
+            clienteId,
+            colaboradorId: colaborador.id,
+            ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+          })
+        : Promise.resolve({ estado: ESTADO_EXIGENCIAS_INDISPONIVEL, linhas: null }),
     ]);
+  const estadoExigenciasFicha = exigenciasRes.estado;
+  const exigenciasAtivasFicha = exigenciasAtivasDoColaborador(estadoExigenciasFicha, colaborador.id);
 
   let fotoUrl: string | null = null;
   if (!documentosRes.error && Array.isArray(documentosRes.data) && documentosRes.data.length > 0) {
@@ -836,6 +874,8 @@ export async function fichaPortalAgrovias(
       esocial?: never[];
       cursos?: { id: string; nome: string; realizadoEm: string; validade: string | null }[];
       documentos?: ReturnType<typeof mapDocumentosRhFicha>;
+      /** Documentos de RH exigidos deste colaborador. null = configuração indisponível. */
+      exigenciasRh?: { chave: string; nome: string }[] | null;
       agendamentosAso?: {
         id: string;
         tipoExame: string;
@@ -854,14 +894,19 @@ export async function fichaPortalAgrovias(
       inicioAtividades: row.inicio_atividades ? String(row.inicio_atividades).slice(0, 10) : null,
       fimAtividades: row.fim_atividades ? String(row.fim_atividades).slice(0, 10) : null,
     }));
-    const liberacoes: LiberacaoRegistro[] = (liberacoesRes.data ?? []).map((row) => ({
-      id: String(row.id),
-      obraId: String(row.obra_id),
-      colaboradorId: String(row.colaborador_id),
-      liberadoEm: String(row.liberado_em ?? "").slice(0, 10),
-      responsavel: String(row.responsavel ?? ""),
-    }));
-    const vigentes = new Set(liberacoesVigentes({ liberacoes, alocacoes }).map((item) => item.obraId));
+    // Liberado = todas as exigências ativas do colaborador atendidas (regra documental).
+    const documentosLiberacao = documentosRes.error
+      ? null
+      : mapDocumentosRhFicha(
+          (documentosRes.data ?? []) as unknown as Record<string, unknown>[],
+          colaborador.id
+        );
+    const documentacaoCompleta =
+      documentosLiberacao !== null &&
+      colaboradorDocumentacaoLiberada({
+        exigencias: exigenciasAtivasFicha,
+        documentos: documentosLiberacao,
+      }) === true;
     const obras = (obrasRes.data ?? []).map((row) => ({
       id: String(row.id),
       nome: String(row.nome ?? "Obra"),
@@ -877,7 +922,7 @@ export async function fichaPortalAgrovias(
         plataforma: obra?.plataformaId
           ? plataformas.get(obra.plataformaId) ?? "Plataforma"
           : "Sem plataforma",
-        liberado: situacao === "encerrada" ? null : vigentes.has(alocacao.obraId),
+        liberado: situacao === "encerrada" ? null : documentacaoCompleta,
         inicio: alocacao.inicioAtividades,
         fim: alocacao.fimAtividades,
         situacao: rotuloSituacaoPeriodo(situacao),
@@ -1014,7 +1059,12 @@ export async function fichaPortalAgrovias(
       (documentosRes.data ?? []) as unknown as Record<string, unknown>[],
       colaborador.id
     );
-    if (aba === "rh") base.ficha.documentos = documentos;
+    if (aba === "rh") {
+      base.ficha.documentos = documentos;
+      base.ficha.exigenciasRh = exigenciasAtivasFicha
+        ? exigenciasAtivasFicha.map((item) => ({ chave: item.chave, nome: item.nome }))
+        : null;
+    }
     if (aba === "asos") {
       base.ficha.asosAssinados = montarLinhasAsoAssinadoFicha({
         agendamentos: historicoAso,
@@ -1210,8 +1260,14 @@ export async function listarDocumentosPendentesPortal(params?: {
   const clienteId = acesso.acesso.clienteId;
   const hoje = todayIsoSaoPaulo();
   const colaboradores = await rosterDoCliente(clienteId);
-  const [rhRes, alocacoesRes, obrasRes, plataformasRes, requisitosRes] = await Promise.all([
+  const [rhRes, exigenciasRes, alocacoesRes, obrasRes, plataformasRes, requisitosRes] = await Promise.all([
     consultarDocumentosRhVisao(admin, clienteId),
+    carregarExigenciasRhCliente({
+      admin,
+      clienteId,
+      colaboradorIds: colaboradores.map((linha) => linha.id),
+      ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+    }),
     admin
       .from("gestao_plataforma_alocacoes")
       .select("id, obra_id, colaborador_id, encerrada_em, inicio_atividades, fim_atividades")
@@ -1228,29 +1284,18 @@ export async function listarDocumentosPendentesPortal(params?: {
       )
       .eq("cliente_id", clienteId),
   ]);
-  if (rhRes.error || alocacoesRes.error || obrasRes.error || plataformasRes.error || requisitosRes.error) {
+  if (
+    rhRes.error ||
+    exigenciasRes.estado.status !== "ok" ||
+    alocacoesRes.error ||
+    obrasRes.error ||
+    plataformasRes.error ||
+    requisitosRes.error
+  ) {
     return { ok: false as const, status: 503, error: "Não foi possível carregar os documentos pendentes." };
   }
 
-  const documentosRh = ((rhRes.data ?? []) as Record<string, unknown>[]).flatMap((row) => {
-    const id = String(row.id ?? "");
-    const colaboradorId = String(row.colaborador_id ?? "");
-    const identificacao = String(row.identificacao ?? "").trim();
-    if (!id || !colaboradorId || identificacao.length < 2) return [];
-    return [
-      {
-        id,
-        colaboradorId,
-        identificacao,
-        categoria: row.categoria ? String(row.categoria) : null,
-        situacao: String(row.situacao ?? ""),
-        temArquivo: Boolean(row.arquivo_path),
-        vigente: row.vigente !== false,
-        removidoEm: row.removido_em ? String(row.removido_em) : null,
-        substituidoEm: row.substituido_em ? String(row.substituido_em) : null,
-      },
-    ];
-  });
+  const documentosRh = mapearDocumentosRhFonte((rhRes.data ?? []) as unknown as Record<string, unknown>[]);
   const alocacoes: AlocacaoRegistro[] = ((alocacoesRes.data ?? []) as Record<string, unknown>[]).map((row) => ({
     id: String(row.id),
     obraId: String(row.obra_id),
@@ -1291,6 +1336,7 @@ export async function listarDocumentosPendentesPortal(params?: {
   const categorias = montarPendenciasCategoriasRh({
     colaboradores: pessoas,
     documentosRh,
+    estadoExigencias: exigenciasRes.estado,
     incluirDemitidos: true,
   });
   const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
