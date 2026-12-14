@@ -642,13 +642,17 @@ function ListaPessoas({
                 <span className="block text-xs text-slate-600">
                   Início das atividades: {dataTexto(periodo.inicio)} · Fim das atividades: {dataTexto(periodo.fim)}
                 </span>
-                {periodo.liberadoEm ? (
+                {periodo.situacao === "Encerrada" ? null : periodo.liberado ? (
                   <span className="block text-xs text-emerald-700">
-                    {periodo.liberado ? "Liberado" : "Liberação registrada"} em {dataTexto(periodo.liberadoEm)}
+                    {periodo.liberadoEm ? `Liberado em ${dataTexto(periodo.liberadoEm)}` : "Liberado"}
                   </span>
-                ) : periodo.situacao !== "Encerrada" ? (
+                ) : periodo.liberadoEm ? (
+                  <span className="block text-xs text-emerald-700">
+                    Liberação registrada em {dataTexto(periodo.liberadoEm)}
+                  </span>
+                ) : (
                   <span className="block text-xs text-amber-800">Pendente</span>
-                ) : null}
+                )}
               </button>
             </li>
           );

@@ -7,7 +7,6 @@ import {
   type ObraRegistro,
   type PlataformaRegistro,
   type RequisitoRegistro,
-  type TipoRequisito,
 } from "@/lib/gestao-plataformas";
 import type { AgendamentoFontePortal, PeriodicoPortal } from "@/lib/portal-agrovias-consulta";
 import {
@@ -16,8 +15,6 @@ import {
 } from "@/lib/colaborador-exigencias-rh";
 import {
   montarPendenciasCategoriasRh,
-  montarPendenciasRequisitosDocumentais,
-  montarPendenciasSolicitacoesAvulsas,
   type DocumentoRhPendenciaFonte,
 } from "@/lib/portal-documentos-pendentes";
 
@@ -104,22 +101,6 @@ function horarioCurto(valor: string | null | undefined): string | null {
   return /^\d{2}:\d{2}$/.test(texto) ? texto : null;
 }
 
-function abaDoTipo(tipo: TipoRequisito, colaboradorId: string | null): AbaVisao | null {
-  if (!colaboradorId) return null;
-  if (tipo === "exame") return "agendamentos";
-  if (tipo === "curso") return "cursos";
-  return "rh";
-}
-
-function chavePrazo(prazo: string | null, validade: string | null, hoje: string): [number, string] {
-  const datas = [prazo, validade].filter((data): data is string => Boolean(data));
-  const passadas = datas.filter((data) => data < hoje).sort();
-  if (passadas.length > 0) return [0, passadas[0]];
-  const futuras = datas.filter((data) => data >= hoje).sort();
-  if (futuras.length > 0) return [1, futuras[0]];
-  return [2, ""];
-}
-
 function indicePessoas(pessoas: readonly PessoaVisaoFonte[]) {
   const porId = new Map(pessoas.map((pessoa) => [pessoa.id, pessoa.nome]));
   const porCpf = new Map<string, string>();
@@ -161,17 +142,12 @@ function indexarDocumentosPorColaborador(
 }
 
 function montarPendencias(params: {
-  hoje: string;
-  requisitos: readonly RequisitoRegistro[];
   documentosRh: readonly DocumentoRhVisaoFonte[];
   colaboradores: readonly PessoaVisaoFonte[];
-  obras: readonly ObraRegistro[] | null;
   pessoas: ReturnType<typeof indicePessoas>;
   estadoExigencias: EstadoConfigExigenciasRh;
 }): PendenciaVisao[] {
-  const obras = new Map((params.obras ?? []).map((obra) => [obra.id, obra.nome]));
-  const linhas: { item: PendenciaVisao; grupo: number; data: string }[] = [];
-
+  // Card e lista: só exigências RH ativas sem anexo (ativos), sem SST/solicitações avulsas.
   const categorias = montarPendenciasCategoriasRh({
     colaboradores: params.colaboradores.map((pessoa) => ({
       id: pessoa.id,
@@ -183,64 +159,25 @@ function montarPendencias(params: {
     documentosRh: params.documentosRh,
     estadoExigencias: params.estadoExigencias,
   });
-  const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
-  const solicitacoes = montarPendenciasSolicitacoesAvulsas(params.documentosRh, cobertas);
-  const requisitos = montarPendenciasRequisitosDocumentais({
-    requisitos: params.requisitos,
-    hoje: params.hoje,
-  });
 
-  for (const item of requisitos) {
-    const obraId = item.colaboradorId.startsWith("obra:")
-      ? item.colaboradorId.slice("obra:".length)
-      : params.requisitos.find((req) => `req:${req.id}` === item.id)?.obraId ?? null;
-    const colaboradorId = item.colaboradorId.startsWith("obra:") ? null : item.colaboradorId;
-    const requisito = params.requisitos.find((req) => `req:${req.id}` === item.id);
-    const [grupo, data] = chavePrazo(requisito?.prazo ?? null, requisito?.validade ?? null, params.hoje);
-    linhas.push({
-      grupo,
-      data,
-      item: {
-        id: item.id,
-        titulo: item.titulo,
-        contexto: colaboradorId ? params.pessoas.nome(colaboradorId) : obras.get(obraId ?? "") ?? "Obra",
-        situacao: item.situacao,
-        colaboradorId,
-        obraId,
-        aba: requisito ? abaDoTipo(requisito.tipo, colaboradorId) : null,
-        origem: item.origem,
-        origemLabel: item.origemLabel,
-      },
-    });
-  }
-
-  for (const item of [...categorias, ...solicitacoes]) {
-    linhas.push({
-      grupo: 2,
-      data: "",
-      item: {
-        id: item.id,
-        titulo: item.titulo,
-        contexto: params.pessoas.nome(item.colaboradorId),
-        situacao: item.situacao,
-        colaboradorId: item.colaboradorId,
-        obraId: null,
-        aba: "rh",
-        origem: item.origem,
-        origemLabel: item.origemLabel,
-      },
-    });
-  }
-
-  return linhas
+  return categorias
+    .map((item) => ({
+      id: item.id,
+      titulo: item.titulo,
+      contexto: params.pessoas.nome(item.colaboradorId),
+      situacao: item.situacao,
+      colaboradorId: item.colaboradorId,
+      obraId: null,
+      aba: "rh" as const,
+      origem: item.origem,
+      origemLabel: item.origemLabel,
+    }))
     .sort(
       (a, b) =>
-        a.grupo - b.grupo ||
-        a.data.localeCompare(b.data) ||
-        a.item.titulo.localeCompare(b.item.titulo, "pt-BR") ||
-        a.item.id.localeCompare(b.item.id)
-    )
-    .map((linha) => linha.item);
+        a.titulo.localeCompare(b.titulo, "pt-BR") ||
+        a.contexto.localeCompare(b.contexto, "pt-BR") ||
+        a.id.localeCompare(b.id)
+    );
 }
 
 
@@ -337,16 +274,10 @@ export function montarVisaoPortal(params: {
       : null;
   const configOk = params.estadoExigencias.status === "ok";
   const pendencias =
-    params.requisitos !== null &&
-    params.documentosRh !== null &&
-    params.colaboradores !== null &&
-    configOk
+    params.documentosRh !== null && params.colaboradores !== null && configOk
       ? montarPendencias({
-          hoje: params.hoje,
-          requisitos: params.requisitos,
           documentosRh: params.documentosRh,
           colaboradores: params.colaboradores,
-          obras: params.obras,
           pessoas,
           estadoExigencias: params.estadoExigencias,
         })

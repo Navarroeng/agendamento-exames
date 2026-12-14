@@ -15,6 +15,8 @@ assert.match(listas, /router\.push\(`\/portal-agrovias\/obras\/\$\{encodeURIComp
 assert.match(listas, /obraIdDoCaminho/);
 assert.doesNotMatch(listas, /fixed inset-0/);
 assert.doesNotMatch(listas, /sidebar:w-\[440px\]/);
+assert.match(listas, /periodo\.liberado \?/);
+assert.match(listas, /"Liberado"/);
 assert.match(visao, /href=\{`\/portal-agrovias\/obras\/\$\{encodeURIComponent\(obra\.id\)\}`\}/);
 assert.doesNotMatch(visao, /PainelObraPortal|PaginaDetalheObraPortal|buscarDetalheObraPortal/);
 assert.match(sidebar, /pathname\.startsWith\(`\$\{item\.href\}\/`\)/);
