@@ -281,19 +281,15 @@ assert.equal(visao.obras?.some((item) => item.nome === "Gamma" || item.nome === 
 
 assert.ok((visao.documentosPendentes ?? 0) > 5);
 assert.equal(visao.documentosPendentes, visao.pendencias?.length ?? null);
-assert.deepEqual(
-  visao.pendencias?.filter((item) => item.origem === "requisito").map((item) => [item.titulo, item.situacao, item.aba]),
-  [
-    ["Curso vencido", "Vencido", "cursos"],
-    ["ASO antigo", "Pendente", "agendamentos"],
-    ["NR recente", "Pendente", null],
-  ]
-);
+assert.equal(visao.pendencias?.some((item) => item.origem === "requisito"), false);
+assert.equal(visao.pendencias?.some((item) => item.origem === "solicitacao_rh"), false);
+assert.ok(visao.pendencias?.every((item) => item.origem === "categoria_rh" && item.aba === "rh"));
 assert.ok(visao.pendencias?.some((item) => item.titulo === "RG" && item.situacao === "Aguardando envio"));
 assert.ok(visao.pendencias?.some((item) => item.titulo === "CPF" && item.colaboradorId === "c2"));
 assert.ok(visao.pendencias?.some((item) => item.titulo === "ASO Assinado" && item.colaboradorId === "c1"));
-assert.ok(visao.pendencias?.some((item) => item.titulo === "Outro doc" && item.origem === "solicitacao_rh"));
+assert.equal(visao.pendencias?.some((item) => item.titulo === "Outro doc"), false);
 assert.equal(visao.pendencias?.some((item) => item.titulo === "Laudo vigente"), false);
+assert.equal(visao.pendencias?.some((item) => item.titulo === "Curso vencido"), false);
 assert.equal(visao.pendencias?.some((item) => item.titulo === "Foto 3x4" && item.colaboradorId === "c1"), false);
 assert.equal(visao.pendencias?.some((item) => item.titulo === "CNH" && item.colaboradorId === "c1" && item.origem === "categoria_rh"), false);
 

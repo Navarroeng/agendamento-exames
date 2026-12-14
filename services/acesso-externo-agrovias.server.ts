@@ -18,8 +18,6 @@ import {
   agruparPendenciasDocumentais,
   filtrarGruposPendencias,
   montarPendenciasCategoriasRh,
-  montarPendenciasRequisitosDocumentais,
-  montarPendenciasSolicitacoesAvulsas,
   totaisPendenciasDocumentais,
 } from "@/lib/portal-documentos-pendentes";
 import { montarVisaoPortal } from "@/lib/portal-agrovias-visao";
@@ -1260,7 +1258,7 @@ export async function listarDocumentosPendentesPortal(params?: {
   const clienteId = acesso.acesso.clienteId;
   const hoje = todayIsoSaoPaulo();
   const colaboradores = await rosterDoCliente(clienteId);
-  const [rhRes, exigenciasRes, alocacoesRes, obrasRes, plataformasRes, requisitosRes] = await Promise.all([
+  const [rhRes, exigenciasRes, alocacoesRes, obrasRes, plataformasRes] = await Promise.all([
     consultarDocumentosRhVisao(admin, clienteId),
     carregarExigenciasRhCliente({
       admin,
@@ -1277,20 +1275,13 @@ export async function listarDocumentosPendentesPortal(params?: {
       .select("id, plataforma_id, nome, empresa_responsavel, inicio_previsto, responsavel_acompanhamento")
       .eq("cliente_id", clienteId),
     admin.from("gestao_plataformas").select("id, nome, link_acesso, arquivada_em").eq("cliente_id", clienteId),
-    admin
-      .from("gestao_plataforma_requisitos")
-      .select(
-        "id, obra_id, abrangencia, cargo, colaborador_id, tipo, titulo, recorrente, competencia, responsavel, prazo, validade, postado_em, situacao, motivo_recusa, agendamento_id, certificado_id"
-      )
-      .eq("cliente_id", clienteId),
   ]);
   if (
     rhRes.error ||
     exigenciasRes.estado.status !== "ok" ||
     alocacoesRes.error ||
     obrasRes.error ||
-    plataformasRes.error ||
-    requisitosRes.error
+    plataformasRes.error
   ) {
     return { ok: false as const, status: 503, error: "Não foi possível carregar os documentos pendentes." };
   }
@@ -1339,14 +1330,7 @@ export async function listarDocumentosPendentesPortal(params?: {
     estadoExigencias: exigenciasRes.estado,
     incluirDemitidos: true,
   });
-  const cobertas = new Set(categorias.map((item) => `${item.colaboradorId}:${item.categoria}`));
-  const solicitacoes = montarPendenciasSolicitacoesAvulsas(documentosRh, cobertas);
-  const requisitos = mapearRequisitosPortal((requisitosRes.data ?? []) as Record<string, unknown>[]);
-  const requisitosItens = montarPendenciasRequisitosDocumentais({
-    requisitos,
-    hoje,
-  });
-  const itens = [...categorias, ...solicitacoes, ...requisitosItens];
+  const itens = categorias;
   const grupos = agruparPendenciasDocumentais({
     itens,
     colaboradores: pessoas,

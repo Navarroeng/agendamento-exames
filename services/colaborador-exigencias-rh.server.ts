@@ -240,6 +240,18 @@ export async function carregarExigenciasRhCliente(params: {
           migrationPendente: true,
         };
       }
+      const idsComLinha = new Set(consulta.linhas.map((linha) => linha.colaboradorId));
+      const aindaFaltam = Array.from(
+        new Set(params.colaboradorIds.map(texto).filter((id) => Boolean(id) && !idsComLinha.has(id)))
+      );
+      if (aindaFaltam.length > 0) {
+        const virtual = exigenciasLegadoEmMemoria(params.clienteId, aindaFaltam);
+        const mescla = [...consulta.linhas, ...virtual];
+        return {
+          estado: { status: "ok", porColaborador: indexarExigenciasPorColaborador(mescla) },
+          linhas: mescla,
+        };
+      }
     }
   }
   return { estado: estadoConfigExigenciasRh(consulta), linhas: consulta.linhas };
