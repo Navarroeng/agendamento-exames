@@ -16,6 +16,7 @@ import { isValidCPF } from "../lib/cpf";
 import {
   MENSAGEM_LISTA_JA_VINCULADA,
   MENSAGEM_LISTA_SEM_CPF,
+  aplicarCargoAtualDoCadastroNasVagas,
   avaliarUsoListaColaboradoresCliente,
   colaboradoresParaDefinirVaga,
   mensagemBloqueioSalvarListaCliente,
@@ -23,6 +24,8 @@ import {
   mensagemListaIncompleta,
   mensagemPreviaPreenchimentoLista,
   mensagemQuantidadeListaCliente,
+  ocultarCargoSnapshotQuandoCadastroIndisponivel,
+  resolverColaboradorCadastroDaVaga,
   type ColaboradorListaCliente,
   type VagaListaCliente,
 } from "../lib/lista-colaboradores-contrato";
@@ -827,6 +830,159 @@ assert.match(mensagemListaIncompleta(1, 2), /1 colaborador da lista pôde ser in
     false
   );
   assert.equal(vagasOcupadas[2].colaborador, pessoas[2].nome);
+}
+
+{
+  // Cargo na Lista de funcionários vem do cadastro atual (Clientes), não do snapshot da vaga.
+  const gilmarCadastro = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const gilmar: ColaboradorListaCliente = {
+    id: "ag-gilmar",
+    cadastroId: gilmarCadastro,
+    nome: "GILMAR APARECIDO VECCHIATO",
+    cpfDigits: CPF_A,
+    cargo: "OPERADOR DE ROÇADEIRA",
+    situacao: "ativo",
+  };
+  const ficticio: ColaboradorListaCliente = {
+    id: "ag-ficticio",
+    cadastroId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    nome: "COLABORADOR FICTICIO TESTE",
+    cpfDigits: CPF_B,
+    cargo: "AUXILIAR ADMINISTRATIVO",
+    situacao: "ativo",
+  };
+
+  const porOrigem = aplicarCargoAtualDoCadastroNasVagas(
+    [
+      {
+        indice: 1,
+        colaborador: gilmar.nome,
+        colaboradorCpf: gilmar.cpfDigits,
+        colaboradorOrigemId: gilmarCadastro,
+        cargoNome: "APOIO DE LOJA",
+        cargoId: null,
+        id: "vaga-1",
+        manterAsoAberto: false,
+      },
+      {
+        indice: 2,
+        colaborador: "",
+        colaboradorCpf: "",
+        colaboradorOrigemId: null,
+        cargoNome: "PEDREIRO",
+        cargoId: null,
+        id: null,
+        manterAsoAberto: false,
+      },
+    ],
+    [gilmar, ficticio]
+  );
+  assert.equal(porOrigem.atualizados, 1);
+  assert.equal(porOrigem.drafts[0].cargoNome, "OPERADOR DE ROÇADEIRA");
+  assert.equal(porOrigem.drafts[0].colaborador, gilmar.nome);
+  assert.equal(porOrigem.drafts[1].cargoNome, "PEDREIRO");
+
+  const porCpfSemOrigem = aplicarCargoAtualDoCadastroNasVagas(
+    [
+      {
+        indice: 1,
+        colaborador: gilmar.nome,
+        colaboradorCpf: gilmar.cpfDigits,
+        colaboradorOrigemId: null,
+        cargoNome: "APOIO DE LOJA",
+        cargoId: null,
+        id: "vaga-1",
+        manterAsoAberto: false,
+      },
+    ],
+    [gilmar]
+  );
+  assert.equal(porCpfSemOrigem.drafts[0].cargoNome, "OPERADOR DE ROÇADEIRA");
+
+  const soNomeNaoResolve = resolverColaboradorCadastroDaVaga(
+    {
+      colaboradorCpf: "",
+      colaboradorOrigemId: null,
+    },
+    [{ ...gilmar, cpfDigits: "" }]
+  );
+  assert.equal(soNomeNaoResolve, null);
+
+  const cpfAmbiguo = aplicarCargoAtualDoCadastroNasVagas(
+    [
+      {
+        indice: 1,
+        colaborador: "QUALQUER",
+        colaboradorCpf: CPF_A,
+        colaboradorOrigemId: null,
+        cargoNome: "APOIO DE LOJA",
+        cargoId: null,
+        id: "vaga-1",
+        manterAsoAberto: false,
+      },
+    ],
+    [
+      gilmar,
+      {
+        ...ficticio,
+        cpfDigits: CPF_A,
+        cargo: "OUTRO CARGO",
+      },
+    ]
+  );
+  assert.equal(cpfAmbiguo.atualizados, 0);
+  assert.equal(cpfAmbiguo.drafts[0].cargoNome, "APOIO DE LOJA");
+
+  const cargoAtualizadoNoCadastro = aplicarCargoAtualDoCadastroNasVagas(
+    [
+      {
+        indice: 3,
+        colaborador: ficticio.nome,
+        colaboradorCpf: ficticio.cpfDigits,
+        colaboradorOrigemId: ficticio.cadastroId ?? null,
+        cargoNome: "ANTIGO",
+        cargoId: null,
+        id: "vaga-3",
+        manterAsoAberto: false,
+      },
+    ],
+    [{ ...ficticio, cargo: "NOVO CARGO FICTICIO" }]
+  );
+  assert.equal(
+    cargoAtualizadoNoCadastro.drafts[0].cargoNome,
+    "NOVO CARGO FICTICIO"
+  );
+
+  const ocultos = ocultarCargoSnapshotQuandoCadastroIndisponivel([
+    {
+      indice: 1,
+      colaborador: gilmar.nome,
+      colaboradorCpf: gilmar.cpfDigits,
+      colaboradorOrigemId: gilmarCadastro,
+      cargoNome: "APOIO DE LOJA",
+      cargoId: null,
+      id: "vaga-1",
+      manterAsoAberto: false,
+    },
+    {
+      indice: 2,
+      colaborador: "",
+      colaboradorCpf: "",
+      colaboradorOrigemId: null,
+      cargoNome: "LIVRE SNAPSHOT",
+      cargoId: null,
+      id: null,
+      manterAsoAberto: false,
+    },
+  ]);
+  assert.equal(ocultos[0].cargoNome, "");
+  assert.equal(ocultos[1].cargoNome, "LIVRE SNAPSHOT");
+
+  // Ordem das vagas preservada
+  assert.deepEqual(
+    porOrigem.drafts.map((row) => row.indice),
+    [1, 2]
+  );
 }
 
 console.log("test-lista-colaboradores-contrato: ok");

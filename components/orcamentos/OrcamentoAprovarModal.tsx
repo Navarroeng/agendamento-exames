@@ -322,6 +322,7 @@ export function OrcamentoAprovarModal({
   const corpoModalRef = useRef<HTMLDivElement>(null);
   const clienteCadastroAbertoRef = useRef(false);
   const orcamentoAbertoRef = useRef<string | null>(null);
+  const [funcionariosRefreshKey, setFuncionariosRefreshKey] = useState(0);
   const [clienteCadastro, setClienteCadastro] = useState<ClienteRecord | null>(
     null
   );
@@ -1243,6 +1244,7 @@ export function OrcamentoAprovarModal({
     clienteCadastroAbertoRef.current = false;
     setClienteCadastro(null);
     setFocoCadastroCliente(null);
+    setFuncionariosRefreshKey((n) => n + 1);
     requestAnimationFrame(() => {
       if (corpoModalRef.current) corpoModalRef.current.scrollTop = scrollTop;
       abrirClienteRef.current?.focus();
@@ -2275,6 +2277,7 @@ export function OrcamentoAprovarModal({
                 setFuncionariosFile(null);
               }}
               onAbrirCliente={() => void handleAbrirCliente()}
+              refreshKey={funcionariosRefreshKey}
             />
           ) : null}
 

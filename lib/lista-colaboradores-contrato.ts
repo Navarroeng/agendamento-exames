@@ -263,3 +263,121 @@ export function avaliarUsoListaColaboradoresCliente(input: {
     atribuicoes,
   };
 }
+
+/** Aviso quando a lista da Implantação não consegue ler o cargo atual em Clientes. */
+export const MENSAGEM_CARGO_CADASTRO_INDISPONIVEL =
+  "Não foi possível ler o cargo atual em Clientes. O cargo antigo da vaga não foi exibido como atual. Use Atualizar lista ou reabra a aba.";
+
+export type VagaCargoExibicao = {
+  colaboradorCpf: string | null | undefined;
+  colaboradorOrigemId: string | null | undefined;
+  cargoNome: string;
+};
+
+export function cargoUtilListaCliente(
+  cargo: string | null | undefined
+): string {
+  const texto = String(cargo ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!texto || texto === "—" || texto === "-" || texto === "–") return "";
+  return texto;
+}
+
+/**
+ * Vaga com vínculo resolvível: ID de origem ou CPF válido.
+ * Nome sozinho não conta.
+ */
+export function vagaTemVinculoResolvivelParaCargo(
+  vaga: Pick<VagaCargoExibicao, "colaboradorCpf" | "colaboradorOrigemId">
+): boolean {
+  if (String(vaga.colaboradorOrigemId ?? "").trim()) return true;
+  return isValidCPF(normalizeCpfDigits(vaga.colaboradorCpf));
+}
+
+function indiceColaboradoresPorOrigem(
+  colaboradores: ColaboradorListaCliente[]
+): Map<string, ColaboradorListaCliente> {
+  const mapa = new Map<string, ColaboradorListaCliente>();
+  for (const pessoa of colaboradores) {
+    const cadastroId = String(pessoa.cadastroId ?? "").trim();
+    if (cadastroId) mapa.set(cadastroId, pessoa);
+    const id = String(pessoa.id ?? "").trim();
+    if (id) mapa.set(id, pessoa);
+  }
+  return mapa;
+}
+
+function indiceColaboradoresPorCpf(
+  colaboradores: ColaboradorListaCliente[]
+): Map<string, ColaboradorListaCliente[]> {
+  const mapa = new Map<string, ColaboradorListaCliente[]>();
+  for (const pessoa of colaboradores) {
+    const cpf = normalizeCpfDigits(pessoa.cpfDigits);
+    if (!isValidCPF(cpf)) continue;
+    const lista = mapa.get(cpf) ?? [];
+    lista.push(pessoa);
+    mapa.set(cpf, lista);
+  }
+  return mapa;
+}
+
+/**
+ * Resolve o colaborador do cadastro (Clientes) para a vaga.
+ * 1) colaborador_origem ↔ cadastroId / id
+ * 2) CPF normalizado com correspondência inequívoca na empresa
+ * Nunca usa só o nome.
+ */
+export function resolverColaboradorCadastroDaVaga(
+  vaga: Pick<VagaCargoExibicao, "colaboradorCpf" | "colaboradorOrigemId">,
+  colaboradores: ColaboradorListaCliente[]
+): ColaboradorListaCliente | null {
+  const porOrigem = indiceColaboradoresPorOrigem(colaboradores);
+  const origem = String(vaga.colaboradorOrigemId ?? "").trim();
+  if (origem) {
+    const porId = porOrigem.get(origem);
+    if (porId) return porId;
+  }
+
+  const cpf = normalizeCpfDigits(vaga.colaboradorCpf);
+  if (!isValidCPF(cpf)) return null;
+  const candidatos = indiceColaboradoresPorCpf(colaboradores).get(cpf) ?? [];
+  if (candidatos.length === 1) return candidatos[0];
+  return null;
+}
+
+/**
+ * Para vagas vinculadas, o cargo exibido vem do cadastro atual em Clientes.
+ * Não usa o snapshot antigo da vaga/orçamento quando o vínculo resolve.
+ */
+export function aplicarCargoAtualDoCadastroNasVagas<T extends VagaCargoExibicao>(
+  drafts: T[],
+  colaboradores: ColaboradorListaCliente[]
+): { drafts: T[]; atualizados: number } {
+  let atualizados = 0;
+  const next = drafts.map((row) => {
+    if (!vagaTemVinculoResolvivelParaCargo(row)) return row;
+    const pessoa = resolverColaboradorCadastroDaVaga(row, colaboradores);
+    if (!pessoa) return row;
+    atualizados += 1;
+    return {
+      ...row,
+      cargoNome: cargoUtilListaCliente(pessoa.cargo),
+    };
+  });
+  return { drafts: next, atualizados };
+}
+
+/**
+ * Se a consulta ao cadastro falhar, não apresentar o cargo antigo da vaga
+ * como se fosse o atual.
+ */
+export function ocultarCargoSnapshotQuandoCadastroIndisponivel<
+  T extends VagaCargoExibicao,
+>(drafts: T[]): T[] {
+  return drafts.map((row) => {
+    if (!vagaTemVinculoResolvivelParaCargo(row)) return row;
+    if (!cargoUtilListaCliente(row.cargoNome)) return row;
+    return { ...row, cargoNome: "" };
+  });
+}
