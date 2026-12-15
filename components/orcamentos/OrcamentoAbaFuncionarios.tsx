@@ -12,8 +12,11 @@ import {
 } from "@/components/ui/icons/OutlineIcons";
 import { maskCPFInput, normalizeCpfDigits } from "@/lib/cpf";
 import {
+  MENSAGEM_CARGO_CADASTRO_INDISPONIVEL,
+  aplicarCargoAtualDoCadastroNasVagas,
   avaliarUsoListaColaboradoresCliente,
   colaboradoresParaDefinirVaga,
+  ocultarCargoSnapshotQuandoCadastroIndisponivel,
   origemDoColaboradorLista,
   vagaListaRealmenteLivre,
   type ColaboradorListaCliente,
@@ -83,6 +86,8 @@ interface OrcamentoAbaFuncionariosProps {
   onSubstituir: (file: File) => Promise<void>;
   onRemover: () => Promise<void>;
   onAbrirCliente?: () => void;
+  /** Incrementa ao fechar Clientes para reler o cargo atual do cadastro. */
+  refreshKey?: number;
 }
 
 function mensagemFalhaLista(err: unknown): string {
@@ -122,6 +127,25 @@ function textoSomenteLeitura(value: string | null | undefined): string {
   return texto || "—";
 }
 
+async function lerColaboradoresDoCliente(
+  idCliente: string
+): Promise<ColaboradorListaCliente[]> {
+  const res = await fetch(
+    `/api/clientes/${encodeURIComponent(idCliente)}/colaboradores`,
+    { cache: "no-store" }
+  );
+  const json = (await res.json().catch(() => ({}))) as {
+    colaboradores?: ColaboradorListaCliente[];
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(
+      json.error || "Não foi possível ler a lista de colaboradores."
+    );
+  }
+  return json.colaboradores ?? [];
+}
+
 export function OrcamentoAbaFuncionarios({
   orcamentoId,
   aprovacao,
@@ -138,6 +162,7 @@ export function OrcamentoAbaFuncionarios({
   onSubstituir,
   onRemover,
   onAbrirCliente,
+  refreshKey = 0,
 }: OrcamentoAbaFuncionariosProps) {
   const quantidadePrevista = Math.max(
     0,
@@ -180,6 +205,33 @@ export function OrcamentoAbaFuncionarios({
     [vagas]
   );
 
+  const aplicarCargoCadastroNosDrafts = useCallback(
+    async (
+      iniciais: ContratoVagaDraft[],
+      idCliente: string | null | undefined
+    ): Promise<ContratoVagaDraft[]> => {
+      const cliente = String(idCliente ?? "").trim();
+      if (!cliente) return iniciais;
+      try {
+        const colaboradores = await lerColaboradoresDoCliente(cliente);
+        const { drafts: comCargo } = aplicarCargoAtualDoCadastroNasVagas(
+          iniciais,
+          colaboradores
+        );
+        setAvisoListaCliente((atual) =>
+          atual === MENSAGEM_CARGO_CADASTRO_INDISPONIVEL ? null : atual
+        );
+        return comCargo;
+      } catch (err) {
+        console.error(err);
+        setAvisoListaTipo("erro");
+        setAvisoListaCliente(MENSAGEM_CARGO_CADASTRO_INDISPONIVEL);
+        return ocultarCargoSnapshotQuandoCadastroIndisponivel(iniciais);
+      }
+    },
+    []
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -217,7 +269,12 @@ export function OrcamentoAbaFuncionarios({
       }));
       setDesligamento(ctx);
       setVagas(existentes);
-      setDrafts(buildVagaDraftsIniciais(qtd, existentes));
+      const iniciais = buildVagaDraftsIniciais(qtd, existentes);
+      const comCargo = await aplicarCargoCadastroNosDrafts(
+        iniciais,
+        clienteId ?? contratoRow.cliente_id
+      );
+      setDrafts(comCargo);
     } catch (err) {
       console.error(err);
       setError(
@@ -228,7 +285,13 @@ export function OrcamentoAbaFuncionarios({
     } finally {
       setLoading(false);
     }
-  }, [aprovacao.quantidade_colaboradores, orcamentoId, clienteId]);
+  }, [
+    aplicarCargoCadastroNosDrafts,
+    aprovacao.quantidade_colaboradores,
+    orcamentoId,
+    clienteId,
+    refreshKey,
+  ]);
 
   useEffect(() => {
     void load();
@@ -251,23 +314,6 @@ export function OrcamentoAbaFuncionarios({
         return next;
       })
     );
-  }
-
-  async function lerColaboradoresDoCliente(
-    idCliente: string
-  ): Promise<ColaboradorListaCliente[]> {
-    const res = await fetch(
-      `/api/clientes/${encodeURIComponent(idCliente)}/colaboradores`,
-      { cache: "no-store" }
-    );
-    const json = (await res.json().catch(() => ({}))) as {
-      colaboradores?: ColaboradorListaCliente[];
-      error?: string;
-    };
-    if (!res.ok) {
-      throw new Error(json.error || "Não foi possível ler a lista de colaboradores.");
-    }
-    return json.colaboradores ?? [];
   }
 
   async function handleSalvar() {
@@ -368,7 +414,12 @@ export function OrcamentoAbaFuncionarios({
       });
       setVagas(saved);
       setAvisoListaCliente(null);
-      setDrafts(buildVagaDraftsIniciais(qtd, saved));
+      const reiniciais = buildVagaDraftsIniciais(qtd, saved);
+      const comCargo = await aplicarCargoCadastroNosDrafts(
+        reiniciais,
+        clienteId ?? contrato.cliente_id
+      );
+      setDrafts(comCargo);
       const atualizada = await buscarAprovacaoPorOrcamentoId(orcamentoId);
       if (atualizada) onEtapaSalva(atualizada);
       toast.success("Lista de funcionários salva. Logo da empresa liberada.");
