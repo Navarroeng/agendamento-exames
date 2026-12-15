@@ -531,7 +531,6 @@ export async function detalheAgendamentoPortal(agendamentoId: string) {
   const clinicaNome = row.clinica_nome ? String(row.clinica_nome).trim() : "";
   const enderecos = await carregarEnderecosClinicasPortal(admin, [
     {
-      id: String(row.id),
       clinicaId: clinicaId || null,
       clinicaNome: clinicaNome || null,
     },

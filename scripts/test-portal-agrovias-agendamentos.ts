@@ -125,13 +125,13 @@ const montados = montarAtendimentosFichaPortal({
       agendamentoId: "ag-1",
     },
   ],
-  enderecosPorId: new Map([
+  enderecosPorId: new Map<string, import("../lib/portal-agrovias-agendamentos").EnderecoClinicaPortal | null>([
     [
       "cli-norte",
       { rua: "Rua A", numero: "10", bairro: "Centro", cidade: "Vitória", estado: "ES", cep: "29000-000" },
     ],
   ]),
-  enderecosPorNome: new Map([
+  enderecosPorNome: new Map<string, import("../lib/portal-agrovias-agendamentos").EnderecoClinicaPortal | null>([
     [
       "Clínica Norte",
       { rua: "Rua A", numero: "10", bairro: "Centro", cidade: "Vitória", estado: "ES", cep: "29000-000" },
