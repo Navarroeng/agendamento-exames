@@ -46,7 +46,10 @@ import {
 } from "@/services/gestao-plataformas.server";
 import { marcarDocumentoRhRemovido, registrarDocumentoRhArquivo } from "@/services/gestao-plataformas-anexos.server";
 import { listarColaboradoresPortal } from "@/services/portal-colaboradores.server";
-import { montarColaboradoresPortal } from "@/lib/portal-agrovias-colaboradores";
+import {
+  montarColaboradoresPortal,
+  statusDocumentacaoListaPortal,
+} from "@/lib/portal-agrovias-colaboradores";
 import {
   detalheObraPortal,
   indexarDocumentosRhPorColaborador,
@@ -1721,5 +1724,136 @@ export async function marcarCategoriaRhNaoAplicavelPortal(params: {
     responsavel: acesso.acesso.nome,
   });
   return { ok: true as const };
+}
+
+const MAX_IDS_RESUMO_COLABORADORES = 40;
+const COLUNAS_DOCUMENTO_RH_RESUMO_LISTA =
+  "id, colaborador_id, identificacao, categoria, arquivo_path, arquivo_nome, arquivo_tipo, situacao, vigente, substituido_em, removido_em, enviado_em, incluido_em";
+const COLUNAS_DOCUMENTO_RH_RESUMO_LISTA_BASE =
+  "id, colaborador_id, identificacao, arquivo_path, arquivo_nome, situacao";
+
+/**
+ * Enriquece a página visível da lista: documentação (regra canônica) + foto 3×4 assinada.
+ * Não abre a ficha. Só aceita IDs do roster do cliente autenticado.
+ */
+export async function resumoLinhasColaboradoresPortal(idsBrutos: readonly string[]) {
+  const acesso = await resolverAcessoExternoAgrovias();
+  if (!acesso.ok) return acesso;
+  const admin = createAdminClient();
+  const clienteId = acesso.acesso.clienteId;
+  const idsPedidos = Array.from(
+    new Set(
+      idsBrutos
+        .map((id) => String(id ?? "").trim())
+        .filter(Boolean)
+        .slice(0, MAX_IDS_RESUMO_COLABORADORES)
+    )
+  );
+  if (idsPedidos.length === 0) {
+    return { ok: true as const, itens: [] as ResumoLinhaColaboradorPortal[] };
+  }
+
+  const roster = await rosterDoCliente(clienteId);
+  const permitidos = new Set(roster.map((linha) => linha.id));
+  const ids = idsPedidos.filter((id) => permitidos.has(id));
+  if (ids.length === 0) {
+    return { ok: true as const, itens: [] as ResumoLinhaColaboradorPortal[] };
+  }
+
+  const [rhRes, exigenciasRes] = await Promise.all([
+    consultarDocumentosRhResumoLista(admin, clienteId, ids),
+    carregarExigenciasRhCliente({
+      admin,
+      clienteId,
+      colaboradorIds: ids,
+      ator: ATOR_SEED_EXIGENCIAS_PORTAL,
+    }),
+  ]);
+
+  const documentosOk = !rhRes.error;
+  const rows = documentosOk ? ((rhRes.data ?? []) as unknown as Record<string, unknown>[]) : [];
+  const documentosRh = documentosOk ? mapearDocumentosRhFonte(rows) : [];
+  const porColaborador = indexarDocumentosRhPorColaborador(documentosRh);
+  const estadoExigencias =
+    documentosOk && exigenciasRes.estado.status === "ok"
+      ? exigenciasRes.estado
+      : ESTADO_EXIGENCIAS_INDISPONIVEL;
+
+  const { encontrarFoto3x4Vigente } = await import("@/lib/documentos-rh");
+
+  const linhasFoto = rows.map((row) => ({
+    id: String(row.id ?? ""),
+    colaboradorId: String(row.colaborador_id ?? ""),
+    categoria: row.categoria ? String(row.categoria) : null,
+    identificacao: row.identificacao ? String(row.identificacao) : null,
+    vigente: row.vigente !== false && String(row.situacao ?? "") !== "removido",
+    arquivoPath: row.arquivo_path ? String(row.arquivo_path) : null,
+    arquivoNome: row.arquivo_nome ? String(row.arquivo_nome) : null,
+    arquivoTipo: row.arquivo_tipo ? String(row.arquivo_tipo) : null,
+    enviadoEm: row.enviado_em ? String(row.enviado_em) : null,
+    incluidoEm: row.incluido_em ? String(row.incluido_em) : null,
+  }));
+
+  const fotoPorId = new Map<string, string>();
+  for (const colaboradorId of ids) {
+    const fotoDoc = encontrarFoto3x4Vigente(linhasFoto, colaboradorId);
+    if (fotoDoc?.arquivoPath && fotoDoc.arquivoPath.startsWith(`${clienteId}/`)) {
+      fotoPorId.set(colaboradorId, fotoDoc.arquivoPath);
+    }
+  }
+
+  const urlsAssinadas = new Map<string, string>();
+  await Promise.all(
+    Array.from(fotoPorId.entries()).map(async ([colaboradorId, path]) => {
+      const { data: assinado } = await admin.storage.from(BUCKET).createSignedUrl(path, 300);
+      if (assinado?.signedUrl) urlsAssinadas.set(colaboradorId, assinado.signedUrl);
+    })
+  );
+
+  const itens: ResumoLinhaColaboradorPortal[] = ids.map((colaboradorId) => {
+    const liberado = documentosOk
+      ? colaboradorDocumentacaoLiberada({
+          exigencias: exigenciasAtivasDoColaborador(estadoExigencias, colaboradorId),
+          documentos: porColaborador.get(colaboradorId) ?? [],
+        })
+      : null;
+    return {
+      id: colaboradorId,
+      documentacao: statusDocumentacaoListaPortal(liberado),
+      fotoUrl: urlsAssinadas.get(colaboradorId) ?? null,
+    };
+  });
+
+  return { ok: true as const, itens };
+}
+
+export type ResumoLinhaColaboradorPortal = {
+  id: string;
+  documentacao: "liberado" | "pendente" | null;
+  fotoUrl: string | null;
+};
+
+async function consultarDocumentosRhResumoLista(
+  admin: ReturnType<typeof createAdminClient>,
+  clienteId: string,
+  colaboradorIds: readonly string[]
+) {
+  const consultar = (colunas: string) =>
+    admin
+      .from("gestao_plataforma_documentos_rh")
+      .select(colunas)
+      .eq("cliente_id", clienteId)
+      .in("colaborador_id", [...colaboradorIds]);
+  const completo = await consultar(COLUNAS_DOCUMENTO_RH_RESUMO_LISTA);
+  if (
+    completo.error &&
+    (completo.error.code === "42703" ||
+      /categoria|vigente|removido_|substituido_em|arquivo_tipo|enviado_em|incluido_em|schema cache/i.test(
+        completo.error.message ?? ""
+      ))
+  ) {
+    return consultar(COLUNAS_DOCUMENTO_RH_RESUMO_LISTA_BASE);
+  }
+  return completo;
 }
 

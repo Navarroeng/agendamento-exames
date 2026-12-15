@@ -330,7 +330,7 @@ export function PortalAgroviasPage() {
     setAbasCarregadas({});
     setCarregandoAba(false);
     requestAnimationFrame(() => {
-      if (listaRef.current) listaRef.current.scrollTop = scrollRef.current;
+      window.scrollTo({ top: scrollRef.current });
       if (!id) return;
       document.querySelector<HTMLElement>(`[data-ficha-colaborador="${CSS.escape(id)}"]`)?.focus();
     });
@@ -492,7 +492,7 @@ export function PortalAgroviasPage() {
 
   async function abrir(id: string, opcoes?: { manterAba?: boolean; aba?: Aba }): Promise<string | null> {
     const pedido = ++pedidoFicha.current;
-    scrollRef.current = listaRef.current?.scrollTop ?? 0;
+    scrollRef.current = window.scrollY;
     const abaAlvo = opcoes?.aba ?? (opcoes?.manterAba ? aba : "obras");
     if (!opcoes?.manterAba) {
       const semente = identidadeDaLista(id);
