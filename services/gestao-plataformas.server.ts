@@ -107,6 +107,10 @@ export type PainelGestaoPlataformas = {
   acessosExternos: AcessoExternoRegistro[];
   podeConcederAcesso: boolean;
   agendamentos: AgendamentoVinculavel[];
+  /** Limite contratado de plataformas ativas; null se ainda não resolvido. */
+  limitePlataformas: number | null;
+  /** false até a aba Documentos e Publicações carregar as publicações. */
+  publicacoesCarregadas: boolean;
   documentosSst: {
     id: string;
     tipo: string;
@@ -114,12 +118,14 @@ export type PainelGestaoPlataformas = {
     arquivoNome: string;
     publicadoEm: string;
     vigente: boolean;
+    publicadoPorNome?: string | null;
   }[];
   asosPublicados: {
     id: string;
     agendamentoId: string;
     arquivoNome: string;
     publicadoEm: string;
+    publicadoPorNome?: string | null;
   }[];
 };
 
@@ -326,8 +332,37 @@ async function consultarDocumentosRhGestao(
   return completo;
 }
 
+async function carregarLimitePlataformasContrato(
+  admin: ReturnType<typeof createAdminClient>,
+  orcamentoId: string
+): Promise<number | null> {
+  const { data, error } = await admin
+    .from("orcamento_aprovacoes")
+    .select("mensalidade_plataformas_limite")
+    .eq("orcamento_id", orcamentoId)
+    .is("revertida_em", null)
+    .order("aprovado_em", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    if (
+      /mensalidade_plataformas_limite|schema cache|42703|does not exist/i.test(
+        error.message ?? ""
+      )
+    ) {
+      return null;
+    }
+    return null;
+  }
+  const limite = Number(data?.mensalidade_plataformas_limite);
+  if (!Number.isFinite(limite) || limite <= 0) return null;
+  return Math.floor(limite);
+}
+
 export async function carregarGestaoPlataformas(params: {
   actor: AuditoriaUsuarioContext;
+  /** Quando true, inclui SST/ASOs publicados (aba Documentos). */
+  incluirPublicacoes?: boolean;
 }): Promise<
   | { ok: true; painel: PainelGestaoPlataformas }
   | { ok: false; status: number; error: string }
@@ -549,6 +584,15 @@ export async function carregarGestaoPlataformas(params: {
     ator: params.actor.usuarioNome,
   });
 
+  const limitePlataformas = await carregarLimitePlataformasContrato(
+    admin,
+    escopo.orcamentoId
+  );
+  const incluirPublicacoes = params.incluirPublicacoes === true;
+  const publicacoes = incluirPublicacoes
+    ? await listarPublicacoesInternas(clienteId)
+    : { documentosSst: [], asosPublicados: [] };
+
   return {
     ok: true,
     painel: {
@@ -678,7 +722,10 @@ export async function carregarGestaoPlataformas(params: {
               aso: texto(row.aso),
             })
           ),
-      ...(await listarPublicacoesInternas(clienteId)),
+      limitePlataformas,
+      publicacoesCarregadas: incluirPublicacoes,
+      documentosSst: publicacoes.documentosSst,
+      asosPublicados: publicacoes.asosPublicados,
     },
   };
 }
@@ -803,8 +850,13 @@ export async function executarGestaoPlataformas(params: {
       if (leituraErro) {
         return { ok: false, status: 500, error: "Não foi possível validar o limite." };
       }
+      const limiteContrato = await carregarLimitePlataformasContrato(
+        admin,
+        escopo.orcamentoId
+      );
       const limite = podeAtivarPlataforma({
         plataformas: ((atuais ?? []) as Record<string, unknown>[]).map(mapPlataforma),
+        limite: limiteContrato,
       });
       if (!limite.ok) return { ok: false, status: 409, error: limite.erro };
     }
@@ -844,9 +896,14 @@ export async function executarGestaoPlataformas(params: {
       if (leituraErro) {
         return { ok: false, status: 500, error: "Não foi possível validar o limite." };
       }
+      const limiteContrato = await carregarLimitePlataformasContrato(
+        admin,
+        escopo.orcamentoId
+      );
       const limite = podeAtivarPlataforma({
         plataformas: ((atuais ?? []) as Record<string, unknown>[]).map(mapPlataforma),
         plataformaId: acao.id,
+        limite: limiteContrato,
       });
       if (!limite.ok) return { ok: false, status: 409, error: limite.erro };
     }

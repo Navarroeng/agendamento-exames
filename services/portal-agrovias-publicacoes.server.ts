@@ -59,6 +59,8 @@ export type DocumentoSstPainel = {
   arquivoNome: string;
   publicadoEm: string;
   vigente: boolean;
+  /** Nome do responsável quando disponível; só versões efetivamente publicadas. */
+  publicadoPorNome: string | null;
 };
 
 export type AsoPainel = {
@@ -66,6 +68,7 @@ export type AsoPainel = {
   agendamentoId: string;
   arquivoNome: string;
   publicadoEm: string;
+  publicadoPorNome: string | null;
 };
 
 function mapDocumento(row: Record<string, unknown>): DocumentoSstVersao | null {
@@ -81,6 +84,26 @@ function mapDocumento(row: Record<string, unknown>): DocumentoSstVersao | null {
   };
 }
 
+async function nomesPublicadores(
+  admin: ReturnType<typeof createAdminClient>,
+  ids: readonly string[]
+): Promise<Map<string, string>> {
+  const unicos = Array.from(new Set(ids.filter(Boolean)));
+  const mapa = new Map<string, string>();
+  if (unicos.length === 0) return mapa;
+  const { data, error } = await admin
+    .from("perfis_usuarios")
+    .select("user_id, nome")
+    .in("user_id", unicos);
+  if (error || !data) return mapa;
+  for (const row of data as Record<string, unknown>[]) {
+    const id = String(row.user_id ?? "");
+    const nome = String(row.nome ?? "").trim();
+    if (id && nome) mapa.set(id, nome);
+  }
+  return mapa;
+}
+
 export async function listarPublicacoesInternas(clienteId: string): Promise<{
   documentosSst: DocumentoSstPainel[];
   asosPublicados: AsoPainel[];
@@ -89,12 +112,12 @@ export async function listarPublicacoesInternas(clienteId: string): Promise<{
   const [documentosRes, asosRes] = await Promise.all([
     admin
       .from("gestao_plataforma_documentos_sst")
-      .select("id, tipo, arquivo_nome, publicado_em, vigente")
+      .select("id, tipo, arquivo_nome, publicado_em, vigente, publicado_por")
       .eq("cliente_id", clienteId)
       .order("publicado_em", { ascending: false }),
     admin
       .from("gestao_plataforma_asos_publicados")
-      .select("id, agendamento_id, arquivo_nome, publicado_em")
+      .select("id, agendamento_id, arquivo_nome, publicado_em, publicado_por")
       .eq("cliente_id", clienteId)
       .order("publicado_em", { ascending: false }),
   ]);
@@ -104,10 +127,15 @@ export async function listarPublicacoesInternas(clienteId: string): Promise<{
   const asos = asosRes.error && tabelaAusente(asosRes.error)
     ? []
     : ((asosRes.data ?? []) as Record<string, unknown>[]);
+  const autores = await nomesPublicadores(admin, [
+    ...documentos.map((row) => String(row.publicado_por ?? "")),
+    ...asos.map((row) => String(row.publicado_por ?? "")),
+  ]);
   return {
     documentosSst: documentos.flatMap((row) => {
       const tipo = String(row.tipo ?? "");
       if (!isTipoDocumentoSstPortal(tipo)) return [];
+      const publicadoPor = String(row.publicado_por ?? "");
       return [{
         id: String(row.id),
         tipo,
@@ -115,14 +143,19 @@ export async function listarPublicacoesInternas(clienteId: string): Promise<{
         arquivoNome: String(row.arquivo_nome ?? "documento.pdf"),
         publicadoEm: String(row.publicado_em ?? ""),
         vigente: row.vigente === true,
+        publicadoPorNome: autores.get(publicadoPor) ?? null,
       }];
     }),
-    asosPublicados: asos.map((row) => ({
-      id: String(row.id),
-      agendamentoId: String(row.agendamento_id),
-      arquivoNome: String(row.arquivo_nome ?? "aso.pdf"),
-      publicadoEm: String(row.publicado_em ?? ""),
-    })),
+    asosPublicados: asos.map((row) => {
+      const publicadoPor = String(row.publicado_por ?? "");
+      return {
+        id: String(row.id),
+        agendamentoId: String(row.agendamento_id),
+        arquivoNome: String(row.arquivo_nome ?? "aso.pdf"),
+        publicadoEm: String(row.publicado_em ?? ""),
+        publicadoPorNome: autores.get(publicadoPor) ?? null,
+      };
+    }),
   };
 }
 
