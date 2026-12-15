@@ -18,6 +18,10 @@ export type AtendimentoFichaPortal = {
   endereco: string | null;
   enderecoLinhas: { linha1: string | null; linha2: string | null };
   mapaUrl: string | null;
+  /** Configuração efetiva da clínica vinculada (tipo_atendimento). */
+  ordemChegada: boolean;
+  /** true quando a consulta de clínicas falhou (não confundir com cadastro vazio). */
+  localErro: boolean;
   preparos: { nome: string; preparo: string }[];
   secao: "proximos" | "historico";
 };
@@ -145,6 +149,23 @@ export function chaveClinicaPortal(valor: string | null | undefined): string {
   return chaveLocalidadePortal(valor);
 }
 
+/** Resolve endereço por clinica_id e, se faltar, por clinica_nome normalizado. */
+export function resolverEnderecoAgendamentoPortal(
+  clinicaId: string | null | undefined,
+  clinicaNome: string | null | undefined,
+  enderecosPorId: ReadonlyMap<string, EnderecoClinicaPortal | null>,
+  enderecosPorNome: ReadonlyMap<string, EnderecoClinicaPortal | null>
+): EnderecoClinicaPortal | null {
+  const id = String(clinicaId ?? "").trim();
+  if (id) {
+    const porId = enderecosPorId.get(id);
+    if (porId) return porId;
+  }
+  const nome = String(clinicaNome ?? "").trim();
+  if (nome && enderecosPorNome.has(nome)) return enderecosPorNome.get(nome) ?? null;
+  return null;
+}
+
 export function mapearEnderecoClinicaPortal(row: Record<string, unknown> | null | undefined): EnderecoClinicaPortal | null {
   if (!row) return null;
   const temAlgumCampo = ["rua", "numero", "bairro", "cidade", "estado", "cep"].some((campo) =>
@@ -245,13 +266,18 @@ export function montarAtendimentosFichaPortal(params: {
     horario: string | null;
     agendamentoId: string | null;
   }[];
-  enderecosPorClinica: ReadonlyMap<string, EnderecoClinicaPortal | null>;
+  enderecosPorId?: ReadonlyMap<string, EnderecoClinicaPortal | null>;
+  enderecosPorNome?: ReadonlyMap<string, EnderecoClinicaPortal | null>;
+  erroConsultaEnderecos?: boolean;
   catalogoExames?: readonly Pick<ExameRecord, "id" | "nome" | "preparo">[];
 }): { proximos: AtendimentoFichaPortal[]; historico: AtendimentoFichaPortal[] } {
   const cpf = cpfValido(params.cpf);
   const nome = String(params.nome ?? "").trim().toLocaleLowerCase("pt-BR");
   const agendamentoId = String(params.agendamentoId ?? "").trim();
   const catalogo = (params.catalogoExames ?? []) as ExameRecord[];
+  const enderecosPorId = params.enderecosPorId ?? new Map();
+  const enderecosPorNome = params.enderecosPorNome ?? new Map();
+  const erroConsulta = Boolean(params.erroConsultaEnderecos);
   const cards: AtendimentoFichaPortal[] = [];
   const ocupados = new Set<string>();
 
@@ -277,6 +303,8 @@ export function montarAtendimentosFichaPortal(params: {
       endereco: null,
       enderecoLinhas: { linha1: null, linha2: null },
       mapaUrl: null,
+      ordemChegada: false,
+      localErro: false,
       preparos: [],
       secao: "proximos",
     });
@@ -298,7 +326,15 @@ export function montarAtendimentosFichaPortal(params: {
     if (!data) continue;
 
     const clinicaId = String(agendamento.clinica_id ?? "").trim();
-    const enderecoFonte = clinicaId ? params.enderecosPorClinica.get(clinicaId) ?? null : null;
+    const clinicaNome = String(agendamento.clinica_nome ?? "").trim();
+    const enderecoFonte = resolverEnderecoAgendamentoPortal(
+      clinicaId,
+      clinicaNome,
+      enderecosPorId,
+      enderecosPorNome
+    );
+    const tinhaClinica = Boolean(clinicaId || clinicaNome);
+    const localErro = Boolean(erroConsulta && !enderecoFonte && tinhaClinica);
     const enderecoLinhas = linhasEnderecoAtendimentoPortal(enderecoFonte);
     const endereco = formatarEnderecoAtendimentoPortal(enderecoFonte);
     const exames = (agendamento.agendamento_exames ?? [])
@@ -321,9 +357,11 @@ export function montarAtendimentosFichaPortal(params: {
       dataLabel: formatDateIsoToBR(data),
       horarioLabel: horarioLabel(agendamento.horario),
       exames,
-      endereco,
+      endereco: localErro ? null : endereco,
       enderecoLinhas,
       mapaUrl: urlMapaEnderecoPortal(endereco),
+      ordemChegada: isOrdemChegadaPortal(enderecoFonte),
+      localErro,
       preparos,
       secao: status === "aso_retido" || data < params.hoje ? "historico" : "proximos",
     });
@@ -356,6 +394,8 @@ export function payloadAtendimentoSemClinica(atendimento: AtendimentoFichaPortal
       linha2: atendimento.enderecoLinhas.linha2,
     },
     mapaUrl: atendimento.mapaUrl,
+    ordemChegada: Boolean(atendimento.ordemChegada),
+    localErro: Boolean(atendimento.localErro),
     preparos: atendimento.preparos.map((item) => ({ nome: item.nome, preparo: item.preparo })),
     secao: atendimento.secao,
   };

@@ -100,7 +100,7 @@ export async function listarExamesRealizadosGestao(colaboradorId: string): Promi
   const { data: agendamentosDetalhe } = await admin
     .from("agendamentos")
     .select(
-      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
+      "id, colaborador, colaborador_cpf, aso, status, data_agendamento, horario, clinica_id, clinica_nome, envio_esocial, data_envio_esocial, esocial_recibo, esocial_envio_cancelado, agendamento_exames(id, tipo_exame)"
     )
     .eq("cliente_id", escopo.escopo.clienteId)
     .order("data_agendamento", { ascending: false })
@@ -128,6 +128,7 @@ export async function listarExamesRealizadosGestao(colaboradorId: string): Promi
       status?: string | null;
       data_agendamento?: string | null;
       horario?: string | null;
+      clinica_id?: string | null;
       clinica_nome?: string | null;
       envio_esocial?: boolean | string | null;
       data_envio_esocial?: string | null;

@@ -44,8 +44,8 @@ function vigente<T>(entrada: EntradaSecao<T> | undefined): T | null {
 }
 
 export function chaveCachePortal(userId: string, clienteId: string): string {
-  // v3: Local por clinica_id + fallback nome normalizado; distingue erro de consulta.
-  return `v3::${userId.trim()}::${clienteId.trim()}`;
+  // v4: Ficha Agendamentos reusa o mesmo lote id+nome (evita cache com endereço vazio).
+  return `v4::${userId.trim()}::${clienteId.trim()}`;
 }
 
 export function garantirCachePortal(chave: string) {
