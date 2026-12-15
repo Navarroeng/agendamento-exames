@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   formatarEnderecoAtendimentoPortal,
+  indexarEnderecosClinicasPortal,
   linhasEnderecoAtendimentoPortal,
   montarAtendimentosFichaPortal,
   payloadAtendimentoSemClinica,
@@ -183,6 +184,53 @@ assert.equal(
   false
 );
 assert.equal(payloadAtendimentoSemClinica(montados.proximos.find((item) => item.id === "ag-ark")!).ordemChegada, true);
+
+{
+  const ambiguo = indexarEnderecosClinicasPortal(
+    [
+      {
+        nome_fantasia: "ARK SAUDE",
+        rua: "Av. A",
+        numero: "1",
+        bairro: "Centro",
+        cidade: "São Roque",
+        estado: "SP",
+        cep: "18130-470",
+      },
+      {
+        nome_fantasia: "ARK SAUDE",
+        rua: "Av. B",
+        numero: "2",
+        bairro: "Centro",
+        cidade: "São Roque",
+        estado: "SP",
+        cep: "18130-000",
+      },
+    ],
+    ["ARK SAUDE"]
+  );
+  assert.equal(ambiguo.get("ARK SAUDE"), null);
+  const unico = indexarEnderecosClinicasPortal(
+    [
+      {
+        nome_fantasia: "ARK SAUDE",
+        rua: "Av. Tiradentes",
+        numero: "527",
+        complemento: "sala B",
+        bairro: "Centro",
+        cidade: "São Roque",
+        estado: "SP",
+        cep: "18130-470",
+        tipo_atendimento: "ordem_chegada",
+      },
+    ],
+    ["ARK SAUDE"]
+  );
+  assert.equal(
+    formatarEnderecoAtendimentoPortal(unico.get("ARK SAUDE") ?? null),
+    "Av. Tiradentes, 527, sala B — Centro — São Roque/SP — CEP 18130-470"
+  );
+}
 
 const pagina = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgroviasPage.tsx"), "utf8");
 const card = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalAgendamentosFicha.tsx"), "utf8");

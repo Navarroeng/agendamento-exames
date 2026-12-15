@@ -200,8 +200,9 @@ export function indexarEnderecosClinicasPortal(
       porChave.set(chave, null);
       continue;
     }
-    const achada = porNome.find((item) => item.fantasia === alvo || item.razao === alvo);
-    porChave.set(chave, achada?.endereco ?? null);
+    const achadas = porNome.filter((item) => item.fantasia === alvo || item.razao === alvo);
+    // Só resolve por nome quando a correspondência é única; ambíguo → null.
+    porChave.set(chave, achadas.length === 1 ? achadas[0]?.endereco ?? null : null);
   }
   return porChave;
 }

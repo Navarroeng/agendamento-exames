@@ -113,8 +113,9 @@ export async function carregarEnderecosClinicasPortal(
       for (const nome of nomes) {
         const alvo = chaveClinicaPortal(nome);
         if (!alvo) continue;
-        const achada = indice.find((item) => item.fantasia === alvo || item.razao === alvo);
-        porNome.set(nome, achada?.endereco ?? null);
+        const achadas = indice.filter((item) => item.fantasia === alvo || item.razao === alvo);
+        // Só usa o fallback quando a correspondência é única; ambíguo → null.
+        porNome.set(nome, achadas.length === 1 ? achadas[0]?.endereco ?? null : null);
       }
     }
   }
