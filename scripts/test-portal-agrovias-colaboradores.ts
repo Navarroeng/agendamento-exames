@@ -8,10 +8,15 @@ import {
   FILTRO_SEM_PLATAFORMA,
   TAMANHO_PAGINA_COLABORADORES,
   etiquetaObraPortal,
+  exibirSituacaoColaboradorPortal,
   filtrarColaboradoresPortal,
   montarColaboradoresPortal,
   obrasDoFiltroPortal,
   paginarColaboradoresPortal,
+  resumoObrasAtuaisPortal,
+  rotuloSemObraAtualPortal,
+  statusDocumentacaoListaPortal,
+  textoHistoricoObrasPortal,
   textoSemObraAtual,
 } from "../lib/portal-agrovias-colaboradores";
 
@@ -161,13 +166,39 @@ const pagina = paginarColaboradoresPortal(
 assert.equal(pagina[0]?.id, "c2");
 assert.equal(TAMANHO_PAGINA_COLABORADORES >= base.colaboradores.length, true);
 
+assert.equal(rotuloSemObraAtualPortal(), "Sem obra atual");
+assert.equal(textoHistoricoObrasPortal(0), null);
+assert.equal(textoHistoricoObrasPortal(1), "1 obra anterior");
+assert.equal(textoHistoricoObrasPortal(2), "2 obras anteriores");
+assert.equal(exibirSituacaoColaboradorPortal(""), true);
+assert.equal(exibirSituacaoColaboradorPortal("ativo"), false);
+assert.equal(statusDocumentacaoListaPortal(true), "liberado");
+assert.equal(statusDocumentacaoListaPortal(false), "pendente");
+assert.equal(statusDocumentacaoListaPortal(null), null);
+
+const obrasJoao = resumoObrasAtuaisPortal(joao.atuais);
+assert.equal(obrasJoao.principal?.obra, "Ponte");
+assert.equal(obrasJoao.extrasLabel, "+1 obra");
+assert.equal(resumoObrasAtuaisPortal(ana.atuais).principal, null);
+
 const lista = readFileSync(join(process.cwd(), "components/portal-agrovias/PortalListaColaboradores.tsx"), "utf8");
 assert.match(lista, /Buscar por nome, CPF, cargo, obra ou plataforma/);
 assert.match(lista, /Incluir histórico/);
 assert.match(lista, /Não foi possível carregar os colaboradores/);
 assert.match(lista, /Nenhum colaborador neste filtro/);
 assert.match(lista, /break-words/);
+assert.match(lista, /Ver ficha →/);
+assert.match(lista, /colaboradores-resumo/);
+assert.match(lista, /Liberado/);
+assert.match(lista, /Pendente/);
+assert.doesNotMatch(lista, /max-h-\[calc\(100vh-280px\)\]/);
 assert.doesNotMatch(lista, /\.cpf/);
 assert.match(lista, /focus-visible:ring-\[#c9972b\]/);
+
+const rotaResumo = readFileSync(
+  join(process.cwd(), "app/api/portal-agrovias/colaboradores-resumo/route.ts"),
+  "utf8"
+);
+assert.match(rotaResumo, /resumoLinhasColaboradoresPortal/);
 
 console.log("portal colaboradores ok");

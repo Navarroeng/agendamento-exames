@@ -116,6 +116,39 @@ export function textoSemObraAtual(anteriores: number): string {
   return "Sem obra vinculada";
 }
 
+/** Texto curto para a coluna Obra atual (sem juntar endereço/plataforma na mesma etiqueta). */
+export function rotuloSemObraAtualPortal(): string {
+  return "Sem obra atual";
+}
+
+export function textoHistoricoObrasPortal(anteriores: number): string | null {
+  if (anteriores <= 0) return null;
+  return anteriores === 1 ? "1 obra anterior" : `${anteriores} obras anteriores`;
+}
+
+export function resumoObrasAtuaisPortal(atuais: readonly VinculoColaboradorPortal[]): {
+  principal: VinculoColaboradorPortal | null;
+  extras: VinculoColaboradorPortal[];
+  extrasLabel: string | null;
+} {
+  if (atuais.length === 0) {
+    return { principal: null, extras: [], extrasLabel: null };
+  }
+  const [principal, ...extras] = atuais;
+  return {
+    principal,
+    extras,
+    extrasLabel: extras.length > 0 ? `+${extras.length} ${extras.length === 1 ? "obra" : "obras"}` : null,
+  };
+}
+
+/** Situação do colaborador só quando a lista mistura ativos e desligados. */
+export function exibirSituacaoColaboradorPortal(
+  filtroSituacao: "" | SituacaoColaboradorPortal
+): boolean {
+  return filtroSituacao === "";
+}
+
 export function montarColaboradoresPortal(params: {
   colaboradores: readonly {
     id: string;
@@ -314,3 +347,16 @@ export function paginarColaboradoresPortal<T>(itens: readonly T[], pagina: numbe
 }
 
 export { FILTRO_SEM_PLATAFORMA };
+
+export type DocumentacaoListaPortal = "liberado" | "pendente";
+
+/**
+ * Converte a regra canônica `colaboradorDocumentacaoLiberada` para o selo da lista.
+ * `null` = configuração/dados indisponíveis — a UI não deve mostrar Liberado.
+ */
+export function statusDocumentacaoListaPortal(
+  liberado: boolean | null
+): DocumentacaoListaPortal | null {
+  if (liberado === null) return null;
+  return liberado ? "liberado" : "pendente";
+}
