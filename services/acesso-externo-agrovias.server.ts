@@ -1309,6 +1309,7 @@ export async function enviarDocumentoPortalAgrovias(params: {
     semAgendamento: Boolean(params.semAgendamento),
     origem: "agrovias",
     responsavel: acesso.acesso.nome,
+    responsavelUserId: acesso.acesso.userId,
     arquivo: params.arquivo,
   });
 }

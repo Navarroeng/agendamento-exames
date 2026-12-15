@@ -1655,6 +1655,21 @@ async function tratarDocumentoRh(params: {
       situacao: "conferido",
       responsavel,
     });
+    try {
+      const { marcarRecebimentoConferidoPorDocumento } = await import(
+        "@/services/gestao-docs-cliente-recebidos.server"
+      );
+      await marcarRecebimentoConferidoPorDocumento({
+        admin,
+        clienteId: escopoClienteId,
+        documentoId: acao.id,
+        conferidoPorUserId: null,
+        conferidoPorNome: responsavel,
+        quando: params.agora,
+      });
+    } catch (erro) {
+      console.error("[docs-cliente-recebidos] sync conferência ficha", erro);
+    }
     return { ok: true };
   }
 

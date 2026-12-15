@@ -14,6 +14,7 @@ import {
 } from "@/components/clientes/ClienteColaboradoresSection";
 import { GestaoCursosAba } from "@/components/gestao-plataformas/GestaoCursosAba";
 import { GestaoFichaPainel } from "@/components/gestao-plataformas/GestaoFichaPainel";
+import { ModalDocsClienteRecebidos } from "@/components/gestao-plataformas/ModalDocsClienteRecebidos";
 import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { GestaoEntregaControles } from "@/components/gestao-plataformas/GestaoEntregaControles";
@@ -22,6 +23,7 @@ import {
   IconBriefcase,
   IconBuilding,
   IconChecklist,
+  IconDownload,
   IconEye,
   IconFileText,
   IconSearch,
@@ -1234,6 +1236,48 @@ function Visao({
   resumo: ReturnType<typeof montarResumoVisaoGestao>;
   onObra: (id: string) => void;
 }) {
+  const [docsRecebidosAberto, setDocsRecebidosAberto] = useState(false);
+  const [docsRecebidosTotal, setDocsRecebidosTotal] = useState<number | null>(null);
+  const [docsRecebidosErro, setDocsRecebidosErro] = useState(false);
+  const pedidoContagem = useRef(0);
+
+  const carregarContagemDocs = useCallback(async () => {
+    const id = ++pedidoContagem.current;
+    try {
+      const resposta = await fetch("/api/gestao-plataformas/docs-cliente-recebidos/contagem", {
+        cache: "no-store",
+      });
+      const json = (await resposta.json()) as { total?: number | null; error?: string };
+      if (id !== pedidoContagem.current) return;
+      if (!resposta.ok || json.total == null) {
+        setDocsRecebidosErro(true);
+        setDocsRecebidosTotal(null);
+        return;
+      }
+      setDocsRecebidosErro(false);
+      setDocsRecebidosTotal(json.total);
+    } catch {
+      if (id !== pedidoContagem.current) return;
+      setDocsRecebidosErro(true);
+      setDocsRecebidosTotal(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarContagemDocs();
+    function aoVisibilidade() {
+      if (document.visibilityState === "visible") void carregarContagemDocs();
+    }
+    const intervalo = window.setInterval(() => {
+      if (document.visibilityState === "visible") void carregarContagemDocs();
+    }, 30_000);
+    document.addEventListener("visibilitychange", aoVisibilidade);
+    return () => {
+      window.clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", aoVisibilidade);
+    };
+  }, [carregarContagemDocs]);
+
   const limite = resumo.limitePlataformas;
   const uso =
     limite != null && limite > 0
@@ -1244,9 +1288,12 @@ function Visao({
     titulo: string;
     valor: string;
     detalhe?: string;
-    destaque?: "pendencia" | "normal";
+    destaque?: "pendencia" | "recebido" | "normal";
     icone: ReactNode;
     barra?: number | null;
+    onClick?: () => void;
+    erro?: boolean;
+    onTentarNovamente?: () => void;
   }[] = [
     {
       id: "plataformas",
@@ -1284,48 +1331,109 @@ function Visao({
       valor: textoIndicador(resumo.colaboradoresLiberados),
       icone: <IconChecklist size={16} />,
     },
+    {
+      id: "docs-recebidos",
+      titulo: "Novos documentos recebidos",
+      valor: textoIndicador(docsRecebidosTotal),
+      detalhe: docsRecebidosErro ? undefined : "Aguardando conferência",
+      destaque: "recebido",
+      icone: <IconDownload size={16} />,
+      onClick: docsRecebidosErro ? undefined : () => setDocsRecebidosAberto(true),
+      erro: docsRecebidosErro,
+      onTentarNovamente: carregarContagemDocs,
+    },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-        {cards.map((item) => (
-          <article
-            key={item.id}
-            className="rounded-2xl border border-[#e8edf5] bg-white p-3.5 shadow-sm"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-xs font-medium text-slate-500">{item.titulo}</p>
-              <span
-                className={`mt-0.5 text-[#0b1f4d]/60 ${
-                  item.destaque === "pendencia" ? "text-amber-700/80" : ""
-                }`}
-              >
-                {item.icone}
-              </span>
-            </div>
-            <p
-              className={`mt-2 text-2xl font-semibold tracking-tight ${
-                item.destaque === "pendencia" && resumo.documentosPendentes
-                  ? "text-amber-800"
-                  : "text-[#0b1f4d]"
-              }`}
-            >
-              {item.valor}
-            </p>
-            {item.detalhe ? (
-              <p className="mt-1 text-[11px] text-slate-400">{item.detalhe}</p>
-            ) : null}
-            {item.barra != null ? (
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#eef2f7]">
-                <div
-                  className="h-full rounded-full bg-[#c9972b]"
-                  style={{ width: `${item.barra}%` }}
-                />
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        {cards.map((item) => {
+          const clicavel = Boolean(item.onClick);
+          const classeBase =
+            "rounded-2xl border bg-white p-3.5 text-left shadow-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600";
+          const classeDestaque =
+            item.destaque === "recebido"
+              ? "border-amber-200/80 hover:border-amber-300 hover:bg-amber-50/40"
+              : "border-[#e8edf5]";
+          const corpo = (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-xs font-medium text-slate-500">{item.titulo}</p>
+                <span
+                  className={`mt-0.5 text-[#0b1f4d]/60 ${
+                    item.destaque === "pendencia" || item.destaque === "recebido"
+                      ? "text-amber-700/80"
+                      : ""
+                  }`}
+                >
+                  {item.icone}
+                </span>
               </div>
-            ) : null}
-          </article>
-        ))}
+              {item.erro ? (
+                <div className="mt-2 space-y-1">
+                  <p className="text-sm text-rose-700">Não foi possível carregar.</p>
+                  {item.onTentarNovamente ? (
+                    <span className="text-xs font-semibold text-amber-800 underline-offset-2 hover:underline">
+                      Tentar novamente
+                    </span>
+                  ) : null}
+                </div>
+              ) : (
+                <p
+                  className={`mt-2 text-2xl font-semibold tracking-tight ${
+                    item.destaque === "pendencia" && resumo.documentosPendentes
+                      ? "text-amber-800"
+                      : item.destaque === "recebido" && docsRecebidosTotal
+                        ? "text-amber-900"
+                        : "text-[#0b1f4d]"
+                  }`}
+                >
+                  {item.valor}
+                </p>
+              )}
+              {item.detalhe ? (
+                <p className="mt-1 text-[11px] text-slate-400">{item.detalhe}</p>
+              ) : null}
+              {item.barra != null ? (
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#eef2f7]">
+                  <div
+                    className="h-full rounded-full bg-[#c9972b]"
+                    style={{ width: `${item.barra}%` }}
+                  />
+                </div>
+              ) : null}
+            </>
+          );
+          if (item.erro && item.onTentarNovamente) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`${classeBase} ${classeDestaque}`}
+                onClick={() => item.onTentarNovamente?.()}
+              >
+                {corpo}
+              </button>
+            );
+          }
+          if (clicavel) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`${classeBase} ${classeDestaque}`}
+                onClick={item.onClick}
+              >
+                {corpo}
+              </button>
+            );
+          }
+          return (
+            <article key={item.id} className={`${classeBase} ${classeDestaque}`}>
+              {corpo}
+            </article>
+          );
+        })}
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
@@ -1363,6 +1471,15 @@ function Visao({
           </ul>
         )}
       </section>
+
+      <ModalDocsClienteRecebidos
+        aberto={docsRecebidosAberto}
+        onFechar={() => setDocsRecebidosAberto(false)}
+        onContagem={(total) => {
+          setDocsRecebidosErro(false);
+          setDocsRecebidosTotal(total);
+        }}
+      />
     </div>
   );
 }
