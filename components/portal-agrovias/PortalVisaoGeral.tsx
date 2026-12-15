@@ -291,8 +291,8 @@ export function PortalVisaoGeral({
           onTentarNovamente={onAtualizarVisao}
         />
       </div>
-      <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <section className={CARTAO}>
+      <div className="grid grid-cols-1 items-start gap-3 sidebar:grid-cols-[repeat(2,minmax(0,1fr))]">
+        <section className={`min-w-0 ${CARTAO}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <NavIcon iconKey="calendar" size={18} className="shrink-0 text-[#C4A15A]" />
@@ -316,7 +316,7 @@ export function PortalVisaoGeral({
             <ListaProximosExames exames={exames} onAbrirPessoa={abrirPessoa} />
           )}
         </section>
-        <section className={CARTAO}>
+        <section className={`min-w-0 ${CARTAO}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <NavIcon iconKey="building" size={18} className="shrink-0 text-[#C4A15A]" />
