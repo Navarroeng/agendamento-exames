@@ -176,6 +176,8 @@ export type ObraEquipeVisao = {
 export type VisaoPortalAgrovias = {
   hoje: string;
   colaboradoresAtivos: number | null;
+  /** ASOs publicados para o cliente (gestao_plataforma_asos_publicados). null = falha. */
+  asosLiberados: number | null;
   /** Total de obras cadastradas (não excluídas) da empresa. */
   obrasCadastradas: number | null;
   /** Alias de obrasCadastradas (compatibilidade com payload antigo). */
@@ -340,6 +342,8 @@ export function montarVisaoPortal(params: {
   estadoExigencias: EstadoConfigExigenciasRh;
   periodicos: readonly PeriodicoPortal[] | null;
   agendamentos: readonly AgendamentoFontePortal[] | null;
+  /** Contagem já resolvida no servidor; null = falha de carga. */
+  asosLiberados?: number | null;
 }): VisaoPortalAgrovias {
   const pessoas = indicePessoas(params.colaboradores ?? []);
   const alocacoes = params.alocacoes;
@@ -395,6 +399,8 @@ export function montarVisaoPortal(params: {
     colaboradoresAtivos: params.colaboradores
       ? new Set(params.colaboradores.filter((pessoa) => pessoa.situacao === "ativo").map((pessoa) => pessoa.id)).size
       : null,
+    asosLiberados:
+      params.asosLiberados === undefined ? null : params.asosLiberados,
     obrasCadastradas,
     obrasAndamento: obrasCadastradas,
     documentosPendentes: pendencias ? pendencias.length : null,
