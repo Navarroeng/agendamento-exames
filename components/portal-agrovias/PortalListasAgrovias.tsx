@@ -355,8 +355,7 @@ function ListaObras({
                   {obra.plataforma} · início {dataTexto(obra.inicioPrevisto)}
                 </p>
                 <p className="text-xs text-slate-600">
-                  {obra.vinculados} vinculados · {obra.liberados} liberados ·{" "}
-                  {obra.pendencias === 0 ? "Nenhuma pendência" : `${obra.pendencias} ${obra.pendencias === 1 ? "pendência" : "pendências"}`}
+                  {obra.vinculados} vinculados · {obra.liberados} liberados
                 </p>
               </div>
               <button
