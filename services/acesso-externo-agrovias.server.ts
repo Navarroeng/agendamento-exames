@@ -449,6 +449,14 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
   const obrasVisaoOk = !alocacoesResumo.error && !obrasRes.error;
   const consultaOk = consulta?.examesOk === true;
 
+  let asosLiberados: number | null | undefined;
+  if (secao === "visao") {
+    const { contarAsosLiberadosPortal } = await import(
+      "@/services/portal-asos-liberados.server"
+    );
+    asosLiberados = await contarAsosLiberadosPortal(clienteId);
+  }
+
   let agendamentosLista: ReturnType<typeof montarAgendamentosListaPortal> | null | undefined;
   if (secao === "agendamentos") {
     if (!consultaOk) {
@@ -498,6 +506,7 @@ export async function listarPortalAgrovias(secao: SecaoPortalAgroviasApi = "visa
             estadoExigencias,
             periodicos: consultaOk ? consulta?.periodicos ?? null : null,
             agendamentos: consultaOk ? consulta?.agendamentos ?? null : null,
+            asosLiberados: asosLiberados ?? null,
           })
         : undefined,
   };

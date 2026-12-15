@@ -268,6 +268,8 @@ const base = {
 const visao = montarVisaoPortal(base);
 
 assert.equal(visao.colaboradoresAtivos, 3);
+assert.equal(visao.asosLiberados, null);
+assert.equal(montarVisaoPortal({ ...base, asosLiberados: 3 }).asosLiberados, 3);
 assert.equal(visao.obrasCadastradas, 4);
 assert.equal(visao.obrasAndamento, 4);
 assert.deepEqual(

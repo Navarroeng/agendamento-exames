@@ -13,9 +13,10 @@ import {
   type VisaoPortalAgrovias,
 } from "@/lib/portal-agrovias-visao";
 import { ModalDocumentosPendentes } from "@/components/portal-agrovias/ModalDocumentosPendentes";
+import { ModalAsosLiberados } from "@/components/portal-agrovias/ModalAsosLiberados";
 
 const CARTAO =
-  "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)]";
+  "min-w-0 rounded-2xl border border-[#E6EAF2] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4A15A]";
 const LIMITE = 5;
 const GRADE_EXAMES =
   "grid grid-cols-[minmax(0,1.55fr)_minmax(6rem,0.9fr)_4.5rem] items-center gap-x-3";
@@ -242,7 +243,7 @@ export function PortalVisaoGeral({
   onAtualizarVisao?: () => void;
   onDocumentoRhAlterado?: (colaboradorId: string, categoria?: string | null) => void;
 }) {
-  const [lista, setLista] = useState<"pendencias" | null>(null);
+  const [lista, setLista] = useState<"pendencias" | "asos" | null>(null);
 
   function abrirPessoa(id: string, aba: AbaVisao) {
     setLista(null);
@@ -262,12 +263,19 @@ export function PortalVisaoGeral({
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-bold text-[#101D4A]">Visão geral</h1>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <CartaoIndicador
           icone="users"
           titulo="Colaboradores ativos"
           valor={visao.colaboradoresAtivos}
           href="/portal-agrovias/colaboradores?situacao=ativo"
+        />
+        <CartaoIndicador
+          icone="document"
+          titulo="ASOs liberados"
+          valor={visao.asosLiberados}
+          onClick={() => setLista("asos")}
+          onTentarNovamente={onAtualizarVisao}
         />
         <CartaoIndicador
           icone="briefcase"
@@ -374,6 +382,7 @@ export function PortalVisaoGeral({
           onDocumentoRhAlterado?.(colaboradorId, categoria);
         }}
       />
+      <ModalAsosLiberados aberto={lista === "asos"} onFechar={() => setLista(null)} />
     </div>
   );
 }
