@@ -271,12 +271,16 @@ assert.doesNotMatch(ui, /Confirmado/);
 assert.doesNotMatch(ui, /detalhe\.clinica/);
 
 const servidor = readFileSync(join(process.cwd(), "services/acesso-externo-agrovias.server.ts"), "utf8");
+const clinicas = readFileSync(
+  join(process.cwd(), "services/portal-agrovias-clinicas-endereco.server.ts"),
+  "utf8"
+);
 assert.match(servidor, /carregarEnderecosClinicasPortal/);
 assert.match(servidor, /clinica_id/);
-assert.match(servidor, /tipo_atendimento/);
-assert.match(servidor, /chaveClinicaPortal/);
-assert.match(servidor, /erroConsulta/);
-assert.doesNotMatch(servidor, /SELECT_CLINICA_ENDERECO[\s\S]{0,160}complemento/);
+assert.match(clinicas, /tipo_atendimento/);
+assert.match(clinicas, /chaveClinicaPortal/);
+assert.match(clinicas, /erroConsulta/);
+assert.doesNotMatch(clinicas, /SELECT_CLINICA_ENDERECO[\s\S]{0,160}complemento/);
 assert.doesNotMatch(
   servidor.slice(servidor.indexOf("export async function detalheAgendamentoPortal")),
   /clinica: clinicaNome/

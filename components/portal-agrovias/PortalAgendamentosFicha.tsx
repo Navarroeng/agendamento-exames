@@ -82,6 +82,9 @@ function CardAtendimento({ item }: { item: AtendimentoFichaPortal }) {
                 : item.horarioLabel || "Horário não informado"}
             </span>
           </p>
+          {item.ordemChegada ? (
+            <p className="pl-[23px] text-[12px] leading-4 text-white/75">Ordem de chegada</p>
+          ) : null}
         </div>
 
         <div className="min-w-0 space-y-3">
@@ -140,7 +143,11 @@ function CardAtendimento({ item }: { item: AtendimentoFichaPortal }) {
                     </div>
                   </>
                 ) : (
-                  <p className="mt-1 text-[13px] text-slate-500">Local de atendimento ainda não informado</p>
+                  <p className="mt-1 text-[13px] text-slate-500">
+                    {item.localErro
+                      ? "Não foi possível carregar o local de atendimento"
+                      : "Local de atendimento ainda não informado"}
+                  </p>
                 )}
               </div>
             </div>

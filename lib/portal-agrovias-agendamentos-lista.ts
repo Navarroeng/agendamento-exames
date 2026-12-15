@@ -3,6 +3,7 @@ import { isValidCPF, normalizeCpfDigits } from "@/lib/cpf";
 import { formatHorarioDisplay } from "@/lib/format-datetime";
 import {
   isOrdemChegadaPortal,
+  resolverEnderecoAgendamentoPortal,
   rotuloLocalPortal,
   type EnderecoClinicaPortal,
 } from "@/lib/portal-agrovias-agendamentos";
@@ -88,21 +89,6 @@ export function periodoPadraoAgendamentosPortal(
   return { dataInicio: somarDiasIso(hoje, -90), dataFim: somarDiasIso(hoje, -1) };
 }
 
-function enderecoDoAgendamento(
-  item: AgendamentoFontePortal,
-  enderecosPorId: ReadonlyMap<string, EnderecoClinicaPortal | null>,
-  enderecosPorNome: ReadonlyMap<string, EnderecoClinicaPortal | null>
-): EnderecoClinicaPortal | null {
-  const id = String(item.clinicaId ?? "").trim();
-  if (id) {
-    const porId = enderecosPorId.get(id);
-    if (porId) return porId;
-  }
-  const nome = String(item.clinicaNome ?? "").trim();
-  if (nome && enderecosPorNome.has(nome)) return enderecosPorNome.get(nome) ?? null;
-  return null;
-}
-
 export function montarAgendamentosListaPortal(params: {
   agendamentos: readonly AgendamentoFontePortal[];
   pessoas: readonly OpcaoColaboradorAgendamento[];
@@ -140,7 +126,12 @@ export function montarAgendamentosListaPortal(params: {
     const data = isoData(item.data);
     if (!data) continue;
     vistos.add(item.id);
-    const endereco = enderecoDoAgendamento(item, enderecosPorId, enderecosPorNome);
+    const endereco = resolverEnderecoAgendamentoPortal(
+      item.clinicaId,
+      item.clinicaNome,
+      enderecosPorId,
+      enderecosPorNome
+    );
     const tinhaClinica =
       Boolean(String(item.clinicaId ?? "").trim()) || Boolean(String(item.clinicaNome ?? "").trim());
     const localErro = Boolean(erroConsulta && !endereco && tinhaClinica);
