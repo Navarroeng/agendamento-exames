@@ -269,8 +269,8 @@ export const MENSAGEM_CARGO_CADASTRO_INDISPONIVEL =
   "Não foi possível ler o cargo atual em Clientes. O cargo antigo da vaga não foi exibido como atual. Use Atualizar lista ou reabra a aba.";
 
 export type VagaCargoExibicao = {
-  colaboradorCpf: string | null | undefined;
-  colaboradorOrigemId: string | null | undefined;
+  colaboradorCpf?: string | null;
+  colaboradorOrigemId?: string | null;
   cargoNome: string;
 };
 
