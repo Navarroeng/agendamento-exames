@@ -35,6 +35,10 @@ import {
   listarHistoricoExamesColaborador,
 } from "@/services/portal-colaboradores.server";
 import { complementosFichaPortal } from "@/services/portal-agrovias-publicacoes.server";
+import {
+  invalidarRecebimentoDocumentoCliente,
+  registrarRecebimentoDocumentoCliente,
+} from "@/services/gestao-docs-cliente-recebidos.server";
 
 const BUCKET = "gestao-plataformas-anexos";
 type AdminGestao = ReturnType<typeof createAdminClient>;
@@ -325,7 +329,10 @@ async function publicarCategoriaSemFuncao(params: {
   nome: string;
   tipo: string;
   tamanho: number;
-}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+}): Promise<
+  | { ok: true; documentoId: string; arquivoPath: string; substituidoId: string | null }
+  | { ok: false; status: number; error: string }
+> {
   const falha = async (erro: { code?: string; message?: string } | null, fallback: string) => {
     await removerArquivoRh(params.admin, params.path);
     return { ok: false as const, status: 409, error: mensagemErroRh(erro, fallback) };
@@ -426,7 +433,12 @@ async function publicarCategoriaSemFuncao(params: {
     situacao: "recebido",
     responsavel: params.responsavel,
   });
-  return { ok: true };
+  return {
+    ok: true,
+    documentoId,
+    arquivoPath: params.path,
+    substituidoId: params.substituirId,
+  };
 }
 
 function mensagemErroRh(erro: { code?: string; message?: string } | null, fallback: string): string {
@@ -456,6 +468,7 @@ export async function registrarDocumentoRhArquivo(params: {
   semAgendamento?: boolean;
   origem: OrigemDocumentoRh;
   responsavel: string;
+  responsavelUserId?: string | null;
   arquivo: { nome: string; tipo: string; bytes: Uint8Array };
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const erroArquivo = validarAnexoDocumentoRh({
@@ -471,6 +484,36 @@ export async function registrarDocumentoRhArquivo(params: {
   const colaboradorId = params.colaboradorId.trim();
   const agora = new Date().toISOString();
   const responsavel = params.responsavel.trim() || (params.origem === "agrovias" ? "AgroVias" : "Navarro");
+
+  async function okComRecebimento(meta: {
+    documentoId: string;
+    arquivoPath: string;
+    substituidoId?: string | null;
+    identificacao: string;
+    categoria: string | null;
+  }): Promise<{ ok: true }> {
+    if (params.origem === "agrovias") {
+      try {
+        await registrarRecebimentoDocumentoCliente({
+          admin: params.admin,
+          clienteId: params.clienteId,
+          colaboradorId,
+          documentoId: meta.documentoId,
+          substituidoId: meta.substituidoId ?? null,
+          identificacao: meta.identificacao,
+          categoria: meta.categoria,
+          arquivoPath: meta.arquivoPath,
+          arquivoVersao: meta.documentoId,
+          recebidoEm: agora,
+          enviadoPorUserId: params.responsavelUserId ?? null,
+          enviadoPorNome: responsavel,
+        });
+      } catch (erro) {
+        console.error("[docs-cliente-recebidos] pós-upload", erro);
+      }
+    }
+    return { ok: true };
+  }
 
   async function resolverAgendamentoCategoria(
     categoria: string,
@@ -580,12 +623,20 @@ export async function registrarDocumentoRhArquivo(params: {
       p_documento_id: envio.documentoId,
       p_agendamento_id: envio.agendamentoId,
     });
-    if (!rpcErro) return { ok: true };
+    if (!rpcErro) {
+      return okComRecebimento({
+        documentoId: novoId,
+        arquivoPath: guardado.path,
+        substituidoId: envio.substituirId,
+        identificacao: envio.identificacao,
+        categoria: envio.categoria,
+      });
+    }
     if (!funcaoRhAusente(rpcErro)) {
       await removerArquivoRh(params.admin, guardado.path);
       return { ok: false, status: 409, error: mensagemErroRh(rpcErro, "Não foi possível registrar o documento de RH.") };
     }
-    return publicarCategoriaSemFuncao({
+    const publicado = await publicarCategoriaSemFuncao({
       admin: params.admin,
       clienteId: params.clienteId,
       colaboradorId,
@@ -602,6 +653,14 @@ export async function registrarDocumentoRhArquivo(params: {
       nome: params.arquivo.nome,
       tipo,
       tamanho: params.arquivo.bytes.byteLength,
+    });
+    if (!publicado.ok) return publicado;
+    return okComRecebimento({
+      documentoId: publicado.documentoId,
+      arquivoPath: publicado.arquivoPath,
+      substituidoId: publicado.substituidoId,
+      identificacao: envio.identificacao,
+      categoria: envio.categoria,
     });
   }
 
@@ -685,7 +744,13 @@ export async function registrarDocumentoRhArquivo(params: {
         error: "Não foi possível substituir o arquivo. A versão anterior foi mantida.",
       };
     }
-    return { ok: true };
+    return okComRecebimento({
+      documentoId: novoId,
+      arquivoPath: guardado.path,
+      substituidoId: atual.id,
+      identificacao,
+      categoria: params.categoria,
+    });
   }
 
   if (params.documentoId) {
@@ -759,7 +824,13 @@ export async function registrarDocumentoRhArquivo(params: {
       situacao: "recebido",
       responsavel,
     });
-    return { ok: true };
+    return okComRecebimento({
+      documentoId: atual.id,
+      arquivoPath: guardado.path,
+      substituidoId: null,
+      identificacao: atual.identificacao,
+      categoria,
+    });
   }
 
   if (params.categoria) {
@@ -839,7 +910,13 @@ export async function registrarDocumentoRhArquivo(params: {
     situacao: "recebido",
     responsavel,
   });
-  return { ok: true };
+  return okComRecebimento({
+    documentoId: novoId,
+    arquivoPath: guardado.path,
+    substituidoId: null,
+    identificacao,
+    categoria: null,
+  });
 }
 
 export async function gravarAnexoGestao(params: {
@@ -1010,6 +1087,17 @@ export async function marcarDocumentoRhRemovido(params: {
     observacao: "Arquivo removido da categoria.",
     responsavel,
   });
+  try {
+    await invalidarRecebimentoDocumentoCliente({
+      admin: params.admin,
+      clienteId: params.clienteId,
+      documentoId: atual.id,
+      motivo: "removido",
+      quando: agora,
+    });
+  } catch (erro) {
+    console.error("[docs-cliente-recebidos] remoção", erro);
+  }
   return { ok: true };
 }
 
