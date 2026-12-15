@@ -315,6 +315,119 @@ function ListaPlataformas({
   );
 }
 
+function quantidadeLiberadosClass(liberados: number): string {
+  return liberados > 0
+    ? "rounded-md bg-[#ecfdf5] px-2 py-0.5 font-semibold text-[#047857]"
+    : "font-semibold text-slate-600";
+}
+
+function LinhaObraDesktop({
+  obra,
+  onAbrir,
+}: {
+  obra: ObraListaPortal;
+  onAbrir: (id: string) => void;
+}) {
+  return (
+    <tr
+      className="cursor-pointer border-b border-[#e8edf5] last:border-b-0 hover:bg-[#f8f6f1] focus-within:bg-[#f8f6f1]"
+      onClick={() => onAbrir(obra.id)}
+    >
+      <td className="min-w-0 px-4 py-2.5 align-middle">
+        <p className="break-words text-sm font-semibold leading-snug text-[#0b1f4d]">
+          {obra.nome}
+        </p>
+      </td>
+      <td className="px-3 py-2.5 align-middle">
+        <p className="break-words text-sm text-[#c9972b]">{obra.plataforma}</p>
+      </td>
+      <td className="whitespace-nowrap px-3 py-2.5 align-middle">
+        <p className="text-sm text-slate-600">{dataTexto(obra.inicioPrevisto)}</p>
+      </td>
+      <td className="px-3 py-2.5 text-center align-middle">
+        <span className="text-sm font-semibold text-[#0b1f4d]">{obra.vinculados}</span>
+      </td>
+      <td className="px-3 py-2.5 text-center align-middle">
+        <span
+          className={`inline-flex min-w-[1.75rem] justify-center text-sm ${quantidadeLiberadosClass(obra.liberados)}`}
+        >
+          {obra.liberados}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-4 py-2.5 text-right align-middle">
+        <button
+          type="button"
+          className="text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] focus-visible:ring-offset-2"
+          aria-label={`Ver obra ${obra.nome}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onAbrir(obra.id);
+          }}
+        >
+          Ver obra →
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function CardObraMobile({
+  obra,
+  onAbrir,
+}: {
+  obra: ObraListaPortal;
+  onAbrir: (id: string) => void;
+}) {
+  return (
+    <li className={`${FUNDO_LINHA} px-4 py-3`}>
+      <button
+        type="button"
+        className={ACESSO_LINHA}
+        aria-label={`Ver detalhes de ${obra.nome}`}
+        onClick={() => onAbrir(obra.id)}
+      />
+      <div className="pointer-events-none relative min-w-0 space-y-2">
+        <p className="break-words text-sm font-semibold leading-snug text-[#0b1f4d]">
+          {obra.nome}
+        </p>
+        <p className="break-words text-xs text-[#c9972b]">
+          {obra.plataforma}
+          <span className="text-slate-400"> · </span>
+          <span className="text-slate-600">início {dataTexto(obra.inicioPrevisto)}</span>
+        </p>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="font-semibold text-[#0b1f4d]">
+            {obra.vinculados}{" "}
+            <span className="font-medium text-slate-500">
+              {obra.vinculados === 1 ? "vinculado" : "vinculados"}
+            </span>
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 ${quantidadeLiberadosClass(obra.liberados)}`}
+          >
+            {obra.liberados}{" "}
+            <span className="font-medium">
+              {obra.liberados === 1 ? "liberado" : "liberados"}
+            </span>
+          </span>
+        </div>
+      </div>
+      <div className="relative z-10 mt-2 flex justify-end">
+        <button
+          type="button"
+          className="pointer-events-auto text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] focus-visible:ring-offset-2"
+          onClick={(event) => {
+            event.stopPropagation();
+            onAbrir(obra.id);
+          }}
+        >
+          Ver obra →
+        </button>
+      </div>
+    </li>
+  );
+}
+
 function ListaObras({
   listaRef,
   carregando,
@@ -336,46 +449,70 @@ function ListaObras({
   if (obras === null) {
     return <p className="text-sm text-rose-700">Não foi possível carregar as obras.</p>;
   }
+  const vazio = (
+    <p className="px-4 py-6 text-sm text-slate-500">
+      {filtrado ? "Nenhuma obra neste filtro." : "Nenhuma obra cadastrada."}
+    </p>
+  );
   return (
     <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
-      <h1 className="border-b border-[#e8edf5] px-4 py-3 text-lg font-bold text-[#0b1f4d]">Obras</h1>
+      <h1 className="border-b border-[#e8edf5] px-4 py-3 text-lg font-bold text-[#0b1f4d]">
+        Obras
+      </h1>
       <div ref={listaRef} className="max-h-[calc(100vh-280px)] overflow-y-auto">
-        <ul className="divide-y divide-[#e8edf5]">
-          {visiveis.map((obra) => (
-            <li key={obra.id} className={`${FUNDO_LINHA} flex items-start gap-3 px-4 py-3`}>
-              <button
-                type="button"
-                className={ACESSO_LINHA}
-                aria-label={`Ver detalhes de ${obra.nome}`}
-                onClick={() => onAbrir(obra.id)}
-              />
-              <div className="pointer-events-none relative min-w-0 flex-1">
-                <p className="font-medium text-[#0b1f4d]">{obra.nome}</p>
-                <p className="text-xs text-slate-500">
-                  {obra.plataforma} · início {dataTexto(obra.inicioPrevisto)}
-                </p>
-                <p className="text-xs text-slate-600">
-                  {obra.vinculados} vinculados · {obra.liberados} liberados
-                </p>
-              </div>
-              <button
-                type="button"
-                className="pointer-events-auto relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] bg-white text-[#0b1f4d] hover:bg-[#f8f6f1]"
-                aria-label={`Ver detalhes de ${obra.nome}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onAbrir(obra.id);
-                }}
-              >
-                <IconEye size={18} />
-              </button>
-            </li>
-          ))}
+        {/* Desktop: tabela em colunas */}
+        <div className="hidden md:block">
           {visiveis.length === 0 ? (
-            <li className="px-4 py-6 text-sm text-slate-500">
-              {filtrado ? "Nenhuma obra neste filtro." : "Nenhuma obra cadastrada."}
-            </li>
-          ) : null}
+            vazio
+          ) : (
+            <table className="w-full table-fixed border-collapse text-left">
+              <colgroup>
+                <col className="w-[34%]" />
+                <col className="w-[18%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+              </colgroup>
+              <thead>
+                <tr className="border-b border-[#e8edf5] bg-[#f7f9fc]">
+                  <th className="px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Obra
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Plataforma
+                  </th>
+                  <th className="px-3 py-2.5 text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Início
+                  </th>
+                  <th className="px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Vinculados
+                  </th>
+                  <th className="px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Liberados
+                  </th>
+                  <th className="px-4 py-2.5 text-right text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                    Ação
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiveis.map((obra) => (
+                  <LinhaObraDesktop key={obra.id} obra={obra} onAbrir={onAbrir} />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        {/* Celular: cards compactos, sem rolagem horizontal */}
+        <ul className="divide-y divide-[#e8edf5] md:hidden">
+          {visiveis.length === 0 ? (
+            <li>{vazio}</li>
+          ) : (
+            visiveis.map((obra) => (
+              <CardObraMobile key={obra.id} obra={obra} onAbrir={onAbrir} />
+            ))
+          )}
         </ul>
       </div>
     </section>
