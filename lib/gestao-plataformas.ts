@@ -330,15 +330,21 @@ export function contarPlataformasAtivas(
 export function podeAtivarPlataforma(params: {
   plataformas: readonly PlataformaRegistro[];
   plataformaId?: string | null;
+  /** Limite contratado; se omitido ou inválido, usa o teto padrão do contrato. */
+  limite?: number | null;
 }): { ok: true } | { ok: false; erro: string } {
+  const limite =
+    params.limite != null && Number.isFinite(params.limite) && params.limite > 0
+      ? Math.floor(params.limite)
+      : LIMITE_PLATAFORMAS_ATIVAS;
   const ativas = params.plataformas.filter(
     (plataforma) =>
       plataformaAtiva(plataforma) && plataforma.id !== params.plataformaId
   ).length;
-  if (ativas >= LIMITE_PLATAFORMAS_ATIVAS) {
+  if (ativas >= limite) {
     return {
       ok: false,
-      erro: `O limite é de ${LIMITE_PLATAFORMAS_ATIVAS} plataformas ativas. Arquive uma plataforma antes de incluir ou reativar outra.`,
+      erro: `O limite é de ${limite} plataformas ativas. Arquive uma plataforma antes de incluir ou reativar outra.`,
     };
   }
   return { ok: true };

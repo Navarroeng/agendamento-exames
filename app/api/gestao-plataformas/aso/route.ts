@@ -31,7 +31,10 @@ export async function POST(request: Request) {
     }
     const staff = await requireClientesStaffActor();
     if (!staff.ok) return NextResponse.json({ ok: true });
-    const painel = await carregarGestaoPlataformas({ actor: staff.actor });
+    const painel = await carregarGestaoPlataformas({
+      actor: staff.actor,
+      incluirPublicacoes: true,
+    });
     if (!painel.ok) return NextResponse.json({ ok: true });
     return NextResponse.json({ ok: true, ...painel.painel });
   } catch (err) {

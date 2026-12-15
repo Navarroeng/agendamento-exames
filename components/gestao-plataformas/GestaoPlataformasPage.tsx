@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   AdicionarColaboradorDialog,
   EditarColaboradorDialog,
@@ -11,7 +18,16 @@ import { AppShell } from "@/components/layout/AppShell";
 import { CabecalhoPortalAgrovias } from "@/components/portal-agrovias/CabecalhoPortalAgrovias";
 import { GestaoEntregaControles } from "@/components/gestao-plataformas/GestaoEntregaControles";
 import { Modal } from "@/components/ui/Modal";
-import { IconBriefcase, IconBuilding, IconEye, IconSearch } from "@/components/ui/icons/OutlineIcons";
+import {
+  IconBriefcase,
+  IconBuilding,
+  IconChecklist,
+  IconEye,
+  IconFileText,
+  IconSearch,
+  IconUsers,
+} from "@/components/ui/icons/OutlineIcons";
+import { montarResumoVisaoGestao } from "@/lib/gestao-plataformas-visao";
 
 import {
   aplicarNascimentoNasLinhas,
@@ -32,9 +48,7 @@ import {
   obrasDisponiveisParaColaborador,
   contagemEquipeObra,
   contarFiltrosAtivosGestao,
-  contarPlataformasAtivas,
   estadoListaColaboradores,
-  obrasEmAtencao,
   FILTRO_SEM_PLATAFORMA,
   filtrarObras,
   filtrarRequisitos,
@@ -67,7 +81,7 @@ import {
 import type { ExigenciaRhRegistro } from "@/lib/colaborador-exigencias-rh";
 import type { ClienteColaboradorLinha } from "@/lib/portal-colaboradores";
 
-type Aba = "visao" | "plataformas" | "colaboradores" | "cursos";
+type Aba = "visao" | "plataformas" | "colaboradores" | "cursos" | "documentos";
 type CardAtivo = "mobilizacao" | "recusados" | "vencimentos" | "liberados" | null;
 type VistaPlataformas = "entrada" | "plataformas" | "obras";
 
@@ -113,6 +127,8 @@ type Painel = {
   acessosExternos: AcessoExternoRegistro[];
   podeConcederAcesso: boolean;
   agendamentos: AgendamentoVinculavel[];
+  limitePlataformas?: number | null;
+  publicacoesCarregadas?: boolean;
   documentosSst?: {
     id: string;
     tipo: string;
@@ -120,12 +136,14 @@ type Painel = {
     arquivoNome: string;
     publicadoEm: string;
     vigente: boolean;
+    publicadoPorNome?: string | null;
   }[];
   asosPublicados?: {
     id: string;
     agendamentoId: string;
     arquivoNome: string;
     publicadoEm: string;
+    publicadoPorNome?: string | null;
   }[];
 };
 
@@ -217,6 +235,7 @@ const ABAS: { id: Aba; label: string }[] = [
   { id: "plataformas", label: "Plataformas e obras" },
   { id: "colaboradores", label: "Colaboradores" },
   { id: "cursos", label: "NR's - Certificados" },
+  { id: "documentos", label: "Documentos e Publicações" },
 ];
 
 function classeSituacao(situacao: SituacaoRequisito, vencido: boolean): string {
@@ -288,6 +307,20 @@ export function GestaoPlataformasPage() {
   const [editarColaborador, setEditarColaborador] = useState(false);
   const [acessoAberto, setAcessoAberto] = useState(false);
   const [erroAcesso, setErroAcesso] = useState("");
+  const [carregandoPublicacoes, setCarregandoPublicacoes] = useState(false);
+  const [erroPublicacoes, setErroPublicacoes] = useState("");
+
+  function aplicarPainel(json: Painel) {
+    setPainel((prev) => {
+      if (json.publicacoesCarregadas) return json;
+      return {
+        ...json,
+        documentosSst: prev?.documentosSst ?? json.documentosSst ?? [],
+        asosPublicados: prev?.asosPublicados ?? json.asosPublicados ?? [],
+        publicacoesCarregadas: prev?.publicacoesCarregadas ?? false,
+      };
+    });
+  }
 
   const carregar = useCallback(async () => {
     const posicao = window.scrollY;
@@ -303,7 +336,7 @@ export function GestaoPlataformasPage() {
         setPainel(null);
         return;
       }
-      setPainel(json);
+      aplicarPainel(json);
     } catch {
       setErro("Não foi possível carregar a página.");
     } finally {
@@ -318,6 +351,51 @@ export function GestaoPlataformasPage() {
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  useEffect(() => {
+    if (aba !== "documentos") return;
+    if (painelRef.current?.publicacoesCarregadas) return;
+    let cancelado = false;
+    setCarregandoPublicacoes(true);
+    setErroPublicacoes("");
+    void (async () => {
+      try {
+        const resposta = await fetch("/api/gestao-plataformas/publicacoes", {
+          cache: "no-store",
+        });
+        const json = (await resposta.json()) as {
+          error?: string;
+          documentosSst?: Painel["documentosSst"];
+          asosPublicados?: Painel["asosPublicados"];
+          publicacoesCarregadas?: boolean;
+        };
+        if (cancelado) return;
+        if (!resposta.ok) {
+          setErroPublicacoes(json.error || "Não foi possível carregar as publicações.");
+          return;
+        }
+        setPainel((prev) =>
+          prev
+            ? {
+                ...prev,
+                documentosSst: json.documentosSst ?? [],
+                asosPublicados: json.asosPublicados ?? [],
+                publicacoesCarregadas: true,
+              }
+            : prev
+        );
+      } catch {
+        if (!cancelado) {
+          setErroPublicacoes("Não foi possível carregar as publicações.");
+        }
+      } finally {
+        if (!cancelado) setCarregandoPublicacoes(false);
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [aba]);
 
   useEffect(() => {
     return ouvirNascimentoAtualizado((detalhe) => {
@@ -352,7 +430,7 @@ export function GestaoPlataformasPage() {
         else if (destinoErro === "pagina") setErro(mensagem);
         return { ok: false, error: mensagem };
       }
-      if (json.escopo) setPainel(json);
+      if (json.escopo) aplicarPainel(json);
       if (formulario) concluirFormulario();
       else setFormulario(null);
       return { ok: true };
@@ -383,7 +461,6 @@ export function GestaoPlataformasPage() {
   const colaboradores = painel?.colaboradores ?? SEM_COLABORADORES;
   const eventos = painel?.eventos ?? SEM_EVENTOS;
 
-  const ativas = contarPlataformasAtivas(plataformas);
   const mobilizacoes = useMemo(
     () => (hoje ? obrasMobilizacaoProxima(obras, hoje) : []),
     [obras, hoje]
@@ -676,9 +753,29 @@ export function GestaoPlataformasPage() {
     ? obrasDaPlataforma(obras, plataformaAberta.id)
     : [];
 
+  const resumoVisao = useMemo(() => {
+    if (!painel) return null;
+    return montarResumoVisaoGestao({
+      hoje,
+      plataformas,
+      obras,
+      alocacoes,
+      colaboradores: colaboradores.map((pessoa) => ({
+        id: pessoa.id,
+        nome: pessoa.nome,
+        situacao: pessoa.situacao,
+        cpf: pessoa.cpfDigits,
+        cargo: pessoa.cargo,
+      })),
+      documentosRh: painel.documentosRh ?? null,
+      exigenciasRh: painel.exigenciasRh ?? null,
+      limitePlataformas: painel.limitePlataformas ?? null,
+    });
+  }, [painel, hoje, plataformas, obras, alocacoes, colaboradores]);
+
   return (
     <AppShell
-      title="Gestão de Plataformas — AGROVIAS"
+      title="Gestão de Plataformas"
       subtitle={
         painel
           ? `${painel.escopo.clienteNome} · ${painel.escopo.orcamentoNumero}`
@@ -694,32 +791,21 @@ export function GestaoPlataformasPage() {
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex min-w-0 max-w-full basis-full gap-2 overflow-x-auto pb-1 sidebar:basis-auto sidebar:flex-none">
-            {ABAS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium ${
-                  aba === item.id
-                    ? "bg-[#0b1f4d] text-white"
-                    : "bg-white text-[#0b1f4d] ring-1 ring-[#e8edf5]"
-                }`}
-                onClick={() => {
-                  if (item.id === "plataformas" && aba !== "plataformas") {
-                    setVista("entrada");
-                  }
-                  setAba(item.id);
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-[-0.4px] text-[#0b1f4d]">
+              Gestão de Plataformas
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              {painel
+                ? `${painel.escopo.clienteNome} · ${painel.escopo.orcamentoNumero}`
+                : "Carregando empresa e contrato…"}
+            </p>
           </div>
           {painel?.podeConcederAcesso ? (
             <button
               type="button"
-              className="shrink-0 rounded-full border border-[#c5cedd] bg-white px-4 py-2 text-sm font-semibold text-[#0b1f4d] hover:bg-[#f8fafc] sidebar:ml-auto"
+              className="shrink-0 rounded-full border border-[#c5cedd] bg-white px-4 py-2 text-sm font-semibold text-[#0b1f4d] hover:bg-[#f8fafc]"
               onClick={() => {
                 setErroAcesso("");
                 setAcessoAberto(true);
@@ -730,29 +816,40 @@ export function GestaoPlataformasPage() {
           ) : null}
         </div>
 
+        <div className="flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
+          {ABAS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium ${
+                aba === item.id
+                  ? "bg-[#0b1f4d] text-white"
+                  : "bg-white text-[#0b1f4d] ring-1 ring-[#e8edf5]"
+              }`}
+              onClick={() => {
+                if (item.id === "plataformas" && aba !== "plataformas") {
+                  setVista("entrada");
+                }
+                setAba(item.id);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
         {carregando && !painel ? (
-          <p className="text-sm text-slate-500">Carregando a AGROVIAS…</p>
+          <p className="text-sm text-slate-500">Carregando a Gestão de Plataformas…</p>
         ) : null}
 
-        {painel && aba === "visao" ? (
+        {painel && aba === "visao" && resumoVisao ? (
           <Visao
-            ativas={ativas}
-            mobilizacoes={mobilizacoes.length}
-            recusados={recusados.length}
-            vencimentos={vencimentos.length}
-            liberados={liberados.length}
-            obras={obras}
-            plataformas={plataformas}
-            alocacoes={alocacoes}
-            liberacoes={liberacoes}
-            requisitos={requisitos}
-            hoje={hoje}
-            onCard={abrirCard}
+            resumo={resumoVisao}
             onObra={(id) => setSelecionado({ tipo: "obra", id })}
           />
         ) : null}
 
-        {painel && aba === "visao" ? (
+        {painel && aba === "documentos" ? (
           <GestaoEntregaControles
             podePublicar={painel.podeConcederAcesso}
             hoje={hoje}
@@ -763,12 +860,14 @@ export function GestaoPlataformasPage() {
             agendamentos={painel.agendamentos}
             documentosSst={painel.documentosSst ?? []}
             asosPublicados={painel.asosPublicados ?? []}
-            onPainel={(json) => setPainel(json as Painel)}
+            carregando={carregandoPublicacoes && !painel.publicacoesCarregadas}
+            erroCarregamento={erroPublicacoes}
+            onPainel={(json) => aplicarPainel(json as Painel)}
             onErro={setErro}
           />
         ) : null}
 
-        {painel && aba !== "visao" && aba !== "cursos" ? (
+        {painel && aba !== "visao" && aba !== "cursos" && aba !== "documentos" ? (
           <Filtros
             filtro={filtro}
             card={card}
@@ -788,8 +887,13 @@ export function GestaoPlataformasPage() {
           <EntradaPlataformas
             plataformas={plataformas.length}
             obras={obras.length}
+            mobilizacoes={mobilizacoes.length}
+            recusados={recusados.length}
+            vencimentos={vencimentos.length}
+            liberados={liberados.length}
             onPlataformas={() => mudarVista("plataformas")}
             onObras={() => mudarVista("obras")}
+            onCard={abrirCard}
           />
         ) : null}
 
@@ -797,6 +901,9 @@ export function GestaoPlataformasPage() {
           <ListaPlataformas
             plataformas={plataformasLista}
             obras={obras}
+            limitePlataformas={
+              painel.limitePlataformas ?? LIMITE_PLATAFORMAS_ATIVAS
+            }
             onAbrir={(id) => {
               congelarRolagem();
               setPlataformaAbertaId(id);
@@ -1116,118 +1223,145 @@ export function GestaoPlataformasPage() {
   );
 }
 
+function textoIndicador(valor: number | null): string {
+  return valor == null ? "—" : String(valor);
+}
+
 function Visao({
-  ativas,
-  mobilizacoes,
-  recusados,
-  vencimentos,
-  liberados,
-  obras,
-  plataformas,
-  alocacoes,
-  liberacoes,
-  requisitos,
-  hoje,
-  onCard,
+  resumo,
   onObra,
 }: {
-  ativas: number;
-  mobilizacoes: number;
-  recusados: number;
-  vencimentos: number;
-  liberados: number;
-  obras: ObraRegistro[];
-  plataformas: PlataformaRegistro[];
-  alocacoes: AlocacaoRegistro[];
-  liberacoes: LiberacaoRegistro[];
-  requisitos: RequisitoRegistro[];
-  hoje: string;
-  onCard: (card: Exclude<CardAtivo, null>) => void;
+  resumo: ReturnType<typeof montarResumoVisaoGestao>;
   onObra: (id: string) => void;
 }) {
-  const ordenadas = obrasEmAtencao({ obras, requisitos, hoje });
+  const limite = resumo.limitePlataformas;
+  const uso =
+    limite != null && limite > 0
+      ? Math.min(100, Math.round((resumo.plataformasAtivas / limite) * 100))
+      : null;
   const cards: {
-    id: Exclude<CardAtivo, null>;
+    id: string;
     titulo: string;
     valor: string;
+    detalhe?: string;
+    destaque?: "pendencia" | "normal";
+    icone: ReactNode;
+    barra?: number | null;
   }[] = [
-    { id: "mobilizacao", titulo: "Mobilizações próximas", valor: String(mobilizacoes) },
-    { id: "recusados", titulo: "Documentos recusados", valor: String(recusados) },
     {
-      id: "vencimentos",
-      titulo: "Vencimentos nos próximos 30 dias",
-      valor: String(vencimentos),
+      id: "plataformas",
+      titulo: "Plataformas ativas",
+      valor:
+        limite != null
+          ? `${resumo.plataformasAtivas} / ${limite}`
+          : String(resumo.plataformasAtivas),
+      detalhe: limite == null ? "Limite do contrato indisponível" : undefined,
+      icone: <IconBuilding size={16} />,
+      barra: uso,
+    },
+    {
+      id: "colaboradores",
+      titulo: "Colaboradores ativos",
+      valor: textoIndicador(resumo.colaboradoresAtivos),
+      icone: <IconUsers size={16} />,
+    },
+    {
+      id: "obras",
+      titulo: "Obras cadastradas",
+      valor: textoIndicador(resumo.obrasCadastradas),
+      icone: <IconBriefcase size={16} />,
+    },
+    {
+      id: "pendentes",
+      titulo: "Documentos pendentes",
+      valor: textoIndicador(resumo.documentosPendentes),
+      destaque: "pendencia",
+      icone: <IconFileText size={16} />,
     },
     {
       id: "liberados",
-      titulo: "Colaboradores liberados por obra",
-      valor: String(liberados),
+      titulo: "Colaboradores liberados",
+      valor: textoIndicador(resumo.colaboradoresLiberados),
+      icone: <IconChecklist size={16} />,
     },
   ];
 
   return (
     <div className="space-y-4">
-      <section className="rounded-2xl border border-[#e8edf5] border-t-2 border-t-[#c9972b] bg-white p-4">
-        <p className="text-sm text-slate-500">Plataformas ativas</p>
-        <p className="mt-1 text-3xl font-semibold text-[#0b1f4d]">
-          {ativas} de {LIMITE_PLATAFORMAS_ATIVAS}
-        </p>
-      </section>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         {cards.map((item) => (
-          <button
+          <article
             key={item.id}
-            type="button"
-            onClick={() => onCard(item.id)}
-            className="rounded-2xl border border-[#e8edf5] bg-white p-4 text-left shadow-sm transition hover:border-[#c9972b]"
+            className="rounded-2xl border border-[#e8edf5] bg-white p-3.5 shadow-sm"
           >
-            <p className="text-sm text-slate-500">{item.titulo}</p>
-            <p className="mt-1 text-xl font-semibold text-[#0b1f4d]">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-medium text-slate-500">{item.titulo}</p>
+              <span
+                className={`mt-0.5 text-[#0b1f4d]/60 ${
+                  item.destaque === "pendencia" ? "text-amber-700/80" : ""
+                }`}
+              >
+                {item.icone}
+              </span>
+            </div>
+            <p
+              className={`mt-2 text-2xl font-semibold tracking-tight ${
+                item.destaque === "pendencia" && resumo.documentosPendentes
+                  ? "text-amber-800"
+                  : "text-[#0b1f4d]"
+              }`}
+            >
               {item.valor}
             </p>
-          </button>
+            {item.detalhe ? (
+              <p className="mt-1 text-[11px] text-slate-400">{item.detalhe}</p>
+            ) : null}
+            {item.barra != null ? (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#eef2f7]">
+                <div
+                  className="h-full rounded-full bg-[#c9972b]"
+                  style={{ width: `${item.barra}%` }}
+                />
+              </div>
+            ) : null}
+          </article>
         ))}
       </div>
+
       <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
         <header className="border-b border-[#e8edf5] px-4 py-3">
           <h2 className="text-sm font-semibold text-[#0b1f4d]">
             Obras que precisam de atenção
           </h2>
         </header>
-        <ul className="divide-y divide-[#e8edf5]">
-          {ordenadas.length === 0 ? (
-            <li className="px-4 py-6 text-sm text-slate-500">
-              Nenhuma obra com mobilização próxima ou pendência.
-            </li>
-          ) : (
-            ordenadas.map((obra) => {
-              const equipe = contagemEquipeObra(alocacoes, liberacoes, obra.id);
-              const pendencias = pendenciasAbertasDaObra(requisitos, obra.id, hoje);
-              return (
-                <li key={obra.id}>
-                  <button
-                    type="button"
-                    className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-[#f8f6f1] sm:flex-row sm:items-center sm:justify-between"
-                    onClick={() => onObra(obra.id)}
-                  >
-                    <span>
-                      <span className="block font-medium text-[#0b1f4d]">
-                        {obra.nome}
-                      </span>
-                      <span className="text-xs text-slate-500">
-                        {nomePlataforma(plataformas, obra.plataformaId)} ·{" "}
-                        {formatDateIsoToBR(obra.inicioPrevisto)}
-                      </span>
-                    </span>
-                    <span className="text-xs text-slate-600">
-                      {equipe.liberados}/{equipe.vinculados} liberados · {pendencias} pendências
-                    </span>
-                  </button>
-                </li>
-              );
-            })
-          )}
-        </ul>
+        {resumo.obrasAtencao.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-slate-500">
+            Nenhuma obra precisa de atenção no momento.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#e8edf5]">
+            {resumo.obrasAtencao.map((obra) => (
+              <li
+                key={obra.id}
+                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <span className="min-w-0">
+                  <span className="block font-medium text-[#0b1f4d]">{obra.nome}</span>
+                  <span className="text-xs text-slate-500">
+                    {obra.plataformaNome} · {obra.motivo}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 self-start rounded-full border border-[#c5cedd] px-3 py-1.5 text-xs font-semibold text-[#0b1f4d] hover:bg-[#f8fafc] sm:self-auto"
+                  onClick={() => onObra(obra.id)}
+                >
+                  Ver obra
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
@@ -1448,15 +1582,26 @@ function SetaAcesso() {
 function EntradaPlataformas({
   plataformas,
   obras,
+  mobilizacoes,
+  recusados,
+  vencimentos,
+  liberados,
   onPlataformas,
   onObras,
+  onCard,
 }: {
   plataformas: number;
   obras: number;
+  mobilizacoes: number;
+  recusados: number;
+  vencimentos: number;
+  liberados: number;
   onPlataformas: () => void;
   onObras: () => void;
+  onCard: (card: Exclude<CardAtivo, null>) => void;
 }) {
   return (
+    <div className="space-y-3">
     <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-6">
       <button
         type="button"
@@ -1506,6 +1651,35 @@ function EntradaPlataformas({
         </span>
       </button>
     </div>
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      {(
+        [
+          { id: "mobilizacao" as const, titulo: "Mobilizações próximas", valor: mobilizacoes },
+          { id: "recusados" as const, titulo: "Documentos recusados", valor: recusados },
+          {
+            id: "vencimentos" as const,
+            titulo: "Vencimentos nos próximos 30 dias",
+            valor: vencimentos,
+          },
+          {
+            id: "liberados" as const,
+            titulo: "Liberações manuais por obra",
+            valor: liberados,
+          },
+        ] as const
+      ).map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onCard(item.id)}
+          className="rounded-xl border border-[#e8edf5] bg-white px-3 py-2.5 text-left hover:border-[#c9972b]"
+        >
+          <p className="text-xs text-slate-500">{item.titulo}</p>
+          <p className="mt-0.5 text-lg font-semibold text-[#0b1f4d]">{item.valor}</p>
+        </button>
+      ))}
+    </div>
+    </div>
   );
 }
 
@@ -1536,12 +1710,14 @@ function CabecalhoLista({
 function ListaPlataformas({
   plataformas,
   obras,
+  limitePlataformas,
   onAbrir,
   onVoltar,
   onNova,
 }: {
   plataformas: PlataformaRegistro[];
   obras: ObraRegistro[];
+  limitePlataformas: number;
   onAbrir: (id: string) => void;
   onVoltar: () => void;
   onNova: () => void;
@@ -1588,7 +1764,7 @@ function ListaPlataformas({
         })}
         {plataformas.length === 0 ? (
           <li className="px-4 py-6 text-sm text-slate-500">
-            Nenhuma plataforma cadastrada. O limite é de {LIMITE_PLATAFORMAS_ATIVAS} ativas.
+            Nenhuma plataforma cadastrada. O limite é de {limitePlataformas} ativas.
           </li>
         ) : null}
       </ul>
