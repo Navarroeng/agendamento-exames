@@ -30,7 +30,11 @@ import {
   buildCustosClinicaVencimentoPorData,
   type CustosClinicaVencimentoView,
 } from "@/lib/fatura-vencimento";
-import type { YearMonth } from "@/lib/listagem-meses";
+import {
+  LISTAGEM_ANO_INICIO,
+  listAnosAteSeguinte,
+  type YearMonth,
+} from "@/lib/listagem-meses";
 import { formatCurrency } from "@/lib/money";
 import type { FaturaTipo } from "@/lib/types";
 import type { ReactNode } from "react";
@@ -322,6 +326,12 @@ export function FaturasMesPanel({
           selected={mesSelecionado}
           onSelect={onMesChange}
           onYearChange={onYearChange}
+          years={
+            variant === "clinica"
+              ? listAnosAteSeguinte(LISTAGEM_ANO_INICIO)
+              : undefined
+          }
+          disableFutureMonths={variant !== "clinica"}
           ariaLabel={
             variant === "cliente"
               ? "Filtrar faturas pelo mês de referência"

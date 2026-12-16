@@ -124,6 +124,18 @@ export function todayIsoSaoPaulo(now: Date = new Date()): string {
   return formatDateIsoSaoPaulo(now);
 }
 
+/** Ano e mês civis de `now` em America/Sao_Paulo. */
+export function anoMesCivilSaoPaulo(
+  now: Date = new Date()
+): { ano: number; mes: number } {
+  const iso = todayIsoSaoPaulo(now);
+  const [ano, mes] = iso.split("-").map(Number);
+  if (!Number.isInteger(ano) || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+    return { ano: now.getFullYear(), mes: now.getMonth() + 1 };
+  }
+  return { ano, mes };
+}
+
 /** Converte Date ou timestamp ISO para AAAA-MM-DD no fuso America/Sao_Paulo. */
 export function formatDateIsoSaoPaulo(value: Date | string): string {
   const date =

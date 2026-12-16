@@ -15,6 +15,7 @@ import {
 } from "@/lib/gestao-comercial";
 import { formatCurrency, maskMoneyInput, parseMoney } from "@/lib/money";
 import {
+  anosSeletorGerencial,
   JANELAS_VENCIMENTO_DIAS,
   prazoVencimentoCurto,
   textoExibindoVencimentos,
@@ -36,13 +37,7 @@ export function DashboardGerencialPage() {
   const [mes, setMes] = useState(inicial.mes);
   const [janela, setJanela] = useState<JanelaVencimentoDias>(30);
   const { loading, error, data, refresh } = useDashboardGerencial(ano, mes);
-  const anos = useMemo(() => {
-    const lista = new Set<number>([inicial.ano, ano]);
-    for (let valor = inicial.ano - 5; valor <= inicial.ano; valor += 1) {
-      lista.add(valor);
-    }
-    return Array.from(lista).sort((a, b) => b - a);
-  }, [ano, inicial.ano]);
+  const anos = useMemo(() => anosSeletorGerencial(ano), [ano]);
 
   return (
     <AppShell

@@ -6,10 +6,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { usuarioPodeVerDashboardGerencial } from "../lib/dashboard-gerencial-acesso";
+import { isValidMonthYearBR, parseMonthYearBRToIsoRange } from "../lib/agendamento-datetime";
 import {
+  janelaBuscaSemVencimento,
+  janelaBuscaVencimento,
+} from "../lib/clinica-fechamento";
+import {
+  LISTAGEM_ANO_INICIO,
+  listAnosAteSeguinte,
+  listAnosDisponiveis,
+  mesReferenciaAtualSaoPaulo,
+  resolveMesParaAno,
+} from "../lib/listagem-meses";
+import {
+  anosSeletorGerencial,
   DASHBOARD_GERENCIAL_FONTES,
   hrefsDashboardGerencial,
   orcamentoStatusEmAberto,
+  periodoValidoGerencial,
   renovacaoRegistradaNoCliente,
   resumirCarteiraOrcamentos,
   resumirFechadoMes,
@@ -1124,6 +1138,9 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(gerencial, /lg:col-span-3/);
   assert.match(gerencial, /lg:col-span-2/);
   assert.match(api, /exames: receber\.valor/);
+  assert.match(gerencial, /anosSeletorGerencial\(ano\)/);
+  assert.match(gerencial, /useState\(inicial\.ano\)/);
+  assert.match(gerencial, /useState\(inicial\.mes\)/);
   assert.match(gerencial, /Resultado previsto do mês/);
   assert.match(gerencial, /Faturas de exames/);
   assert.match(gerencial, /Contratos pagos à vista/);
@@ -1153,6 +1170,226 @@ run("a rota e a página protegem o administrador e preservam o operacional", () 
   assert.match(api, /created_at/);
   assert.match(api, /orcamento_itens\(servico_nome, valor_total\)/);
   assert.match(api, /resumirCarteiraOrcamentos\(/);
+  const rota = readFileSync(
+    join(raiz, "app/api/dashboard/gerencial/route.ts"),
+    "utf8"
+  );
+  assert.match(rota, /periodoValidoGerencial/);
+  const custos = readFileSync(
+    join(raiz, "components/faturas/FaturasMesPanel.tsx"),
+    "utf8"
+  );
+  const hook = readFileSync(join(raiz, "hooks/useFaturasPage.ts"), "utf8");
+  assert.match(custos, /listAnosAteSeguinte\(LISTAGEM_ANO_INICIO\)/);
+  assert.match(custos, /disableFutureMonths=\{variant !== "clinica"\}/);
+  assert.match(custos, /showSemVencimentoTab=\{variant === "clinica"\}/);
+  assert.match(hook, /allowFutureMonths: pageTipo === "clinica"/);
+  assert.match(hook, /mesReferenciaAtualSaoPaulo\(\)/);
+  assert.match(hook, /janelaBuscaVencimento/);
+  assert.match(hook, /janelaBuscaSemVencimento/);
+});
+
+run("2027 entra no filtro e janeiro consulta o período certo", () => {
+  const antesDaVirada = new Date("2027-01-01T01:30:00.000Z");
+  const depoisDaVirada = new Date("2027-01-01T03:30:00.000Z");
+  assert.deepEqual(anosSeletorGerencial(2026, antesDaVirada), [
+    2027, 2026, 2025, 2024, 2023, 2022, 2021,
+  ]);
+  const comHistorico = anosSeletorGerencial(2018, antesDaVirada);
+  assert.equal(comHistorico.includes(2018), true);
+  assert.equal(comHistorico[0], 2027);
+  const aposVirada = anosSeletorGerencial(2027, depoisDaVirada);
+  assert.equal(aposVirada.includes(2028), true);
+  assert.equal(aposVirada.includes(2022), true);
+  assert.equal(aposVirada.includes(2029), false);
+  assert.equal(periodoValidoGerencial(2027, 1), true);
+  assert.equal(periodoValidoGerencial(2027, 12), true);
+  assert.equal(periodoValidoGerencial(2028, 6), true);
+
+  assert.deepEqual(listAnosAteSeguinte(LISTAGEM_ANO_INICIO, antesDaVirada), [
+    2026, 2027,
+  ]);
+  assert.deepEqual(listAnosAteSeguinte(LISTAGEM_ANO_INICIO, depoisDaVirada), [
+    2026, 2027, 2028,
+  ]);
+  assert.equal(mesReferenciaAtualSaoPaulo(antesDaVirada), "12/2026");
+  assert.equal(mesReferenciaAtualSaoPaulo(depoisDaVirada), "01/2027");
+  assert.deepEqual(listAnosDisponiveis(2026, new Date(2026, 11, 16, 12)), [2026]);
+  assert.deepEqual(
+    resolveMesParaAno(2027, 12, { allowFutureMonths: true, now: antesDaVirada }),
+    { year: 2027, month: 12 }
+  );
+  assert.deepEqual(
+    resolveMesParaAno(2026, 1, { allowFutureMonths: true, now: depoisDaVirada }),
+    { year: 2026, month: 1 }
+  );
+  assert.equal(isValidMonthYearBR("01/2027"), true);
+  assert.equal(isValidMonthYearBR("03/2027"), true);
+  assert.deepEqual(parseMonthYearBRToIsoRange("01/2027"), {
+    inicio: "2027-01-01",
+    fim: "2027-01-31",
+  });
+  assert.deepEqual(janelaBuscaVencimento("01/2027", []), {
+    inicio: "2026-11-01",
+    fim: "2027-01-31",
+  });
+  assert.deepEqual(janelaBuscaVencimento("03/2027", []), {
+    inicio: "2027-01-01",
+    fim: "2027-03-31",
+  });
+  assert.deepEqual(janelaBuscaSemVencimento(2027, []), {
+    inicio: "2026-12-01",
+    fim: "2027-12-31",
+  });
+
+  const clinicas = [
+    {
+      id: "alpha",
+      nomes: ["Clínica Alpha"],
+      fechamentoApuracao: "mes_completo" as const,
+      diaFechamento: null,
+      diaVencimento: 10,
+      vencimentoMes: "mesmo_mes" as const,
+      condicaoPagamento: "fechamento_mensal",
+    },
+  ];
+  const examesJaneiro = [
+    agendamento({
+      id: "jan27",
+      data: "2027-01-12",
+      clinica: "Clínica Alpha",
+      custo: 320,
+    }),
+  ];
+  const opcoes = {
+    porVencimento: true as const,
+    anoFechamento: 2027,
+    clinicas,
+  };
+  const telaJaneiro = buildResumoClinicasMes(
+    examesJaneiro,
+    [],
+    "01/2027",
+    "",
+    opcoes
+  );
+  const cardJaneiro = previstoPagarClinicas({
+    ano: 2027,
+    mes: 1,
+    agendamentos: examesJaneiro,
+    faturas: [],
+    clinicas,
+    periodosRegistrados: [],
+  });
+  assert.equal(cardJaneiro.detalhe, "Previsto no mês");
+  assert.equal(cardJaneiro.valor, telaJaneiro?.resumo.valorPrevisto);
+  assert.equal(cardJaneiro.valor, 320);
+  assert.equal(
+    hrefsDashboardGerencial(2027, 1).pagar,
+    "/custos-clinicas?mes=01%2F2027"
+  );
+  const filtrada = buildResumoClinicasMes(
+    examesJaneiro,
+    [],
+    "01/2027",
+    "Outra Clínica",
+    opcoes
+  );
+  assert.equal(filtrada?.rows.length, 0);
+  assert.equal(filtrada?.resumo.valorPrevisto, 0);
+  const marco = buildResumoClinicasMes(examesJaneiro, [], "03/2027", "", opcoes);
+  assert.equal(marco?.resumo.valorPrevisto, 0);
+  assert.equal(marco?.rows.length, 0);
+  const dezembro = buildResumoClinicasMes(examesJaneiro, [], "12/2026", "", {
+    ...opcoes,
+    anoFechamento: 2026,
+  });
+  assert.equal(dezembro?.resumo.valorPrevisto, 0);
+
+  const examesCompetencia = [
+    agendamento({
+      id: "dez-exame",
+      data: "2026-12-12",
+      clinica: "Clínica Alpha",
+      custo: 0,
+    }),
+  ];
+  examesCompetencia[0].cliente_nome = "Empresa Beta";
+  examesCompetencia[0].agendamento_exames = [
+    {
+      id: "dez-exame-e1",
+      agendamento_id: "dez-exame",
+      tipo_exame: "Clínico",
+      valor_cliente: 90,
+      custo_clinica: 0,
+      incluso_credito_contrato: false,
+    },
+  ];
+  const receber = previstoReceberExames({
+    ano: 2027,
+    mes: 1,
+    agendamentos: examesCompetencia,
+    faturas: [],
+  });
+  const origemDezembro = buildResumoClientesMes(
+    examesCompetencia,
+    [],
+    "12/2026",
+    ""
+  );
+  assert.equal(receber.detalhe, "Previsto de exames · Dezembro/2026");
+  assert.equal(receber.valor, origemDezembro?.resumo.valorPrevisto);
+  assert.equal(
+    hrefsDashboardGerencial(2027, 1).receber,
+    "/faturas-clientes?mes=12%2F2026"
+  );
+
+  const fechamentos = [
+    fechamento({
+      aprovacaoId: "jan27",
+      aprovadoEm: "2027-01-08",
+      origem: "google",
+      valorFechado: 1500,
+    }),
+    fechamento({
+      aprovacaoId: "dez26",
+      aprovadoEm: "2026-12-04",
+      origem: "google",
+      valorFechado: 800,
+    }),
+  ];
+  const janeiro = resumirFechadoMes(fechamentos, [], 2027, 1);
+  assert.equal(janeiro.fechado.valor, 1500);
+  assert.equal(janeiro.evolucao.serie.length, 12);
+  assert.equal(
+    janeiro.evolucao.serie.find((item) => item.mes === 1)?.valorFechado,
+    1500
+  );
+  assert.equal(
+    janeiro.evolucao.serie.find((item) => item.mes === 3)?.valorFechado,
+    null
+  );
+  const resultado = montarResultadoPrevistoMes({
+    ano: 2027,
+    mes: 1,
+    exames: receber.valor,
+    mensalidades: 0,
+    custos: cardJaneiro.valor,
+    avista: 0,
+  });
+  assert.equal(resultado.periodo, "Janeiro/2027");
+  assert.equal(resultado.exames, receber.valor);
+  assert.equal(resultado.custos, 320);
+  const volta = resumirFechadoMes(fechamentos, [], 2026, 12);
+  assert.equal(volta.fechado.valor, 800);
+  assert.equal(
+    volta.evolucao.serie.find((item) => item.mes === 12)?.valorFechado,
+    800
+  );
+  assert.equal(
+    volta.evolucao.serie.find((item) => item.mes === 1)?.valorFechado,
+    null
+  );
 });
 
 console.log("dashboard gerencial ok");
