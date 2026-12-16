@@ -169,8 +169,10 @@ export interface OrcamentoAprovacaoRecord {
    */
   mensalidade_vencimento_regra?: string | null;
   /**
-   * 1 = texto e cobertura anteriores. 2 = condições novas da Gestão SST.
-   * Ausente equivale ao modelo anterior.
+   * 1 = texto e cobertura anteriores.
+   * 2 = condições novas da Gestão SST, com renovação pela tabela de R$ 130.
+   * 3 = renovação pela variação do quadro, carimbada na aprovação definitiva.
+   * Ausente equivale ao modelo anterior. A data corrente não promove a versão.
    */
   contrato_modelo_versao?: number | null;
   /** Base da fórmula de renovação gravada nesta contratação, em centavos. */
