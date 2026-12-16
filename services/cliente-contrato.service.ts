@@ -7,6 +7,7 @@ import {
   escolherAprovacaoVigente,
 } from "@/lib/cliente-contrato-inicio";
 import { centavosSalvosParaReais } from "@/lib/contrato-navarro";
+import { versaoModeloContratoGravada } from "@/lib/renovacao-gestao-sst";
 import { lerPorIdentificadores, lerTodosOsLotes } from "@/lib/consulta-lotes";
 import { createClient } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -239,12 +240,9 @@ export async function complementarContratosComCobranca(
       mensalidadeDiaVencimento: aprovacao?.mensalidade_dia_vencimento ?? null,
       mensalidadeVencimentoRegra:
         aprovacao?.mensalidade_vencimento_regra ?? null,
-      contratoModeloVersao:
-        aprovacao?.contrato_modelo_versao === 3
-          ? 3
-          : aprovacao?.contrato_modelo_versao === 2
-            ? 2
-            : 1,
+      contratoModeloVersao: versaoModeloContratoGravada(
+        aprovacao?.contrato_modelo_versao
+      ),
       exameAdmissionalReais: centavosSalvosParaReais(
         aprovacao?.mensalidade_exame_avulso_centavos
       ),

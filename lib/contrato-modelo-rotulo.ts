@@ -22,6 +22,12 @@ export const MODELO_CONTRATUAL_ATUAL_GESTAO_SST = 2;
 /** Marca persistida no nome do arquivo novo. Não altera o PDF anterior. */
 export const MARCADOR_PDF_MODELO_GESTAO_SST_2 = "modelo-gestao-sst-2";
 
+/**
+ * Marca da Cláusula 7 por quadro. O marcador modelo-gestao-sst-2 só distingue
+ * o corpo v2; não diz qual fórmula de renovação foi impressa.
+ */
+export const MARCADOR_PDF_RENOVACAO_QUADRO = "modelo-renovacao-quadro-3";
+
 export function resolverModeloContratualParaGeracao(
   modalidade: string | null | undefined
 ): ModeloContratualGestaoSst {
@@ -36,6 +42,19 @@ export function nomeArquivoComModeloContrato(
     return nome;
   }
   return nome.replace(/\.pdf$/i, ` ${MARCADOR_PDF_MODELO_GESTAO_SST_2}.pdf`);
+}
+
+export function nomeArquivoComRenovacaoQuadro(
+  nome: string,
+  versao: unknown
+): string {
+  if (
+    Number(versao) !== 3 ||
+    nome.includes(MARCADOR_PDF_RENOVACAO_QUADRO)
+  ) {
+    return nome;
+  }
+  return nome.replace(/\.pdf$/i, ` ${MARCADOR_PDF_RENOVACAO_QUADRO}.pdf`);
 }
 
 export function modeloContratualDoPdfSalvo(documento: {

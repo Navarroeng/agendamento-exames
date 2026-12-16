@@ -9,12 +9,20 @@ import {
 } from "../lib/contrato-modelo";
 import { valorMensalidadeRenovacaoGestaoSst } from "../lib/contrato-navarro";
 import {
+  MARCADOR_PDF_RENOVACAO_QUADRO,
+  nomeArquivoComRenovacaoQuadro,
+} from "../lib/contrato-modelo-rotulo";
+import { pdfContratoEstaDesatualizado } from "../lib/contrato-documento-revisao";
+import {
   EVENTO_FECHAMENTO_CONTRATACAO,
   PARAGRAFOS_CALCULO_RENOVACAO_QUADRO,
+  VERSAO_MODELO_AUSENTE_MSG,
   contarColaboradoresAtivosNaData,
+  mesclarVersaoModeloGravada,
   resolverRenovacaoQuadro,
   usaRenovacaoPorQuadro,
   valorMensalidadeRenovacaoPorQuadro,
+  versaoModeloContratoExigida,
   type RegistroRenovacaoQuadro,
 } from "../lib/renovacao-gestao-sst";
 import type { OrcamentoAprovacaoRecord } from "../lib/orcamento-aprovacao";
@@ -413,14 +421,28 @@ run("contrato antigo da TODAH mantém fórmula e texto", () => {
   assert.equal(pdf.getNumberOfPages() >= 2, true);
 });
 
-run("contrato sem renovação automática não recebe o texto da renovação por quadro", () => {
-  const sem = documento({ mensalidade_renovacao_automatica: false });
+run("versão 3 sem renovação automática também usa o cálculo por quadro", () => {
+  const sem = documento({
+    mensalidade_renovacao_automatica: false,
+    mensalidade_pagamento: "avista",
+    valor_final: 4000,
+    valor_avista: 4000,
+    mensalidade_valor_mensal: 375,
+    mensalidade_valor_bruto: 4500,
+    mensalidade_desconto_valor: 500,
+  });
+  const clausula4 = trechoClausula(sem.texto, "4");
   const clausula7 = trechoClausula(sem.texto, "7");
+  assert.match(clausula4, /R\$ 375,00 \(trezentos e setenta e cinco reais\)/);
+  assert.match(clausula4, /33 \(trinta e três\) colaboradores/);
   assert.match(clausula7, /sem renovação automática/);
-  assert.doesNotMatch(
-    clausula7,
-    /Na primeira renovação, serão utilizados como referência/
-  );
+  assert.doesNotMatch(clausula7, /automaticamente renovado/);
+  for (const paragrafo of PARAGRAFOS_CALCULO_RENOVACAO_QUADRO) {
+    assert.ok(clausula7.includes(paragrafo), paragrafo.slice(0, 48));
+  }
+  assert.doesNotMatch(clausula7, /informados pela CONTRATANTE/);
+  assert.doesNotMatch(clausula7, /R\$ 130,00/);
+  assert.doesNotMatch(clausula7, /Para zero ou um colaborador/);
 });
 
 run("migration carimba o modelo 3 só no insert da aprovação", () => {
@@ -446,4 +468,139 @@ run("migration carimba o modelo 3 só no insert da aprovação", () => {
   );
   assert.match(sql, /mensalidade_renovacao_vigencias_unica/);
   assert.match(sql, /A vigência renovada já foi apurada/);
+});
+
+function pdfLatin1(doc: ReturnType<typeof documento>): string {
+  const pdf = new jsPDF({ unit: "mm", format: "a4" });
+  drawContratoPdfDocument(pdf, doc, null);
+  return Buffer.from(pdf.output("arraybuffer")).toString("latin1");
+}
+
+run("PDF fictício da versão 3 traz a cláusula 4 negociada e a cláusula 7 nova", () => {
+  const doc = documento({
+    contrato_modelo_versao: "3" as unknown as number,
+  });
+  const clausula4 = trechoClausula(doc.texto, "4");
+  const clausula7 = trechoClausula(doc.texto, "7");
+  assert.equal(doc.contratoModeloVersao, 3);
+  assert.match(clausula4, /R\$ 375,00 \(trezentos e setenta e cinco reais\)/);
+  assert.match(clausula4, /33 \(trinta e três\) colaboradores/);
+  assert.match(clausula7, /acréscimo ou redução de R\$ 10,00|acrescida de R\$ 10,00/);
+  assert.match(clausula7, /R\$ 10,00 \(dez reais\) por colaborador/);
+  assert.match(
+    clausula7,
+    /admissões e nos desligamentos\./
+  );
+  assert.doesNotMatch(clausula7, /informados pela CONTRATANTE/);
+  assert.doesNotMatch(clausula7, /R\$ 130,00/);
+  const bruto = pdfLatin1(doc);
+  assert.ok(bruto.includes("375,00"), "PDF sem 375,00");
+  assert.ok(bruto.includes("10,00"), "PDF sem 10,00");
+  assert.ok(
+    bruto.includes("primeira renova") || bruto.includes("Na primeira"),
+    "PDF sem o trecho da primeira renovação"
+  );
+  assert.equal(bruto.includes("informados pela CONTRATANTE"), false);
+  assert.equal(
+    nomeArquivoComRenovacaoQuadro(
+      "Contrato APRENDIZ modelo-gestao-sst-2.pdf",
+      doc.contratoModeloVersao
+    ).includes(MARCADOR_PDF_RENOVACAO_QUADRO),
+    true
+  );
+});
+
+run("a versão gravada vence a cópia da tela, e ausência não vira modelo 1", () => {
+  const memoria = aprovacao({ contrato_modelo_versao: 1 });
+  const mesclada = mesclarVersaoModeloGravada(memoria, {
+    contrato_modelo_versao: "3",
+  });
+  assert.equal(mesclada.contrato_modelo_versao, 3);
+  const doc = buildContratoNavarroDocumento({
+    orcamento: orcamento(),
+    aprovacao: mesclada,
+    dataContrato: "2026-09-01",
+    diaVencimentoMensalidade: 10,
+  });
+  const clausula7 = trechoClausula(doc.texto, "7");
+  assert.match(clausula7, /Na primeira renovação, serão utilizados como referência/);
+  assert.doesNotMatch(clausula7, /informados pela CONTRATANTE/);
+  assert.equal(versaoModeloContratoExigida(3), 3);
+  assert.equal(versaoModeloContratoExigida(" 2 "), 2);
+  assert.throws(
+    () => versaoModeloContratoExigida(null),
+    new RegExp(VERSAO_MODELO_AUSENTE_MSG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  );
+  assert.throws(() => mesclarVersaoModeloGravada(memoria, {}), /não foi lida/);
+});
+
+run("PDF assinado permanece; arquivo sem a marca da versão 3 fica desatualizado", () => {
+  const antigo = {
+    condicoes_revisao: 1,
+    arquivo_nome: "contrato modelo-gestao-sst-2.pdf",
+    storage_path: "aprovacoes/ap/contrato.pdf",
+  };
+  assert.equal(
+    pdfContratoEstaDesatualizado(antigo, {
+      condicoes_revisao: 1,
+      contrato_modelo_versao: 3,
+      contrato_assinado: true,
+    }),
+    false
+  );
+  assert.equal(
+    pdfContratoEstaDesatualizado(antigo, {
+      condicoes_revisao: 1,
+      contrato_modelo_versao: "3",
+    }),
+    true
+  );
+  assert.equal(
+    pdfContratoEstaDesatualizado(
+      {
+        ...antigo,
+        arquivo_nome: `contrato ${MARCADOR_PDF_RENOVACAO_QUADRO}.pdf`,
+      },
+      { condicoes_revisao: 1, contrato_modelo_versao: 3 }
+    ),
+    false
+  );
+  assert.equal(
+    pdfContratoEstaDesatualizado(
+      { condicoes_revisao: 1, arquivo_nome: "contrato.pdf" },
+      { condicoes_revisao: 1, contrato_modelo_versao: 2 }
+    ),
+    false
+  );
+});
+
+run("reaprovação não reescreve a versão nem apaga o PDF histórico", () => {
+  const sql = fs.readFileSync(
+    "supabase/migrations/148_servico_pgr.sql",
+    "utf8"
+  );
+  const inicio = sql.indexOf(
+    "function public.aprovar_orcamento_integrar_cliente("
+  );
+  const corpo = sql.slice(inicio, sql.indexOf("$function$;", inicio));
+  assert.ok(inicio > 0);
+  assert.doesNotMatch(corpo, /contrato_modelo_versao/);
+  assert.doesNotMatch(corpo, /delete from public\.orcamento_contrato_documentos/);
+  assert.doesNotMatch(corpo, /sem_validade_em\s*=\s*null/);
+  const reverter = fs.readFileSync(
+    "supabase/migrations/146_reverter_aprovacao_contrato_nao_assinado.sql",
+    "utf8"
+  );
+  assert.match(reverter, /sem_validade_em = now\(\)/);
+  assert.doesNotMatch(
+    reverter,
+    /delete from public\.orcamento_contrato_documentos/
+  );
+  const painel = fs.readFileSync(
+    "components/orcamentos/OrcamentoContratoGerarPanel.tsx",
+    "utf8"
+  );
+  assert.match(painel, /mesclarVersaoModeloGravada/);
+  assert.match(painel, /buscarAprovacaoPorOrcamentoId/);
+  assert.match(painel, /nomeArquivoComRenovacaoQuadro/);
 });
