@@ -6,6 +6,7 @@
  *   (`buildGestaoComercialDashboard`, data `aprovado_em`, filtro ativos).
  *   O card de valor segue o card da origem (`null` do mês vira 0).
  *   A série mantém `null` como indisponível e 0 como zero confirmado.
+ *   O ano seguinte ao civil em America/Sao_Paulo entra inteiro na série.
  *   A linha de mensalidades usa `mensalidadesContratosFechados`
  *   (valor mensal gravado de cada contrato do card, uma vez).
  *   Histórico sem detalhe fica indisponível. Período sem mensalidade vale 0.
@@ -34,7 +35,10 @@
  *   Contratos antigos a receber é um total manual do mês, fora de Cobranças
  *   e das outras entradas. Entra no total e no resultado; não altera exames.
  */
-import { dataAgendamentoIsoSaoPaulo } from "@/lib/agendamento-datetime";
+import {
+  anoMesCivilSaoPaulo,
+  dataAgendamentoIsoSaoPaulo,
+} from "@/lib/agendamento-datetime";
 import { resolverContratacaoComercial } from "@/lib/contratacao-comercial";
 import { isGestaoMensalSstNome } from "@/lib/orcamento-modalidade";
 import { addCalendarDaysIso } from "@/lib/dashboard/month-bounds";
@@ -965,4 +969,24 @@ export function periodoValidoGerencial(
   mes: number
 ): boolean {
   return Number.isInteger(ano) && ano >= 2000 && ano <= 2100 && mes >= 1 && mes <= 12;
+}
+
+/**
+ * Anos do filtro gerencial, do mais novo ao mais antigo.
+ * Inclui os cinco anos anteriores, o ano civil atual e o seguinte
+ * em America/Sao_Paulo, além do ano já selecionado quando estiver fora dessa faixa.
+ */
+export function anosSeletorGerencial(
+  anoSelecionado: number,
+  now: Date = new Date()
+): number[] {
+  const atual = anoMesCivilSaoPaulo(now).ano;
+  const lista = new Set<number>();
+  for (let valor = atual - 5; valor <= atual + 1; valor += 1) {
+    lista.add(valor);
+  }
+  if (Number.isInteger(anoSelecionado)) lista.add(anoSelecionado);
+  return Array.from(lista)
+    .filter((valor) => valor >= 1900 && valor <= 2100)
+    .sort((a, b) => b - a);
 }

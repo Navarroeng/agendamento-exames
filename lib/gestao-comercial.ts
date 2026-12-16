@@ -16,6 +16,7 @@ import {
   isOrcamentoMensalidade,
   ORCAMENTO_MODALIDADE_PONTUAL,
 } from "@/lib/orcamento-modalidade";
+import { anoMesCivilSaoPaulo } from "@/lib/agendamento-datetime";
 import { formatCurrency } from "@/lib/money";
 import {
   formatOrcamentoOrigemCliente,
@@ -1184,19 +1185,10 @@ export function buildGestaoComercialDashboard(
   });
 
   const now = new Date();
+  const { ano: anoHoje, mes: mesHoje } = anoMesCivilSaoPaulo(now);
   const serieMensalAno: GestaoComercialSerieMes[] = MESES_PT.map((label, idx) => {
     const mes = idx + 1;
-    if (ano > now.getFullYear()) {
-      return {
-        mes,
-        label,
-        valorFechado: null,
-        quantidade: null,
-        ticketMedio: null,
-        origem: null,
-      };
-    }
-    if (ano === now.getFullYear() && mes > now.getMonth() + 1) {
+    if (ano === anoHoje && mes > mesHoje) {
       return {
         mes,
         label,
@@ -1221,11 +1213,7 @@ export function buildGestaoComercialDashboard(
       ticketMedio: resolved.ticketMedio,
       origem: resolved.origem,
     };
-  }).filter((s) => {
-    if (ano < now.getFullYear()) return true;
-    if (ano > now.getFullYear()) return false;
-    return s.mes <= now.getMonth() + 1;
-  });
+  }).filter((s) => ano !== anoHoje || s.mes <= mesHoje);
 
   const totalAnualValor = serieMensalAno.reduce(
     (s, m) => s + (m.valorFechado ?? 0),

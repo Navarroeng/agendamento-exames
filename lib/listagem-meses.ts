@@ -1,6 +1,7 @@
 /**
  * Seleção de ano/mês para listagens (Implantação, Orçamentos, etc.).
  */
+import { anoMesCivilSaoPaulo } from "@/lib/agendamento-datetime";
 
 export type YearMonth = {
   /** Ano civil (ex.: 2026). */
@@ -183,6 +184,28 @@ export function listAnosDisponiveis(
   const years: number[] = [];
   for (let y = startYear; y <= end; y += 1) years.push(y);
   return years;
+}
+
+/**
+ * Anos de `inicio` até o ano seguinte ao civil atual em America/Sao_Paulo.
+ * O próximo ano entra mesmo sem lançamentos. Anos anteriores a `inicio` ficam de fora.
+ */
+export function listAnosAteSeguinte(
+  inicio: number,
+  now: Date = new Date()
+): number[] {
+  const fim = anoMesCivilSaoPaulo(now).ano + 1;
+  const de = Number.isFinite(inicio) ? Math.trunc(inicio) : fim;
+  if (fim < de) return [de];
+  const years: number[] = [];
+  for (let year = de; year <= fim; year += 1) years.push(year);
+  return years;
+}
+
+/** MM/AAAA do mês civil atual em America/Sao_Paulo. */
+export function mesReferenciaAtualSaoPaulo(now: Date = new Date()): string {
+  const { ano, mes } = anoMesCivilSaoPaulo(now);
+  return `${String(mes).padStart(2, "0")}/${ano}`;
 }
 
 /** Ano inicial padrão das listagens operacionais. */

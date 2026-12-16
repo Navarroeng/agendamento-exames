@@ -59,6 +59,7 @@ import {
   filterFaturaMesRowsByStatus,
 } from "@/lib/fatura-mes-resumo";
 import {
+  mesReferenciaAtualSaoPaulo,
   mesReferenciaBRToYearMonth,
   resolveInitialMesListagem,
   resolveMesParaAno,
@@ -356,7 +357,11 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
     const mes = searchParams.get("mes")?.trim() ?? "";
     return {
       ...EMPTY_FATURA_FILTERS,
-      mesReferencia: isValidMonthYearBR(mes) ? mes : getCurrentMonthYearBR(),
+      mesReferencia: isValidMonthYearBR(mes)
+        ? mes
+        : pageTipo === "clinica"
+          ? mesReferenciaAtualSaoPaulo()
+          : getCurrentMonthYearBR(),
     };
   });
   const [historicoFilters, setHistoricoFilters] =
@@ -825,21 +830,26 @@ export function useFaturasPage(pageTipo: FaturaTipo) {
       const current =
         mesReferenciaBRToYearMonth(prev.mesReferencia) ??
         resolveInitialMesListagem();
-      const next = resolveMesParaAno(year, current.month);
+      const next = resolveMesParaAno(year, current.month, {
+        allowFutureMonths: pageTipo === "clinica",
+      });
       return {
         ...prev,
         mesReferencia: yearMonthToMesReferenciaBR(next),
       };
     });
-  }, []);
+  }, [pageTipo]);
 
   const handleClearFilters = useCallback(() => {
     setAbaSemVencimento(false);
     setFilters({
       ...EMPTY_FATURA_FILTERS,
-      mesReferencia: getCurrentMonthYearBR(),
+      mesReferencia:
+        pageTipo === "clinica"
+          ? mesReferenciaAtualSaoPaulo()
+          : getCurrentMonthYearBR(),
     });
-  }, []);
+  }, [pageTipo]);
 
   const handleHistoricoFilterChange = useCallback(
     (field: keyof FaturaHistoricoFilters, value: string) => {
