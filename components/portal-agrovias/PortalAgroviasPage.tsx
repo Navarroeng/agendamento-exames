@@ -737,6 +737,16 @@ export function PortalAgroviasPage() {
             fichaAberta={Boolean(fichaId)}
             onAbrirColaborador={(id) => void abrir(id)}
             onBaixar={(caminho) => void baixarPublicacao(caminho)}
+            onTentarNovamente={() => {
+              setCarregando(true);
+              void carregarLista(secao, () => true, true)
+                .catch((falha: unknown) => {
+                  setErro(
+                    falha instanceof Error ? falha.message : "Não foi possível abrir o portal."
+                  );
+                })
+                .finally(() => setCarregando(false));
+            }}
           />
         ) : null}
         {secao === "plataformas" || secao === "obras" ? (

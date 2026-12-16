@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { IconEye, IconSearch } from "@/components/ui/icons/OutlineIcons";
-import { Modal } from "@/components/ui/Modal";
+import { IconBuilding, IconSearch } from "@/components/ui/icons/OutlineIcons";
 import { formatDateIsoToBR } from "@/lib/agendamento-datetime";
 import {
   FILTRO_SEM_PLATAFORMA,
@@ -17,6 +16,8 @@ import {
 const FUNDO_LINHA = "relative cursor-pointer hover:bg-[#f8f6f1]";
 const ACESSO_LINHA =
   "absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c9972b]";
+const CARTAO_PLATAFORMA =
+  "flex h-full min-w-0 flex-col rounded-2xl border border-[#e8edf5] bg-white p-4 text-left shadow-[0_4px_16px_rgba(15,23,42,0.04)] transition-colors hover:border-[#c9972b]/70 hover:bg-[#f8f6f1]/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c9972b]";
 
 function dataTexto(iso: string | null | undefined): string {
   return iso ? formatDateIsoToBR(iso) : "Não informado";
@@ -28,6 +29,16 @@ function rotuloQuantidade(total: number): string {
 
 function obraIdDoCaminho(pathname: string): string | null {
   const trecho = pathname.match(/^\/portal-agrovias\/obras\/([^/]+)\/?$/);
+  if (!trecho?.[1]) return null;
+  try {
+    return decodeURIComponent(trecho[1]);
+  } catch {
+    return trecho[1];
+  }
+}
+
+function plataformaIdDoCaminho(pathname: string): string | null {
+  const trecho = pathname.match(/^\/portal-agrovias\/plataformas\/([^/]+)\/?$/);
   if (!trecho?.[1]) return null;
   try {
     return decodeURIComponent(trecho[1]);
@@ -61,9 +72,10 @@ export function PortalListasAgrovias({
   carregando,
   plataformas,
   obras,
-  fichaAberta,
+  fichaAberta: _fichaAberta,
   onAbrirColaborador,
   onBaixar,
+  onTentarNovamente,
 }: {
   secao: "plataformas" | "obras";
   carregando: boolean;
@@ -72,11 +84,13 @@ export function PortalListasAgrovias({
   fichaAberta: boolean;
   onAbrirColaborador: (id: string) => void;
   onBaixar: (caminho: string) => void;
+  onTentarNovamente?: () => void;
 }) {
+  void _fichaAberta;
   const router = useRouter();
   const pathname = usePathname();
   const obraId = secao === "obras" ? obraIdDoCaminho(pathname) : null;
-  const [plataformaId, setPlataformaId] = useState<string | null>(null);
+  const plataformaId = secao === "plataformas" ? plataformaIdDoCaminho(pathname) : null;
   const [detalhe, setDetalhe] = useState<ObraDetalhePortal | null>(null);
   const [documentosDisponiveis, setDocumentosDisponiveis] = useState(true);
   const [obraEstado, setObraEstado] = useState<"idle" | "carregando" | "ok" | "falha">("idle");
@@ -89,10 +103,6 @@ export function PortalListasAgrovias({
   const rolagemRef = useRef(0);
   const obraIdAnterior = useRef<string | null>(null);
   const pedidoObra = useRef(0);
-
-  useEffect(() => {
-    setPlataformaId(null);
-  }, [secao]);
 
   useEffect(() => {
     const valor = new URLSearchParams(window.location.search).get("situacao");
@@ -142,7 +152,6 @@ export function PortalListasAgrovias({
       });
   }, [obraId]);
 
-  const plataforma = plataformas?.find((item) => item.id === plataformaId) ?? null;
   const filtrosAtivos = Number(Boolean(busca.trim())) + Number(Boolean(plataformaFiltro)) + Number(Boolean(situacao));
   const obrasVisiveis = filtrarObrasPortal({
     obras: obras ?? [],
@@ -152,12 +161,19 @@ export function PortalListasAgrovias({
   });
 
   function abrirObra(id: string) {
-    setPlataformaId(null);
     router.push(`/portal-agrovias/obras/${encodeURIComponent(id)}`);
+  }
+
+  function abrirPlataforma(id: string) {
+    router.push(`/portal-agrovias/plataformas/${encodeURIComponent(id)}`);
   }
 
   function voltarParaObras() {
     router.push("/portal-agrovias/obras");
+  }
+
+  function voltarParaPlataformas() {
+    router.push("/portal-agrovias/plataformas");
   }
 
   if (secao === "obras" && obraId) {
@@ -174,103 +190,73 @@ export function PortalListasAgrovias({
     );
   }
 
+  if (secao === "plataformas" && plataformaId) {
+    return (
+      <ObrasDaPlataforma
+        plataformaId={plataformaId}
+        carregando={carregando}
+        plataformas={plataformas}
+        obras={obras}
+        onVoltar={voltarParaPlataformas}
+        onAbrirObra={abrirObra}
+        onTentarNovamente={onTentarNovamente}
+      />
+    );
+  }
+
+  if (secao === "plataformas") {
+    return (
+      <ListaPlataformas
+        carregando={carregando}
+        plataformas={plataformas}
+        onAbrir={abrirPlataforma}
+        onTentarNovamente={onTentarNovamente}
+      />
+    );
+  }
+
   return (
     <div className="space-y-3">
-      {secao === "plataformas" ? (
-        <ListaPlataformas
-          carregando={carregando}
-          plataformas={plataformas}
-          onAbrir={setPlataformaId}
-        />
-      ) : (
-        <>
-          <FiltroObras
-            aberto={filtrosAbertos}
-            quantidade={filtrosAtivos}
-            busca={busca}
-            plataformaId={plataformaFiltro}
-            situacao={situacao}
-            plataformas={plataformas ?? []}
-            onAbrir={setFiltrosAbertos}
-            onBusca={setBusca}
-            onPlataforma={setPlataformaFiltro}
-            onSituacao={setSituacao}
-            onLimpar={() => {
-              setBusca("");
-              setPlataformaFiltro("");
-              setSituacao("");
-            }}
-          />
-          <ListaObras
-            listaRef={listaRef}
-            carregando={carregando}
-            obras={obras}
-            visiveis={obras === null ? [] : obrasVisiveis}
-            filtrado={filtrosAtivos > 0}
-            onAbrir={abrirObra}
-          />
-        </>
-      )}
-
-      {plataforma ? (
-        <Modal
-          open
-          title={plataforma.nome}
-          subtitle={plataforma.situacao}
-          onClose={() => setPlataformaId(null)}
-          closeOnEscape={!fichaAberta}
-          closeOnOverlayClick={!fichaAberta}
-        >
-          <div className="space-y-4">
-            {plataforma.linkAcesso ? (
-              <a
-                href={plataforma.linkAcesso}
-                target="_blank"
-                rel="noreferrer"
-                className="break-all text-sm text-[#384393] underline"
-              >
-                {plataforma.linkAcesso}
-              </a>
-            ) : (
-              <p className="text-sm text-slate-500">Sem endereço</p>
-            )}
-            <div>
-              <h3 className="text-sm font-semibold text-[#0b1f4d]">Obras vinculadas</h3>
-              <ul className="mt-2 divide-y divide-[#e8edf5] rounded-xl border border-[#e8edf5]">
-                {plataforma.obras.length === 0 ? (
-                  <li className="px-3 py-4 text-sm text-slate-500">Nenhuma obra vinculada.</li>
-                ) : (
-                  plataforma.obras.map((obra) => (
-                    <li key={obra.id} className={`${FUNDO_LINHA} flex items-center justify-between gap-3 px-3 py-3`}>
-                      <button
-                        type="button"
-                        className={ACESSO_LINHA}
-                        aria-label={`Ver detalhes de ${obra.nome}`}
-                        onClick={() => abrirObra(obra.id)}
-                      />
-                      <span className="pointer-events-none relative min-w-0 text-sm font-medium text-[#0b1f4d]">
-                        {obra.nome}
-                      </span>
-                      <button
-                        type="button"
-                        className="pointer-events-auto relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#e8edf5] bg-white text-[#0b1f4d] hover:bg-[#f8f6f1]"
-                        aria-label={`Ver detalhes de ${obra.nome}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          abrirObra(obra.id);
-                        }}
-                      >
-                        <IconEye size={18} />
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
+      <FiltroObras
+        aberto={filtrosAbertos}
+        quantidade={filtrosAtivos}
+        busca={busca}
+        plataformaId={plataformaFiltro}
+        situacao={situacao}
+        plataformas={plataformas ?? []}
+        onAbrir={setFiltrosAbertos}
+        onBusca={setBusca}
+        onPlataforma={setPlataformaFiltro}
+        onSituacao={setSituacao}
+        onLimpar={() => {
+          setBusca("");
+          setPlataformaFiltro("");
+          setSituacao("");
+        }}
+      />
+      <ListaObras
+        listaRef={listaRef}
+        carregando={carregando}
+        obras={obras}
+        visiveis={obras === null ? [] : obrasVisiveis}
+        filtrado={filtrosAtivos > 0}
+        onAbrir={abrirObra}
+        onTentarNovamente={onTentarNovamente}
+      />
     </div>
+  );
+}
+
+function BadgeSituacaoPlataforma({ situacao }: { situacao: PlataformaListaPortal["situacao"] }) {
+  const ativa = situacao === "Ativa";
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+        ativa ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"
+      }`}
+    >
+      {situacao}
+    </span>
   );
 }
 
@@ -278,40 +264,315 @@ function ListaPlataformas({
   carregando,
   plataformas,
   onAbrir,
+  onTentarNovamente,
 }: {
   carregando: boolean;
   plataformas: PlataformaListaPortal[] | null;
   onAbrir: (id: string) => void;
+  onTentarNovamente?: () => void;
 }) {
   if (carregando && plataformas === null) {
     return <p className="text-sm text-slate-500">Carregando plataformas…</p>;
   }
   if (plataformas === null) {
-    return <p className="text-sm text-rose-700">Não foi possível carregar as plataformas.</p>;
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-rose-700">Não foi possível carregar as plataformas.</p>
+        {onTentarNovamente ? (
+          <button
+            type="button"
+            className="text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline"
+            onClick={onTentarNovamente}
+          >
+            Tentar novamente
+          </button>
+        ) : null}
+      </div>
+    );
   }
   return (
-    <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white">
-      <h1 className="border-b border-[#e8edf5] px-4 py-3 text-lg font-bold text-[#0b1f4d]">Plataformas</h1>
-      <ul className="divide-y divide-[#e8edf5]">
-        {plataformas.map((plataforma) => (
-          <li key={plataforma.id} className={`${FUNDO_LINHA} px-4 py-3`}>
+    <div className="space-y-4">
+      <header className="min-w-0">
+        <h1 className="text-xl font-bold text-[#0b1f4d]">Plataformas</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Consulte as plataformas e suas obras vinculadas.
+        </p>
+      </header>
+      {plataformas.length === 0 ? (
+        <p className="rounded-2xl border border-[#e8edf5] bg-white px-4 py-6 text-sm text-slate-500 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+          Nenhuma plataforma cadastrada
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {plataformas.map((plataforma) => (
             <button
+              key={plataforma.id}
               type="button"
-              className={ACESSO_LINHA}
-              aria-label={`Abrir ${plataforma.nome}`}
+              className={CARTAO_PLATAFORMA}
+              aria-label={`Ver obras de ${plataforma.nome}`}
               onClick={() => onAbrir(plataforma.id)}
-            />
-            <p className="pointer-events-none relative font-medium text-[#0b1f4d]">{plataforma.nome}</p>
-            <p className="pointer-events-none mt-1 text-xs text-slate-500">
-              {plataforma.situacao} · {rotuloQuantidade(plataforma.quantidadeObras)}
-            </p>
-          </li>
-        ))}
-        {plataformas.length === 0 ? (
-          <li className="px-4 py-6 text-sm text-slate-500">Nenhuma plataforma cadastrada</li>
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#f7f9fc] text-[#c9972b]">
+                  <IconBuilding size={18} />
+                </span>
+                <BadgeSituacaoPlataforma situacao={plataforma.situacao} />
+              </div>
+              <p className="mt-3 break-words text-base font-bold leading-snug text-[#0b1f4d]">
+                {plataforma.nome}
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                {rotuloQuantidade(plataforma.quantidadeObras)}
+              </p>
+              <span className="mt-auto pt-4 text-sm font-semibold text-[#c9972b]">
+                Ver obras →
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ObrasDaPlataforma({
+  plataformaId,
+  carregando,
+  plataformas,
+  obras,
+  onVoltar,
+  onAbrirObra,
+  onTentarNovamente,
+}: {
+  plataformaId: string;
+  carregando: boolean;
+  plataformas: PlataformaListaPortal[] | null;
+  obras: ObraListaPortal[] | null;
+  onVoltar: () => void;
+  onAbrirObra: (id: string) => void;
+  onTentarNovamente?: () => void;
+}) {
+  const plataforma = useMemo(
+    () => plataformas?.find((item) => item.id === plataformaId) ?? null,
+    [plataformas, plataformaId]
+  );
+  const obrasVinculadas = useMemo(() => {
+    if (obras == null) return null;
+    return obras.filter((obra) => obra.plataformaId === plataformaId);
+  }, [obras, plataformaId]);
+
+  if (carregando && (plataformas === null || obras === null)) {
+    return <p className="text-sm text-slate-500">Carregando obras da plataforma…</p>;
+  }
+  if (plataformas === null || obras === null) {
+    return (
+      <div className="space-y-2">
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-[#384393] hover:underline"
+          onClick={onVoltar}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12.5 4.5 7 10l5.5 5.5" />
+            <path d="M7.5 10h9" />
+          </svg>
+          Voltar para plataformas
+        </button>
+        <p className="text-sm text-rose-700">Não foi possível carregar as obras da plataforma.</p>
+        {onTentarNovamente ? (
+          <button
+            type="button"
+            className="text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline"
+            onClick={onTentarNovamente}
+          >
+            Tentar novamente
+          </button>
         ) : null}
-      </ul>
-    </section>
+      </div>
+    );
+  }
+
+  const nome = plataforma?.nome ?? "Plataforma";
+  const quantidade = obrasVinculadas?.length ?? 0;
+  const vazio = (
+    <p className="px-4 py-6 text-sm text-slate-500">
+      Nenhuma obra vinculada a esta plataforma.
+    </p>
+  );
+
+  return (
+    <div className="space-y-4">
+      <button
+        type="button"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-[#384393] hover:underline"
+        onClick={onVoltar}
+      >
+        <svg viewBox="0 0 20 20" aria-hidden className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12.5 4.5 7 10l5.5 5.5" />
+          <path d="M7.5 10h9" />
+        </svg>
+        Voltar para plataformas
+      </button>
+
+      <header className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="break-words text-xl font-bold text-[#0b1f4d]">{nome}</h1>
+          {plataforma ? <BadgeSituacaoPlataforma situacao={plataforma.situacao} /> : null}
+        </div>
+        <p className="mt-1 text-sm text-slate-500">{rotuloQuantidade(quantidade)}</p>
+      </header>
+
+      {!plataforma ? (
+        <p className="text-sm text-rose-700">Plataforma não encontrada neste portal.</p>
+      ) : (
+        <section className="overflow-hidden rounded-2xl border border-[#e8edf5] bg-white shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+          <div className="hidden md:block">
+            {quantidade === 0 ? (
+              vazio
+            ) : (
+              <table className="w-full table-fixed border-collapse text-left">
+                <colgroup>
+                  <col className="w-[52%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[16%]" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-[#e8edf5] bg-[#f7f9fc]">
+                    <th className="px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                      Obra
+                    </th>
+                    <th className="px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                      Vinculados
+                    </th>
+                    <th className="px-3 py-2.5 text-center text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                      Liberados
+                    </th>
+                    <th className="px-4 py-2.5 text-right text-xs font-bold uppercase tracking-wide text-[#0b1f4d]">
+                      Ação
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(obrasVinculadas ?? []).map((obra) => (
+                    <LinhaObraPlataformaDesktop
+                      key={obra.id}
+                      obra={obra}
+                      onAbrir={onAbrirObra}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          <ul className="divide-y divide-[#e8edf5] md:hidden">
+            {quantidade === 0 ? (
+              <li>{vazio}</li>
+            ) : (
+              (obrasVinculadas ?? []).map((obra) => (
+                <CardObraPlataformaMobile key={obra.id} obra={obra} onAbrir={onAbrirObra} />
+              ))
+            )}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function LinhaObraPlataformaDesktop({
+  obra,
+  onAbrir,
+}: {
+  obra: ObraListaPortal;
+  onAbrir: (id: string) => void;
+}) {
+  return (
+    <tr
+      className="cursor-pointer border-b border-[#e8edf5] last:border-b-0 hover:bg-[#f8f6f1] focus-within:bg-[#f8f6f1]"
+      onClick={() => onAbrir(obra.id)}
+    >
+      <td className="min-w-0 px-4 py-2.5 align-middle">
+        <p className="break-words text-sm font-semibold leading-snug text-[#0b1f4d]">
+          {obra.nome}
+        </p>
+      </td>
+      <td className="px-3 py-2.5 text-center align-middle">
+        <span className="text-sm font-semibold text-[#0b1f4d]">{obra.vinculados}</span>
+      </td>
+      <td className="px-3 py-2.5 text-center align-middle">
+        <span
+          className={`inline-flex min-w-[1.75rem] justify-center text-sm ${quantidadeLiberadosClass(obra.liberados)}`}
+        >
+          {obra.liberados}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-4 py-2.5 text-right align-middle">
+        <button
+          type="button"
+          className="text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] focus-visible:ring-offset-2"
+          aria-label={`Ver obra ${obra.nome}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onAbrir(obra.id);
+          }}
+        >
+          Ver obra →
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+function CardObraPlataformaMobile({
+  obra,
+  onAbrir,
+}: {
+  obra: ObraListaPortal;
+  onAbrir: (id: string) => void;
+}) {
+  return (
+    <li className={`${FUNDO_LINHA} px-4 py-3`}>
+      <button
+        type="button"
+        className={ACESSO_LINHA}
+        aria-label={`Ver detalhes de ${obra.nome}`}
+        onClick={() => onAbrir(obra.id)}
+      />
+      <div className="pointer-events-none relative min-w-0 space-y-2">
+        <p className="break-words text-sm font-semibold leading-snug text-[#0b1f4d]">
+          {obra.nome}
+        </p>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="font-semibold text-[#0b1f4d]">
+            {obra.vinculados}{" "}
+            <span className="font-medium text-slate-500">
+              {obra.vinculados === 1 ? "vinculado" : "vinculados"}
+            </span>
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 ${quantidadeLiberadosClass(obra.liberados)}`}
+          >
+            {obra.liberados}{" "}
+            <span className="font-medium">
+              {obra.liberados === 1 ? "liberado" : "liberados"}
+            </span>
+          </span>
+        </div>
+      </div>
+      <div className="relative z-10 mt-2 flex justify-end">
+        <button
+          type="button"
+          className="pointer-events-auto text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9972b] focus-visible:ring-offset-2"
+          onClick={(event) => {
+            event.stopPropagation();
+            onAbrir(obra.id);
+          }}
+        >
+          Ver obra →
+        </button>
+      </div>
+    </li>
   );
 }
 
@@ -435,6 +696,7 @@ function ListaObras({
   visiveis,
   filtrado,
   onAbrir,
+  onTentarNovamente,
 }: {
   listaRef: RefObject<HTMLDivElement>;
   carregando: boolean;
@@ -442,12 +704,26 @@ function ListaObras({
   visiveis: ObraListaPortal[];
   filtrado: boolean;
   onAbrir: (id: string) => void;
+  onTentarNovamente?: () => void;
 }) {
   if (carregando && obras === null) {
     return <p className="text-sm text-slate-500">Carregando obras…</p>;
   }
   if (obras === null) {
-    return <p className="text-sm text-rose-700">Não foi possível carregar as obras.</p>;
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-rose-700">Não foi possível carregar as obras.</p>
+        {onTentarNovamente ? (
+          <button
+            type="button"
+            className="text-sm font-semibold text-[#c9972b] underline-offset-2 hover:underline"
+            onClick={onTentarNovamente}
+          >
+            Tentar novamente
+          </button>
+        ) : null}
+      </div>
+    );
   }
   const vazio = (
     <p className="px-4 py-6 text-sm text-slate-500">
