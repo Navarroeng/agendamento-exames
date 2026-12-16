@@ -240,7 +240,11 @@ export async function complementarContratosComCobranca(
       mensalidadeVencimentoRegra:
         aprovacao?.mensalidade_vencimento_regra ?? null,
       contratoModeloVersao:
-        aprovacao?.contrato_modelo_versao === 2 ? 2 : 1,
+        aprovacao?.contrato_modelo_versao === 3
+          ? 3
+          : aprovacao?.contrato_modelo_versao === 2
+            ? 2
+            : 1,
       exameAdmissionalReais: centavosSalvosParaReais(
         aprovacao?.mensalidade_exame_avulso_centavos
       ),

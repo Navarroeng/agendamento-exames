@@ -12,6 +12,7 @@ import {
 } from "@/lib/mensalidade-parcelas";
 import { efeitoValorMensalidadeDaAprovacao } from "@/lib/alterar-contratacao";
 import { mapaValorRenovacaoPlataformas } from "@/services/mensalidade-renovacao-plataformas.service";
+import { mapaValorRenovacaoGestaoQuadro } from "@/services/mensalidade-renovacao-gestao.service";
 import { createClient } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -410,6 +411,28 @@ async function listarFontesGradeCobranca(
     if (!porVigencia || !Object.prototype.hasOwnProperty.call(porVigencia, inicio)) {
       continue;
     }
+    fonte.valorMensal = porVigencia[inicio];
+    fonte.valorFinal = porVigencia[inicio];
+  }
+  const quadro = await mapaValorRenovacaoGestaoQuadro(
+    fontes.map((fonte) => ({
+      aprovacaoId: fonte.aprovacaoId,
+      numeroOrcamento: fonte.numeroOrcamento,
+      vigencias: fonte.vigenciaInicio ? [fonte.vigenciaInicio] : [],
+      valorMensal: fonte.valorMensal,
+      valorFinal: fonte.valorFinal,
+      parcelas: fonte.registradas.map((parcela) => ({
+        vigenciaInicio: parcela.vigenciaInicio,
+        valor: parcela.valor,
+      })),
+    })),
+    supabase
+  );
+  for (const fonte of fontes) {
+    const inicio = (fonte.vigenciaInicio ?? "").slice(0, 10);
+    const porVigencia = quadro.get(fonte.aprovacaoId);
+    if (!porVigencia || porVigencia[inicio] == null) continue;
+    if (renovacao.get(fonte.aprovacaoId)?.[inicio] != null) continue;
     fonte.valorMensal = porVigencia[inicio];
     fonte.valorFinal = porVigencia[inicio];
   }

@@ -24,6 +24,10 @@ import {
   paragrafosCalculoRenovacaoPlataformas,
   paragrafosEscopoPlataformas,
 } from "@/lib/contrato-gestao-sst-plataformas";
+import {
+  PARAGRAFOS_CALCULO_RENOVACAO_QUADRO,
+  usaRenovacaoPorQuadro,
+} from "@/lib/renovacao-gestao-sst";
 
 /** Dados institucionais oficiais da CONTRATADA — fonte única do contrato. */
 export const NAVARRO_CONTRATO_INSTITUCIONAL = {
@@ -308,6 +312,11 @@ export type ContratoNavarroContexto = {
    * 2 = condições novas da Gestão SST. Ausente ou outro valor preserva o texto anterior.
    */
   modeloVersao?: number | null;
+  /**
+   * Versão gravada na aprovação. 3 troca só o cálculo da renovação.
+   * Ausente, 1 ou 2 mantêm o texto e a fórmula anteriores.
+   */
+  contratoModeloVersao?: number | null;
   /** `quinto_dia_util` quando a mensalidade vence no 5º dia útil. Não é o dia 05. */
   vencimentoRegraMensalidade?: string | null;
   /**
@@ -626,6 +635,9 @@ function semRenovacaoAutomatica(ctx: ContratoNavarroContexto): boolean {
 function redigirCalculoRenovacao(ctx: ContratoNavarroContexto): string[] {
   if (ctx.administracaoPlataformas) {
     return paragrafosCalculoRenovacaoPlataformas(!semRenovacaoAutomatica(ctx));
+  }
+  if (usaRenovacaoPorQuadro(ctx.contratoModeloVersao) && !semRenovacaoAutomatica(ctx)) {
+    return [...PARAGRAFOS_CALCULO_RENOVACAO_QUADRO];
   }
   const params = parametrosRenovacao(ctx);
   const base = formatCurrency(params.baseReais);

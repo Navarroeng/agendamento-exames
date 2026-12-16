@@ -40,6 +40,7 @@ import {
   realinhamentoVigenciaUmMesAposAssinatura,
 } from "@/lib/vigencia-mensalidade-assinatura";
 import { mapaValorRenovacaoPlataformas } from "@/services/mensalidade-renovacao-plataformas.service";
+import { mapaValorRenovacaoGestaoQuadro } from "@/services/mensalidade-renovacao-gestao.service";
 import {
   CONTRATO_ADICIONAL_MENSALIDADE,
   DIA_VENCIMENTO_MENSALIDADE_PENDENTE_MSG,
@@ -158,11 +159,26 @@ async function garantirParcelasMensalidadeDaAprovacao(
   ]);
   const inicio = vigencia.inicio.slice(0, 10);
   const porVigencia = renovacao.get(aprovacao.id);
+  const quadro = await mapaValorRenovacaoGestaoQuadro([
+    {
+      aprovacaoId: aprovacao.id,
+      numeroOrcamento: "",
+      vigencias: [vigencia.inicio],
+      valorMensal: aprovacao.mensalidade_valor_mensal ?? null,
+      valorFinal: aprovacao.valor_final ?? null,
+      parcelas: registradas.map((parcela) => ({
+        vigenciaInicio: parcela.vigenciaInicio,
+        valor: parcela.valor,
+      })),
+    },
+  ]);
+  const porQuadro = quadro.get(aprovacao.id);
   const renovacaoDestaVigencia = Boolean(
-    porVigencia && Object.prototype.hasOwnProperty.call(porVigencia, inicio)
+    (porVigencia && Object.prototype.hasOwnProperty.call(porVigencia, inicio)) ||
+      (porQuadro && porQuadro[inicio] != null)
   );
   const valorRenovacao = renovacaoDestaVigencia
-    ? (porVigencia?.[inicio] ?? null)
+    ? (porVigencia?.[inicio] ?? porQuadro?.[inicio] ?? null)
     : null;
   await inserirParcelasMensalidadeAusentes({
     aprovacaoId: aprovacao.id,

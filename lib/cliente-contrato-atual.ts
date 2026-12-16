@@ -16,7 +16,11 @@ export type ContextoCobrancaContrato = {
   mensalidadeDiaVencimento?: number | null;
   /** `quinto_dia_util` quando a mensalidade não usa dia 10 nem dia 20. */
   mensalidadeVencimentoRegra?: string | null;
-  /** 2 = cobertura e texto novos. Ausente ou 1 preserva o contrato anterior. */
+  /**
+   * 2 = cobertura e texto novos.
+   * 3 = mesma cobertura, com renovação pela variação do quadro.
+   * Ausente ou 1 preserva o contrato anterior.
+   */
   contratoModeloVersao?: number | null;
   /** Demissional avulso quando o valor gravado difere do admissional. */
   exameDemissionalReais?: number | null;

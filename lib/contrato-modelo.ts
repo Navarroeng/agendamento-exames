@@ -38,6 +38,8 @@ import {
   type ContratoParcela,
 } from "@/lib/contrato-pagamento";
 import { reaisParaCentavos, resolverMesesVigenciaMensalidade } from "@/lib/orcamento-mensalidade-pagamento";
+import { valorMensalContratado } from "@/lib/mensalidade-parcelas";
+import { versaoModeloContratoGravada } from "@/lib/renovacao-gestao-sst";
 import { resolverModeloContratualParaGeracao } from "@/lib/contrato-modelo-rotulo";
 import {
   CONTRATO_GESTAO_SST_PLATAFORMAS_TITULO_LINHAS,
@@ -292,7 +294,13 @@ export function buildContratoNavarroDocumento(params: {
     itens,
     isMensalidade: mensalidade,
   });
-  const valor = resolveValor(orcamento, aprovacao);
+  const valorAprovado = resolveValor(orcamento, aprovacao);
+  const valor = mensalidade
+    ? (valorMensalContratado({
+        mensalidadeValorMensal: aprovacao?.mensalidade_valor_mensal,
+        valorFinal: valorAprovado,
+      }) ?? valorAprovado)
+    : valorAprovado;
   const colaboradores =
     tipoDocumento === "aet" ||
     tipoDocumento === "insalubridade" ||
@@ -628,6 +636,9 @@ export function buildContratoNavarroDocumento(params: {
     vencimentoRegraMensalidade:
       !pagamentoAvista && quintoDiaUtil ? "quinto_dia_util" : null,
     modeloVersao: resolverModeloContratualParaGeracao(modalidade),
+    contratoModeloVersao: versaoModeloContratoGravada(
+      aprovacao?.contrato_modelo_versao
+    ),
     renovacaoBaseReais: renovacaoBase,
     renovacaoIncrementoReais: renovacaoIncremento,
     renovacaoAutomatica: renovacaoAutomaticaParaGeracao({

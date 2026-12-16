@@ -14,6 +14,7 @@ import {
   type ParcelaMensalidadeRegistrada,
 } from "@/lib/mensalidade-parcelas";
 import { mapaValorRenovacaoPlataformas } from "@/services/mensalidade-renovacao-plataformas.service";
+import { mapaValorRenovacaoGestaoQuadro } from "@/services/mensalidade-renovacao-gestao.service";
 import { isOrcamentoOrigemCliente } from "@/lib/orcamento-origem";
 import { isPerfilAdmin } from "@/lib/permissions";
 import { normalizePerfilUsuario } from "@/lib/contrato-permissoes";
@@ -519,9 +520,26 @@ export async function listarFontesMensalidadesPrevistas(
       })),
     }))
   );
+  const quadro = await mapaValorRenovacaoGestaoQuadro(
+    fontes.map((fonte) => ({
+      aprovacaoId: fonte.aprovacaoId,
+      numeroOrcamento: fonte.numeroOrcamento,
+      vigencias: (fonte.vigencias ?? []).map((vigencia) => vigencia.inicio),
+      valorMensal: fonte.valorMensal ?? null,
+      valorFinal: fonte.valorFinal ?? null,
+      parcelas: (fonte.parcelasRegistradas ?? []).map((parcela) => ({
+        vigenciaInicio: parcela.vigenciaInicio,
+        valor: parcela.valor,
+      })),
+    }))
+  );
   for (const fonte of fontes) {
-    const porVigencia = renovacao.get(fonte.aprovacaoId);
-    if (porVigencia) fonte.valorMensalPorVigencia = porVigencia;
+    const plataformas = renovacao.get(fonte.aprovacaoId) ?? {};
+    const porQuadro = quadro.get(fonte.aprovacaoId) ?? {};
+    const porVigencia = { ...porQuadro, ...plataformas };
+    if (Object.keys(porVigencia).length > 0) {
+      fonte.valorMensalPorVigencia = porVigencia;
+    }
   }
 
   return {
