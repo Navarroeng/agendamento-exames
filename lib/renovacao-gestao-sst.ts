@@ -53,19 +53,52 @@ export type FontesColaboradoresRenovacao = {
   movimentacoes?: PortalColaboradorMovimentacaoFonte[];
 };
 
-export function usaRenovacaoPorQuadro(
-  versao: number | null | undefined
-): boolean {
+export function usaRenovacaoPorQuadro(versao: unknown): boolean {
   return Number(versao) === CONTRATO_MODELO_RENOVACAO_QUADRO;
 }
 
-/** 1 e 2 permanecem. 3 é o modelo novo. Qualquer outro valor cai no anterior. */
-export function versaoModeloContratoGravada(
-  value: number | null | undefined
-): 1 | 2 | 3 {
+/**
+ * 1 e 2 permanecem. 3 é o modelo novo.
+ * Número e texto numérico ("3") valem o mesmo. Valor ausente cai no modelo 1
+ * só em montagem de teste; a geração do PDF usa a leitura exigida abaixo.
+ */
+export function versaoModeloContratoGravada(value: unknown): 1 | 2 | 3 {
   const numero = Number(value);
   if (numero === 2 || numero === 3) return numero;
   return 1;
+}
+
+export const VERSAO_MODELO_AUSENTE_MSG =
+  "A versão do modelo contratual não foi lida nesta aprovação. Recarregue a tela e gere o PDF de novo. Sem a versão gravada, o sistema não monta a Cláusula 7.";
+
+/** 1, 2 ou 3, como número ou texto. Não converte ausência em modelo 1. */
+export function versaoModeloContratoExigida(value: unknown): 1 | 2 | 3 {
+  if (typeof value === "number" && (value === 1 || value === 2 || value === 3)) {
+    return value;
+  }
+  if (typeof value === "string") {
+    const texto = value.trim();
+    if (texto === "1" || texto === "2" || texto === "3") {
+      return Number(texto) as 1 | 2 | 3;
+    }
+  }
+  throw new Error(VERSAO_MODELO_AUSENTE_MSG);
+}
+
+/**
+ * A versão que entra no PDF é a da linha gravada, não a cópia que a tela
+ * ainda tem em memória. A consulta não altera o cadastro.
+ */
+export function mesclarVersaoModeloGravada<T extends object>(
+  memoria: T,
+  gravada: { contrato_modelo_versao?: unknown } | null | undefined
+): T & { contrato_modelo_versao: 1 | 2 | 3 } {
+  return {
+    ...memoria,
+    contrato_modelo_versao: versaoModeloContratoExigida(
+      gravada?.contrato_modelo_versao
+    ),
+  };
 }
 
 function iso(value: string | null | undefined): string | null {

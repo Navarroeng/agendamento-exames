@@ -98,6 +98,8 @@ export type ContratoNavarroDocumento = {
   tituloLinhas: string[];
   qualificacao?: { titulo: string; paragrafos: string[] };
   pagamentoMensalidade?: ContratoNavarroContexto["pagamentoMensalidade"];
+  /** 1, 2 ou 3 lidos da aprovação no momento da geração. */
+  contratoModeloVersao?: number | null;
 };
 
 export function hojeIsoLocal(date = new Date()): string {

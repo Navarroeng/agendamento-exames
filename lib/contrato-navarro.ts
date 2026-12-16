@@ -636,7 +636,7 @@ function redigirCalculoRenovacao(ctx: ContratoNavarroContexto): string[] {
   if (ctx.administracaoPlataformas) {
     return paragrafosCalculoRenovacaoPlataformas(!semRenovacaoAutomatica(ctx));
   }
-  if (usaRenovacaoPorQuadro(ctx.contratoModeloVersao) && !semRenovacaoAutomatica(ctx)) {
+  if (usaRenovacaoPorQuadro(ctx.contratoModeloVersao)) {
     return [...PARAGRAFOS_CALCULO_RENOVACAO_QUADRO];
   }
   const params = parametrosRenovacao(ctx);

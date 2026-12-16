@@ -61,9 +61,11 @@ import { mensagemErroContratoDocumento } from "@/lib/contrato-documento-erro";
 import {
   modeloContratualDoPdfSalvo,
   nomeArquivoComModeloContrato,
+  nomeArquivoComRenovacaoQuadro,
   resolverModeloContratualParaGeracao,
   rotuloModeloContratualGestaoSst,
 } from "@/lib/contrato-modelo-rotulo";
+import { mesclarVersaoModeloGravada } from "@/lib/renovacao-gestao-sst";
 import {
   pdfContratoEstaDesatualizado,
   revisaoCondicoesAprovacao,
@@ -595,13 +597,19 @@ export function OrcamentoContratoGerarPanel({
       if (usaCronograma) {
         await persistirVencimentosAtuais(vencimentos);
       }
-      const [vigencia, orcamentoGeracao] = await Promise.all([
+      const [vigencia, orcamentoGeracao, aprovacaoGravada] = await Promise.all([
         obterVigenciaContratualOrcamento(orcamento.id),
         orcamentoParaGeracaoPdf(),
+        buscarAprovacaoPorOrcamentoId(orcamento.id),
       ]);
+      if (!aprovacaoGravada || aprovacaoGravada.id !== aprovacao.id) {
+        throw new Error(
+          "Não foi possível ler a aprovação vigente para gerar o contrato. Recarregue a tela."
+        );
+      }
       const documento = buildContratoNavarroDocumento({
         orcamento: orcamentoGeracao,
-        aprovacao: aprovacaoGeracao,
+        aprovacao: mesclarVersaoModeloGravada(aprovacaoGeracao, aprovacaoGravada),
         dataContrato,
         vencimentosIso: usaCronograma ? vencimentos : null,
         vigenciaInicio: vigencia?.inicio,
@@ -664,9 +672,12 @@ export function OrcamentoContratoGerarPanel({
           cliente_id: orcamento.cliente_id,
           modalidade: previewDoc.modalidade,
           data_contrato: previewDoc.dataContrato,
-          arquivo_nome: nomeArquivoComModeloContrato(
-            pdf.filename,
-            resolverModeloContratualParaGeracao(previewDoc.modalidade)
+          arquivo_nome: nomeArquivoComRenovacaoQuadro(
+            nomeArquivoComModeloContrato(
+              pdf.filename,
+              resolverModeloContratualParaGeracao(previewDoc.modalidade)
+            ),
+            previewDoc.contratoModeloVersao
           ),
           arquivo_tipo: "application/pdf",
           arquivo_tamanho: file.size,
