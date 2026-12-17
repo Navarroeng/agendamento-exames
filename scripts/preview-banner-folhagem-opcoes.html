@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prévia — Banner folhagem (3 opções)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { theme: { screens: { sidebar: "850px" } } };
+  </script>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, sans-serif; background: #F3F5F9; }
+  </style>
+</head>
+<body class="p-4 sm:p-8">
+  <h1 class="mb-2 text-xl font-bold text-[#101D4A]">Banner Portal AgroVias — 3 opções</h1>
+  <p class="mb-6 max-w-3xl text-sm text-slate-600">
+    Logo oficial preservado. Altura do banner: 100px (mobile) / 140px (desktop ≥850px).
+    Imagens Pexels License (uso comercial). Escolha uma opção para publicar.
+  </p>
+
+  <section class="mb-10 space-y-3">
+    <div>
+      <h2 class="text-base font-bold text-[#101D4A]">Opção 1 — Suave / bokeh</h2>
+      <p class="text-xs text-slate-500">Pexels #28772362 · daydream · folhas verdes, fundo desfocado</p>
+    </div>
+    <div class="relative h-[100px] w-full overflow-hidden rounded-xl bg-[#dfe8cf] shadow sidebar:h-[140px]">
+      <img src="/public/portal-agrovias/opcoes/folhagem-01-suave.webp" alt="" class="absolute inset-0 h-full w-full object-cover object-left-top" />
+      <div aria-hidden class="pointer-events-none absolute inset-y-0 left-0 w-[min(28rem,72%)] bg-gradient-to-r from-white/80 via-white/35 to-transparent"></div>
+      <img src="/public/portal-agrovias/logo-agrovias.png" alt="AGROVIAS" class="absolute left-3.5 top-1/2 h-[90px] w-auto -translate-y-1/2 object-contain sidebar:left-6 sidebar:h-[116px]" />
+    </div>
+  </section>
+
+  <section class="mb-10 space-y-3">
+    <div>
+      <h2 class="text-base font-bold text-[#101D4A]">Opção 2 — Verde-escura / elegante</h2>
+      <p class="text-xs text-slate-500">Pexels #3789449 · Emma Blackbourn · folhagem escura e discreta</p>
+    </div>
+    <div class="relative h-[100px] w-full overflow-hidden rounded-xl bg-[#dfe8cf] shadow sidebar:h-[140px]">
+      <img src="/public/portal-agrovias/opcoes/folhagem-02-escura.webp" alt="" class="absolute inset-0 h-full w-full object-cover object-left-top" />
+      <div aria-hidden class="pointer-events-none absolute inset-y-0 left-0 w-[min(28rem,72%)] bg-gradient-to-r from-white/80 via-white/35 to-transparent"></div>
+      <img src="/public/portal-agrovias/logo-agrovias.png" alt="AGROVIAS" class="absolute left-3.5 top-1/2 h-[90px] w-auto -translate-y-1/2 object-contain sidebar:left-6 sidebar:h-[116px]" />
+    </div>
+  </section>
+
+  <section class="mb-10 space-y-3">
+    <div>
+      <h2 class="text-base font-bold text-[#101D4A]">Opção 3 — Luz natural / área clara à esquerda</h2>
+      <p class="text-xs text-slate-500">Pexels #2335501 · Alison Ferreira · vegetação com raios de luz</p>
+    </div>
+    <div class="relative h-[100px] w-full overflow-hidden rounded-xl bg-[#dfe8cf] shadow sidebar:h-[140px]">
+      <img src="/public/portal-agrovias/opcoes/folhagem-03-luz-esquerda.webp" alt="" class="absolute inset-0 h-full w-full object-cover object-left-top" />
+      <div aria-hidden class="pointer-events-none absolute inset-y-0 left-0 w-[min(28rem,72%)] bg-gradient-to-r from-white/80 via-white/35 to-transparent"></div>
+      <img src="/public/portal-agrovias/logo-agrovias.png" alt="AGROVIAS" class="absolute left-3.5 top-1/2 h-[90px] w-auto -translate-y-1/2 object-contain sidebar:left-6 sidebar:h-[116px]" />
+    </div>
+  </section>
+</body>
+</html>
